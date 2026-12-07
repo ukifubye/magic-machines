@@ -1,0 +1,52 @@
+# Magic & Machines
+
+原创六边形战棋桌游的电子游戏版。目标形态：单机对战 + 联网对战。
+
+## 核心设计决定
+
+| 项目 | 决定 |
+|---|---|
+| 棋盘 | 六边形网格，自中心格向外 **5 层**（半径 r=5，共 `3r(r+1)+1` = **91 格**） |
+| 联网模型 | **无状态同步**：只传"谁在何时对什么做了什么动作"，双方各自确定性推演 |
+| 引擎 | Godot 4.7.2 / GDScript |
+| 渲染 | `gl_compatibility` |
+| 物理 | Jolt Physics（3D） |
+
+## 架构原则
+
+**规则引擎必须与表现层彻底解耦。** 棋盘逻辑不能依赖任何渲染节点，
+要能脱离场景树单独运行。这样 AI 对手、单元测试、对局回放、断线重连
+全部建立在同一套确定性核心之上，而不是各写一遍。
+
+### 无状态同步带来的硬约束
+
+既然是各自推演，**任何一处不确定性都会导致双方棋盘分叉**，且回放和
+断线重连也会跟着错。因此：
+
+- 所有随机数必须走同步种子的 `RandomNumberGenerator`，禁止裸 `randf()`
+- 遍历顺序必须确定（不要依赖 `Dictionary` 的插入顺序做规则判定）
+- 浮点参与规则计算的地方尽量收敛，或改用整数运算（格子坐标天然是整数）
+
+## 目录规划
+
+```
+addons/          引擎插件（提交入库，保证 clone 即用）
+  godot_mcp/     编辑器 MCP —— 让 AI 直接操作 Godot 编辑器
+  tripo_bridge/  Tripo3D 模型生成桥接
+```
+
+规则引擎、场景、资源目录待骨架确定后补上。
+
+## 本地开发
+
+需要 Godot 4.7+。用编辑器打开本目录即可。
+
+`addons/godot_mcp` 已随仓库提交，启用状态下会注入 3 个 autoload
+（`MCPRuntimeBridge` / `MCPInputBridge` / `MCPScreenshotBridge`），
+禁用插件时会自动移除。
+
+## 工具链
+
+- [Godogen](https://github.com/htdt/godogen) —— Claude Code 技能包（`engine-guide` / `asset-gen`）
+- [godot-mcp](https://github.com/mkdevkit/godot-mcp) —— 编辑器 MCP，173 个工具，WebSocket 6505
+- [Tripo3D](https://tripo3d.ai) —— 3D 模型生成
