@@ -194,6 +194,15 @@ static func _treant_quake(unit: UnitInstance, state: BattleState, args: Dictiona
 	return {"ok": true, "affected": affected}
 
 
+## 生命回复会不会产生效果。满血且没有流血/中毒时是空转——
+## 生命回复同时承担清除流血、中毒的职责（rules.md #2/#3），
+## 所以满血但中毒时治疗仍然有意义，不能按「血量已满」一刀切拒绝。
+static func _heal_has_effect(target: UnitInstance) -> bool:
+	return target.hp < target.max_hp() \
+		or target.has_status(UnitInstance.STATUS_BLEED) \
+		or target.has_status(UnitInstance.STATUS_POISON)
+
+
 ## 修修补补：相邻一个己方单位回血 +1。
 static func _wyrm_repair(unit: UnitInstance, state: BattleState, args: Dictionary) -> Dictionary:
 	var target: UnitInstance = args.get("target")
@@ -201,20 +210,26 @@ static func _wyrm_repair(unit: UnitInstance, state: BattleState, args: Dictionar
 		return {"ok": false, "error": "目标无效"}
 	if HexGrid.distance(unit.position, target.position) != 1:
 		return {"ok": false, "error": "目标须相邻"}
+	if not _heal_has_effect(target):
+		return {"ok": false, "error": "目标生命已满且没有可清除的状态"}  # 无效果不计费（rules.md #19）
 	target.heal(1)
 	return {"ok": true}
 
 
 ## 圣光疗愈：视线内 2 格内一个友方单位回血 +1。
+## 「友方单位」包含自身（规则书概念索引），自身距离 0、无需视线。
 static func _paladin_heal(unit: UnitInstance, state: BattleState, args: Dictionary) -> Dictionary:
 	var target: UnitInstance = args.get("target")
 	if target == null or target.owner != unit.owner:
 		return {"ok": false, "error": "目标无效"}
-	var d: int = HexGrid.distance(unit.position, target.position)
-	if d < 1 or d > 2:
-		return {"ok": false, "error": "目标须在 2 格内"}
-	if not HexGrid.has_line_of_sight(unit.position, target.position, state.occupancy):
-		return {"ok": false, "error": "目标不在视线内"}
+	if target.hp >= target.max_hp() and not _heal_has_effect(target):
+		return {"ok": false, "error": "目标生命已满且没有可清除的状态"}
+	if target.id != unit.id:
+		var d: int = HexGrid.distance(unit.position, target.position)
+		if d < 1 or d > 2:
+			return {"ok": false, "error": "目标须在 2 格内"}
+		if not HexGrid.has_line_of_sight(unit.position, target.position, state.occupancy):
+			return {"ok": false, "error": "目标不在视线内"}
 	target.heal(1)
 	return {"ok": true}
 
@@ -312,6 +327,8 @@ static func _factory_produce(unit: UnitInstance, state: BattleState, args: Dicti
 			break
 		state.spawn_unit("self_destruct_raptor", unit.owner, pos)
 		produced += 1
+	if produced == 0:
+		return {"ok": false, "error": "已达 3 只上限或没有相邻空位"}  # 无效果不计费
 	unit.charges -= produced
 	return {"ok": true, "produced": produced}
 
@@ -331,6 +348,8 @@ static func _druid_summon(unit: UnitInstance, state: BattleState, args: Dictiona
 			break
 		state.spawn_unit("wolf_spirit", unit.owner, pos)
 		produced += 1
+	if produced == 0:
+		return {"ok": false, "error": "已达 3 只上限或没有相邻空位"}  # 无效果不计费
 	unit.charges -= produced
 	return {"ok": true, "produced": produced}
 
@@ -342,6 +361,8 @@ static func _treant_grow(unit: UnitInstance, state: BattleState, args: Dictionar
 		return {"ok": false, "error": "数量无效"}
 	if x > unit.charges:
 		return {"ok": false, "error": "充能不足"}
+	if not _heal_has_effect(unit):
+		return {"ok": false, "error": "生命已满且没有可清除的状态"}  # 无效果不计费（rules.md #19）
 	unit.charges -= x
 	unit.heal(x)
 	return {"ok": true}

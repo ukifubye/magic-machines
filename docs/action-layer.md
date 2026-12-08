@@ -84,7 +84,8 @@ static func apply_action(state: BattleState, tm: TurnManager, action: Dictionary
 ④ 单位检查       actor 存在、存活、owner == player、未被 STUN
 ⑤ 类型分派校验   见第五节；含 AP 余额与「本回合已做」标记
 ─────────── 以上全部只读，以下开始改状态 ───────────
-⑥ 扣费           spend_action_point()；技能另扣 ○（Skills.use_skill 内部）
+⑥ 扣费          技能走 Skills.use_skill 的「先执行、成功才算账」；
+                 AP 在技能成功之后才扣（见 §五 补充 4）
 ⑦ 应用效果       移动 / 攻击 / 技能
 ⑧ 打标记         has_moved / has_attacked / has_used_skill
 ⑨ 收尾           胜负判定 → 事件生成 → seq++
@@ -109,6 +110,10 @@ static func apply_action(state: BattleState, tm: TurnManager, action: Dictionary
   但同一单位只能打一次。判 `has_attacked` 在判 AP 之前，错误码要能区分。
 - **`skill` 的 AP 费来自元数据**（`SKILLS[id].ap_cost`），目前全是 1，但别写死。
 - **`end_turn` 不校验 AP**——行动点可以放弃，也可以带着剩余点数结束行动阶段。
+- **`skill` 的归属要单独查**：`Skills.can_use()` 只查元数据与充能，不检查技能是否属于该单位。
+  `_do_skill` 先用 `Skills.skills_of(actor.unit_id)` 过滤，不属于 → `invalid_skill`。
+- **`skill` 的 AP 在成功之后才扣**：`Skills.use_skill` 自带「未生效不计费」
+  （○ 退还、不占名额），若先扣 AP 就得写回滚。失败路径 AP 必须一动不动。
 
 ## 六、共享行动点（第一阶段只留钩子）
 
@@ -150,7 +155,10 @@ events 由推演派生，**不参与序列化**——对局状态只存「初始
 | `no_such_unit` / `unit_dead` / `not_your_unit` / `unit_stunned` | ④ 失败 |
 | `no_action_points` | AP 耗尽 |
 | `already_moved` / `already_attacked` / `already_used_skill` | 标记拦截 |
-| `invalid_target` / `unreachable` / `bad_args` | ⑤ 目标或参数非法 |
+| `invalid_skill` | 技能不存在，或不属于该单位 |
+| `cannot_use_skill` | `Skills.can_use` 为假（充能不足等） |
+| `skill_failed` | 技能自身校验失败（目标不相邻 / 参数语义非法）——不扣 AP、不扣 ○、不占名额 |
+| `invalid_target` / `unreachable` / `bad_args` | ⑤ 目标或参数非法（`bad_args` 含 args 过线类型错误） |
 
 ## 九、与序列化 / 联网 / 回放
 
@@ -167,7 +175,7 @@ events 由推演派生，**不参与序列化**——对局状态只存「初始
 |---|---|---|
 | R4.1 ✅ | `ActionLayer.apply_action` 骨架 + `move` + `pass` + `end_turn` | ✅（`tests/test_r4.gd`） |
 | R4.2 ✅ | `attack` 接入 + `already_attacked` | ✅ 攻击闸门 / 击杀主将 / 隐匿解除（`tests/test_r4.gd` 94 项） |
-| R4.3 | `skill` 接入 + 三套闸门 | 技能非法参数不扣 AP/○/名额（P5 回归进新路径） |
+| R4.3 ✅ | `skill` 接入 + 三套闸门 + args 过线 | ✅ 归属/名额/AP/can_use 四道闸门、数组坐标、失败零副作用（`tests/test_r4.gd` 129 项） |
 | R4.4 ✅ | 胜负接线 + `state.game_over` / `state.winner` | ✅ 主将阵亡后任何动作被拒；`winner` 正确；部署阶段不误判 |
 | R4.5 | `to_dict` / `from_dict` + 重放一致性测试 | 同一动作序列重放两次，状态深比较相等 |
 

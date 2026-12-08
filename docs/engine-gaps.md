@@ -7,8 +7,9 @@
 
 | 缺口 | 现状 | 影响 |
 |---|---|---|
-| **动作层** | R4.1 已落地：`ActionLayer.apply_action()` 作为唯一状态变更入口，含序号/阶段/归属/单位四道前置校验与 move·pass·end_turn；`attack` / `skill` 仍返回 `not_implemented` | 动作层路径上已没有"无限次攻击"，但**绕过动作层直接调 `Rules` 仍可复现**。攻击与技能接进来之前，规则库仍是半开放状态。契约见 [action-layer.md](action-layer.md) |
+| **动作层** | R4.1–R4.4 已落地：`ActionLayer.apply_action()` 作为唯一状态变更入口，含序号/阶段/归属/单位四道前置校验与 move·attack·skill·pass·end_turn | 动作层路径上已没有"无限次行动"。**但绕过动作层直接调 `Rules` / `Skills` 仍可复现**（它们是引擎内部 API，不对外）。剩余 R4.5 序列化 |
 | **状态序列化** | 无 `to_dict` / `from_dict` | README 的「初始状态 + 动作序列唯一确定对局」无从落地；断线重连、回放、确定性校验都缺抓手 |
+| **开局装配层** | 无 | 没有任何代码把「部署 → `begin_turn` → 行动循环」串起来。测试都是手工 `begin_turn`。**一盘游戏目前跑不起来** |
 | **表现层** | `scenes/main.gd` 仍是 M0 灰盒（91 格 + 点选高亮） | 无单位、无 UI、无部署界面；等动作层定了再做，否则会长在错误的接口上 |
 
 动作层落地后，`has_moved` / `has_attacked` / 晕眩 / 行动点扣减 / 回合切换 / `loser()` 判定都应收口在同一处，规则层只保留纯函数。R4.1 已按此收口。
@@ -26,8 +27,14 @@
 | P7 | 部署不校验种族；人数与选卡数量的对应关系缺失 |
 | P8 | `reset_action_flags()` 每次 `begin_turn` 重置**所有玩家**的标记，`damage_reduced_this_turn` 被对手回合清掉，「守护光环每回合首次 -1」退化成每半轮一次。改为只重置当前玩家（`owner` 参数，-1 = 全量） |
 | P9 | 主将阵亡后对局不结束：`loser()` 无人调用，`_advance_player()` 照常换人。R4.1 在 `ActionLayer._finish()` 收口，并加 `all_bosses_deployed()` 防止部署阶段误判 |
+| P10 | 德鲁伊荒野形态仍是**远程**攻击：`attack_range` 只读静态 `attack_type`，卡面写的是「近战攻击力 4」 |
+| P11 | 战意汹涌按**命中数**给 ○：减伤、荒野形态 ○、守护光环抵掉的伤害也被算成「造成的伤害」。改为 `deal_damage_ex()["actual"]` |
+| P12 | 圣光疗愈**不能治自己**：概念索引「友方单位」包含自身，代码用 `d < 1` 拒绝 |
+| P13 | 满血回血照扣 ○、照占技能位（违反 rules.md #19）。现改为：满血**且无流血/中毒**才判失败——生命回复同时负责清状态，满血中毒时仍应可施放 |
+| P14 | 贯穿光束写死 `RANGED_MAX_RANGE`，无视射程减益。改为 `Stats.effective_range()` |
+| P15 | 燃烧弹 / 引燃在 `resolve_attack` 内部补刀造成的阵亡不上报 `died` 事件；表现层只读 events，会留下僵尸棋子。改为「攻击前后单位集合差集」 |
 
-回归测试：`tests/test_fixes.gd`（84 项断言）。相关裁定已写入 [rules.md](rules.md) 第五节。
+回归测试：`tests/test_fixes.gd`（111 项断言）。相关裁定已写入 [rules.md](rules.md) 第五节。
 
 ## 三、已知不一致（未修，优先级低于上面两项）
 

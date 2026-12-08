@@ -52,12 +52,17 @@ func current_action_points() -> int:
 
 ## 消耗 1 个行动点。仅行动阶段、且还有行动点时成功。
 func spend_action_point() -> bool:
+	return spend_action_points(1)
+
+
+## 消耗 n 个行动点（技能的费用来自元数据，别写死 1）。整笔扣或整笔不扣。
+func spend_action_points(n: int) -> bool:
 	if state.phase != BattleState.Phase.ACTION:
 		return false
 	var ap: int = current_action_points()
-	if ap <= 0:
+	if n <= 0 or ap < n:
 		return false
-	state.players[state.current_player]["action_points"] = ap - 1
+	state.players[state.current_player]["action_points"] = ap - n
 	return true
 
 

@@ -55,6 +55,8 @@ static func attack_range(unit: UnitInstance, state: BattleState) -> Dictionary:
 	if unit.has_status(UnitInstance.STATUS_STUN):
 		return {}  # 晕眩/震慑/失能：无法行动
 	var attack_type: String = UnitData.get_unit(unit.unit_id).get("attack_type", "melee")
+	if unit.has_status(UnitInstance.STATUS_BEAST):
+		attack_type = UnitData.ATTACK_MELEE  # 荒野形态：熊是近战
 	var result := {}
 	var ignore_los: bool = unit.unit_id == "wood_elf_ranger"  # 精准抛射
 	if attack_type == "melee":
@@ -107,8 +109,9 @@ static func resolve_attack(attacker: UnitInstance, defender: UnitInstance, state
 			hits += 1
 		hits += attacker.surge
 		attacker.surge = 0
-	var killed := deal_damage(state, defender, hits, attacker.owner)
-	Triggers.on_dealt_damage(state, attacker, hits)
+	var dmg: Dictionary = deal_damage_ex(state, defender, hits, attacker.owner)
+	var killed: bool = dmg["killed"]
+	Triggers.on_dealt_damage(state, attacker, dmg["actual"])
 	attacker.remove_status(UnitInstance.STATUS_INVISIBLE)  # 攻击解除隐匿
 	# 充能：白色骰 → 攻击者
 	if r["charges"] > 0:
@@ -124,6 +127,13 @@ static func resolve_attack(attacker: UnitInstance, defender: UnitInstance, state
 
 ## 造成伤害；击杀则走统一死亡结算。返回是否击杀。
 static func deal_damage(state: BattleState, target: UnitInstance, amount: int, owner: int) -> bool:
+	return deal_damage_ex(state, target, amount, owner)["killed"]
+
+
+## 同 deal_damage，但把「实际扣掉的生命」一并返回：
+## 战意汹涌这类以「造成的伤害」计数的△需要的是扣减后的值，
+## 不是掷出的命中数（减伤、荒野形态都可能把伤害吃掉）。
+static func deal_damage_ex(state: BattleState, target: UnitInstance, amount: int, owner: int) -> Dictionary:
 	var actual := amount
 	# 荒野形态：每个○抵消 1 点伤害；○耗尽自动解除形态
 	if target.has_status(UnitInstance.STATUS_BEAST):
@@ -143,8 +153,8 @@ static func deal_damage(state: BattleState, target: UnitInstance, amount: int, o
 	Triggers.on_damaged(state, target)
 	if not target.is_alive():
 		on_unit_death(state, target.id, owner)
-		return true
-	return false
+		return {"actual": actual, "killed": true}
+	return {"actual": actual, "killed": false}
 
 
 ## 直线贯穿攻击：朝方向 dir，射程内（1..3）所有单位（不分敌我、无视视线）
@@ -158,7 +168,7 @@ static func line_attack(attacker: UnitInstance, dir: Vector2i, state: BattleStat
 	if charges > 0:
 		_add_charge(attacker, charges)
 	var results: Array = []
-	for dist in range(1, UnitData.RANGED_MAX_RANGE + 1):
+	for dist in range(1, Stats.effective_range(attacker, state) + 1):
 		var c: Vector2i = attacker.position + dir * dist
 		if not HexGrid.is_in_radius(c):
 			break
@@ -172,9 +182,9 @@ static func line_attack(attacker: UnitInstance, dir: Vector2i, state: BattleStat
 		# 与 resolve_attack 同一口径：中毒只在真的造成伤害时追加
 		if hits > 0 and t.has_status(UnitInstance.STATUS_POISON):
 			hits += 1
-		var killed := deal_damage(state, t, hits, attacker.owner)
-		Triggers.on_dealt_damage(state, attacker, hits)
-		results.append({"target_id": t.id, "hits": hits, "killed": killed})
+		var dmg: Dictionary = deal_damage_ex(state, t, hits, attacker.owner)
+		Triggers.on_dealt_damage(state, attacker, dmg["actual"])
+		results.append({"target_id": t.id, "hits": hits, "killed": dmg["killed"]})
 	attacker.remove_status(UnitInstance.STATUS_INVISIBLE)  # 攻击解除隐匿
 	return {"dice": dice, "charges": charges, "results": results}
 

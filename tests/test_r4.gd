@@ -30,6 +30,11 @@ func _initialize() -> void:
 	_attack_zero_hit()
 	_attack_kill()
 	_attack_invisible_break()
+	_skill_basics()
+	_skill_gates()
+	_skill_args()
+	_skill_no_effect()
+	_skill_death_events()
 	_report()
 
 
@@ -431,6 +436,156 @@ func _attack_invisible_break() -> void:
 	_ok(st.units[atk].has_status(UnitInstance.STATUS_INVISIBLE), "攻击前处于隐匿")
 	_act(st, tm, "attack", atk, {"target": tgt})
 	_ok(not st.units[atk].has_status(UnitInstance.STATUS_INVISIBLE), "攻击后解除隐匿")
+
+
+# ---------------------------------------------------------------- 技能（R4.3）
+
+func _skill_basics() -> void:
+	_section = "r4_skill"
+	var c := _mk()
+	var st: BattleState = c.st
+	var tm: TurnManager = c.tm
+	var t_id: int = st.spawn_unit("golden_treant", 0, Vector2i(0, 1))
+	var t: UnitInstance = st.units[t_id]
+	var hp0 := t.hp
+
+	var r := _act(st, tm, "skill", t_id, {"skill": "treant_sap"})
+	_ok(r["ok"], "合法技能成功（错误：%s）" % r["error"])
+	_eq(tm.current_action_points(), 2, "技能消耗 1 AP（来自元数据）")
+	_eq(t.hp, hp0 - 1, "叶木降林消耗 1❤")
+	_eq(t.charges, 1, "叶木降林获得 1○")
+	_ok(t.has_used_skill, "技能成功打 has_used_skill")
+	_eq(st.next_seq, 2, "成功后序号 +1")
+	_ok(r["events"].size() > 0 and r["events"][0]["type"] == "skill", "产生 skill 事件")
+
+	var r2 := _act(st, tm, "skill", t_id, {"skill": "treant_sap"})
+	_eq(r2["error"], "already_used_skill", "同单位第二次技能被拒")
+	_eq(tm.current_action_points(), 2, "被拒不扣 AP")
+	_eq(st.next_seq, 2, "被拒不推进序号")
+
+
+func _skill_gates() -> void:
+	_section = "r4_skill_gates"
+
+	# 未知技能 / 不是本单位的技能
+	var c := _mk()
+	var st: BattleState = c.st
+	var tm: TurnManager = c.tm
+	var trex_id: int = st.spawn_unit("vibranium_t_rex", 0, Vector2i(0, 0))
+	var rex: UnitInstance = st.units[trex_id]
+	rex.charges = 1
+	_eq(_act(st, tm, "skill", trex_id, {"skill": "no_such_skill"})["error"],
+		"invalid_skill", "未知技能被拒")
+	_eq(_act(st, tm, "skill", trex_id, {"skill": "treant_sap"})["error"],
+		"invalid_skill", "非本单位技能被拒")
+	_ok(not rex.has_used_skill, "被拒的技能不占名额")
+	_eq(tm.current_action_points(), 3, "被拒的技能不扣 AP")
+
+	# 充能不足 → Skills.can_use 拦截
+	rex.charges = 0
+	st.spawn_unit("golden_treant", 1, Vector2i(1, 0))
+	var r3 := _act(st, tm, "skill", trex_id, {"skill": "trex_bite", "args": {"target": st.get_unit_at(Vector2i(1, 0)).id}})
+	_eq(r3["error"], "cannot_use_skill", "充能不足被拒")
+	_eq(tm.current_action_points(), 3, "充能不足不扣 AP")
+	_ok(not rex.has_used_skill, "充能不足不占名额")
+
+	# AP 耗尽
+	var c2 := _mk()
+	var st2: BattleState = c2.st
+	var tm2: TurnManager = c2.tm
+	var sap_id: int = st2.spawn_unit("golden_treant", 0, Vector2i(0, 1))
+	_act(st2, tm2, "pass", -1)
+	_act(st2, tm2, "pass", -1)
+	_act(st2, tm2, "pass", -1)
+	var r4 := _act(st2, tm2, "skill", sap_id, {"skill": "treant_sap"})
+	_eq(r4["error"], "no_action_points", "AP 耗尽时技能被拒")
+
+	# 晕眩
+	var c3 := _mk()
+	var st3: BattleState = c3.st
+	var tm3: TurnManager = c3.tm
+	var stun_id: int = st3.spawn_unit("golden_treant", 0, Vector2i(0, 1))
+	st3.units[stun_id].add_status(UnitInstance.STATUS_STUN, 1)
+	_eq(_act(st3, tm3, "skill", stun_id, {"skill": "treant_sap"})["error"],
+		"unit_stunned", "晕眩单位不能发动技能")
+
+
+## args 过线：省略 args、Vector2i 不能用、方向/落点用数组、单位用 instance_id。
+func _skill_args() -> void:
+	_section = "r4_skill_args"
+
+	# 践踏：dest 用 [q, r] 数组
+	var c := _mk()
+	var st: BattleState = c.st
+	var tm: TurnManager = c.tm
+	var rex_id: int = st.spawn_unit("vibranium_t_rex", 0, Vector2i(0, 1))
+	var rex: UnitInstance = st.units[rex_id]
+	rex.charges = 1
+	var r := _act(st, tm, "skill", rex_id, {"skill": "trex_trample", "args": {"dest": [2, 1]}})
+	_ok(r["ok"], "践踏按数组落点成功（错误：%s）" % r["error"])
+	_eq(rex.position, Vector2i(2, 1), "践踏后到达目标格")
+
+	# 双管齐下：dir 用数组
+	var c2 := _mk()
+	var st2: BattleState = c2.st
+	var tm2: TurnManager = c2.tm
+	var p_id: int = st2.spawn_unit("wind_pterosaur", 0, Vector2i(0, 1))
+	st2.units[p_id].charges = 1
+	var r2 := _act(st2, tm2, "skill", p_id, {"skill": "pterosaur_double",
+		"args": {"dir1": [1, 0], "dir2": [0, 1]}})
+	_ok(r2["ok"], "双管齐下按数组方向成功（错误：%s）" % r2["error"])
+
+	# 非法 args：落点不是数组
+	var c3 := _mk()
+	var st3: BattleState = c3.st
+	var tm3: TurnManager = c3.tm
+	var rex3: int = st3.spawn_unit("vibranium_t_rex", 0, Vector2i(0, 1))
+	st3.units[rex3].charges = 1
+	_eq(_act(st3, tm3, "skill", rex3, {"skill": "trex_trample", "args": {"dest": "x"}})["error"],
+		"bad_args", "落点类型错误被拒")
+	_eq(tm3.current_action_points(), 3, "参数错误不扣 AP")
+	_ok(not st3.units[rex3].has_used_skill, "参数错误不占名额")
+
+
+## 技能自身校验失败（目标不相邻）→ 不扣 AP / ○、不占名额、不推进 seq、不消耗 RNG。
+func _skill_no_effect() -> void:
+	_section = "r4_skill_failed"
+	var c := _mk()
+	var st: BattleState = c.st
+	var tm: TurnManager = c.tm
+	var rex_id: int = st.spawn_unit("vibranium_t_rex", 0, Vector2i(0, 1))
+	var rex: UnitInstance = st.units[rex_id]
+	rex.charges = 2
+	var far_id: int = st.spawn_unit("golden_treant", 1, Vector2i(4, 1))
+
+	var rng_before: int = st.rng.state
+	var r := _act(st, tm, "skill", rex_id, {"skill": "trex_bite", "args": {"target": far_id}})
+	_eq(r["error"], "skill_failed", "目标不相邻 → 失败")
+	_eq(rex.charges, 2, "失败不扣充能")
+	_eq(tm.current_action_points(), 3, "失败不扣 AP")
+	_ok(not rex.has_used_skill, "失败不占技能名额")
+	_eq(st.next_seq, 1, "失败不推进序号")
+	_eq(st.rng.state, rng_before, "失败不消耗 RNG")
+
+
+## 技能造成的击杀也要落到 events 上（自爆迅龙自爆、死亡结算在技能内部）。
+func _skill_death_events() -> void:
+	_section = "r4_skill_death"
+	var c := _mk()
+	var st: BattleState = c.st
+	var tm: TurnManager = c.tm
+	var raptor_id: int = st.spawn_unit("self_destruct_raptor", 0, Vector2i(0, 1))
+	var neighbour_id: int = st.spawn_unit("golden_treant", 1, Vector2i(1, 1))
+	var nhp: int = st.units[neighbour_id].hp
+	var r := _act(st, tm, "skill", raptor_id, {"skill": "raptor_explode"})
+	_ok(r["ok"], "自爆成功（错误：%s）" % r["error"])
+	_ok(not st.units.has(raptor_id), "自爆后自身离场")
+	_eq(st.units[neighbour_id].hp, nhp - 1, "引燃伤害相邻单位")
+	var died_ids: Array = []
+	for ev in r["events"]:
+		if ev["type"] == "died":
+			died_ids.append(ev["target"])
+	_ok(died_ids.has(raptor_id), "自爆产生 died 事件")
 
 
 # ---------------------------------------------------------------- 汇总

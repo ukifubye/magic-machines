@@ -1,6 +1,6 @@
 # 交接：下次从这里继续
 
-> 更新于 2026-12-08。分支 `main`，工作区干净，**465 项断言全绿**（R4.2 attack 完成）。
+> 更新于 2026-12-09。分支 `main`，**530 项断言全绿**（R4.3 skill 完成）。
 > 这份文档只回答一个问题：**下次打开项目，从哪一行接着写。**
 
 ## 一、一分钟恢复上下文
@@ -21,122 +21,86 @@ for t in test_all test_r1 test_r2 test_r3 test_fixes test_r4; do
 done
 ```
 
-期望：87 / 65 / 19 / 116 / 84 / 94。
+期望：87 / 65 / 19 / 119 / 111 / 129。
 
 ## 二、停在哪
 
-R3 技能系统告一段落（主动 22 + 被动 9 已实现，剩 10 个里 5 个依赖共享行动点，见下）。
-
-**R4 动作层做完了 R4.1、R4.2 和 R4.4**：
+**R4 动作层只剩序列化**：
 
 - `src/core/action_layer.gd` —— `ActionLayer.apply_action()` 是唯一改动 `BattleState` 的公共入口
-- 已接入 `move` / `attack` / `pass` / `end_turn`
+- 已接入 `move` / `attack` / `skill` / `pass` / `end_turn`（R4.1–R4.4 全部落地）
 - 胜负接线完成：`state.game_over` / `state.winner` / `BattleState.all_bosses_deployed()`
-- `skill` 仍返回 `not_implemented`
 
-**已知半开放状态**：绕过 `ActionLayer` 直接调 `Rules.resolve_attack()` / `Skills.use_skill()`
-仍能无限次攻击 / 施放技能。在 R4.3 接完之前，规则库对外仍是敞开的。
+`skill` 的闸门顺序（`_do_skill`）：归属 `invalid_skill` → `already_used_skill`
+→ AP（`meta.ap_cost`）→ `Skills.can_use` → `_parse_skill_args` → 执行。
 
-## 三、下一步：R4.3 技能接入
+**本轮顺带修掉 P10–P15**（见 `engine-gaps.md` §二），其中两条改了既有语义：
 
-> R4.2（attack）已完成落地（`_do_attack`，验收见 `tests/test_r4.gd`）。
-> 下面 §3.1–3.5 是 R4.2 的实现记录；R4.3 照同一模子实现 `_do_skill()`，
-> 闸门顺序：`already_used_skill` → `no_action_points` → `Skills.can_use`。
+- P13「满血回血」现在**判失败**（不扣 ○、不占名额），但**满血且中毒/流血时依然可施放**——
+  因为生命回复还负责清除状态（rules.md #2/#3）。`test_r3` 的旧断言已同步改写。
+- P15 攻击的 `died` 事件改为「前后差集」，燃烧弹/引燃连带击杀都会上报。
 
-### 3.1 要改的文件
+## 三、下一步：R4.5 序列化
 
-只有一个：`src/core/action_layer.gd` 里的 `apply_action()` 分派分支。
+目标：`BattleState.to_dict()` / `from_dict()`，让「初始状态 + 动作序列」能重建对局。
+验收就一条硬指标：**同一动作序列重放两次，深比较逐字节相等**，且与在线推演一致。
 
-```gdscript
-"attack":
-	err = _do_attack(state, tm, action, events)
+### 3.1 要序列化什么
+
+| 数据 | 说明 |
+|---|---|
+| `rng` | **必须**存 `RandomNumberGenerator.state`（不是 seed）——中途快照要能续推 |
+| `players` | `race / action_points / boss_id` |
+| `units` | 每个 `UnitInstance`：id、unit_id、owner、position、hp、charges、statuses、四个行动标记、`surge` |
+| `occupancy` | 可以由 units 重建，不必单独存，但重建时必须校验一致性 |
+| 顶层标量 | `current_player / phase / turn_number / next_seq / game_over / winner / _next_id` |
+
+### 3.2 三个坑
+
+1. **`Vector2i` 过不了 JSON**：坐标一律存 `[q, r]`，`statuses` 的键是 String 没问题；
+   读回来走 `ActionLayer._parse_pos()` 同款解析（接受 int/float）。
+2. **`_next_id` 不存就会 id 冲突**：召回单位后再生产会覆盖不存在的 id。
+3. **`Dictionary` 键顺序**：id → 单位 的字典在重建时要按 id 排序插入，
+   否则 `units.values()` 的遍历顺序变了，`Stats._find_friendly` 这类「取第一个匹配」
+   的逻辑可能选到不同对象。这条目前只影响「多个同 Id 光环源」的极端场景，但别留雷。
+
+### 3.3 建议的验收写法
+
 ```
-
-把现在 `"attack", "skill":` 合并成 `not_implemented` 的那一行拆开。
-
-### 3.2 `_do_attack()` 的实现顺序（严格照 `_do_move` 的模子）
-
+初始状态 A → 播 20 条动作 → 快照 dict D
+D → from_dict → 快照 dict D2
+断言 D == D2（deep compare）
+再把动作序列从头重放一遍，断言末尾状态与在线推演一致
 ```
-1. _resolve_actor()                    → 单位存在/存活/归属/未晕眩
-2. actor.has_attacked                  → "already_attacked"     ← 单位级闸门先判
-3. tm.current_action_points() <= 0     → "no_action_points"     ← 玩家级闸门后判
-4. target = state.units[action.target] → 存在 / 存活
-5. Rules.attack_range(actor, state) 的键里是否含 target.position
-                                       → "invalid_target"
-──────── 以上全部只读 ────────
-6. tm.spend_action_point()
-7. r = Rules.resolve_attack(actor, target, state)
-8. actor.has_attacked = true
-9. 把 r 转成 events
-```
-
-**第 5 步的返回结构已经确认过**：`Rules.attack_range()`（`rules.gd:54`）返回
-`{ Vector2i 目标格: true }`。所以判的是 `range_dict.has(target.position)`，不是 `has(target.id)`。
-⚠️ `attack_range` 已经排除了友军、隐匿单位和视线外的格子——**不要重复实现这些判断**。
-
-**`resolve_attack()` 的返回结构**（`rules.gd:98`）：
-
-```gdscript
-{"dice": Array, "hits": int, "charges": int, "killed": bool, "defender_id": int}
-```
-
-### 3.3 必须守住的两条
-
-1. **`Rules.resolve_attack()` 会消耗 RNG。** 第 6 步之后才允许调用它。
-   任何校验失败必须发生在它之前，否则回放时骰序错位、确定性直接崩。
-2. **命中 0 不造成伤害。** 中毒 / 魔力激荡以「命中」为前提（rules.md 第 18 条，
-   P1 缺陷）。攻击走的是 `resolve_attack`，这里已经是对的，但**测试要从动作层路径验证一次**，
-   不能只有 P1 在 `Rules` 层的旧断言。
-
-### 3.4 events 转换
-
-```gdscript
-{"type": "dice",    "dice": r["dice"], "hits": r["hits"], "charges": r["charges"]}
-{"type": "damaged", "target": target.id, "amount": r["hits"]}
-{"type": "died",    "target": r["defender_id"]}          # 仅 killed
-{"type": "charged", "unit": actor.id, "amount": r["charges"]}  # 仅 charges > 0
-```
-
-事件只给表现层看，不参与规则、不进序列化。格式见 `docs/action-layer.md` §七。
-
-### 3.5 验收（写进 `tests/test_r4.gd` 的新段落）
-
-- [ ] 同单位第二次攻击 → `already_attacked`，且不扣 AP、不推进 seq
-- [ ] AP 已耗尽时的攻击 → `no_action_points`
-- [ ] 射程外目标 → `invalid_target`，不消耗 RNG
-- [ ] 打友军 → `invalid_target`
-- [ ] 打隐匿单位 → `invalid_target`
-- [ ] 命中 0 → 目标不掉血，事件里 `hits == 0`
-- [ ] 击杀 → `died` + `game_over`（主将时）
-- [ ] 攻击后 `has_attacked` 为真
-- [ ] 攻击解除隐匿（`resolve_attack` 已内置，验一次即可）
-
-> 骰子确定性靠固定种子。`_mk(seed)` 已支持传种子，直接复用。
 
 ## 四、之后的任务队列
 
 | 顺序 | 任务 | 文档 | 说明 |
 |---|---|---|---|
-| 1 | ~~R4.2 attack~~ ✅ | `action-layer.md` §十 | 已完成（`_do_attack`，94 项断言） |
-| 2 | R4.3 skill | `action-layer.md` §十 | 三套闸门：AP / ○ / N 选 1；P5 回归要进新路径 |
-| 3 | R4.5 序列化 | `action-layer.md` §九 | `to_dict` / `from_dict` + 重放一致性 |
-| 4 | R3 剩余 10 技能 | `r3-progress.md` §三 | 其中 5 个依赖共享行动点（`args.members` 钩子已留），建议排在 R4 之后 |
-| 5 | R5 表现层 | `roadmap.md` | `scenes/main.gd` 仍是 M0 灰盒，等 R4 接口稳定 |
-| 6 | R6 联网 | `roadmap.md` | WebSocket；动作层已定，协议可直接复用 |
+| 1 | ~~R4.1 move/pass/end_turn~~ ✅ | `action-layer.md` §十 | 97 项 |
+| 2 | ~~R4.2 attack~~ ✅ | `action-layer.md` §十 | 94 项 |
+| 3 | ~~R4.3 skill~~ ✅ | `action-layer.md` §十 | 129 项（含技能闸门 / args 过线 / 事件） |
+| 4 | R4.5 序列化 | `action-layer.md` §九 | 上面 §三 就是实现清单 |
+| 5 | R3 剩余 10 技能 | `r3-progress.md` §三 | 其中 5 个依赖共享行动点（`args.members` 钩子已留），建议排在 R4 之后 |
+| 6 | 开局装配层（新） | `engine-gaps.md` §四 | 目前**没有任何代码**从部署阶段走到 `begin_turn`，一盘游戏跑不起来 |
+| 7 | R5 表现层 | `roadmap.md` | `scenes/main.gd` 仍是 M0 灰盒，等 R4 接口稳定 |
+| 8 | R6 联网 | `roadmap.md` | WebSocket；动作层已定，协议可直接复用 |
 
 `engine-gaps.md` §三 还有 4 条已知不一致，优先级低于上面。
 
-## 五、容易踩的坑（都是这轮实际踩到的）
+## 五、容易踩的坑（都是实际踩到的）
 
-1. **`BattleState.loser()` 在「主将还没部署」时返回 0。** `is_boss_alive()` 对未部署返回 false，
-   所以胜负判定必须先过 `all_bosses_deployed()`。R4.1 已修，新代码别绕开。
-2. **`apply_action` 的参数是 `Dictionary` 类型。** 传 String / null 是编译期错误，
-   所以「非字典动作」这类防御是死代码，不要在测试里再写。
-3. **`end_turn` 不重置上家单位的标记。** 这是 P8 修完的正确语义（只清新玩家的）。
-   写测试时别断言成「结束回合后全清」。
-4. **轴向坐标走线是数组 `[q, r]`**，不是 `Vector2i`——JSON 过不了自定类型。
-   `ActionLayer._parse_pos()` 负责解析，接受 int 和 float（JSON 数字可能解析成 float）。
-5. **`_parse_pos` 的返回值是 Variant**，用 `if to == null` 判空，不要强转 `Vector2i`。
+1. **`BattleState.loser()` 在「主将还没部署」时返回 0。** 胜负判定必须先过 `all_bosses_deployed()`。
+2. **`apply_action` 的参数是 `Dictionary` 类型。** 传 String / null 是编译期错误。
+3. **`end_turn` 不重置上家单位的标记。** 只清当前玩家（P8 语义）。
+4. **轴向坐标走线是数组 `[q, r]`**，不是 `Vector2i`；`_parse_pos()` 负责解析。
+5. **`_parse_pos` 的返回值是 Variant**，用 `if to == null` 判空。
+6. **技能的 AP「先执行、成功后再扣」**：`Skills.use_skill` 自带「未生效不计费」，
+   在它之前扣 AP 就得写回滚逻辑。失败路径必须连 AP 一起不动。
+7. **技能归属要单独查**：`Skills.can_use` 不检查技能是否属于该单位，
+   `_do_skill` 里先按 `Skills.skills_of(actor.unit_id)` 过滤，否则任意单位都能放任意技能。
+8. **改 `deal_damage` 返回值要顺手改全部调用方**：`deal_damage()` 仍返回 bool，
+   「实际伤害」走 `deal_damage_ex()["actual"]`——战意汹涌按它记 ○。
 
 ## 六、提交约定
 
@@ -145,4 +109,5 @@ R3 技能系统告一段落（主动 22 + 被动 9 已实现，剩 10 个里 5 �
   ```
   Co-Authored-By: Claude <noreply@anthropic.com>
   ```
-- 文档里的断言数要同步：`README.md`、`docs/roadmap.md`、`docs/r3-progress.md`、`docs/README.md`
+- 文档里的断言数要同步：`README.md`、`docs/roadmap.md`、`docs/r3-progress.md`、`docs/README.md`、`CLAUDE.md`
+- `project.godot` 里的 `MCPRuntimeBridge` 等 3 个 autoload 是编辑器插件临时注入的，**不要提交**

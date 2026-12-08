@@ -210,12 +210,20 @@ func _test_heal() -> void:
 	_ok(r["ok"], "修修补补成功")
 	_eq(ally.hp, 3, "回血 +1")
 
-	# 回血不能超过初始值
+	# 满血且无状态：治疗空转 → 按 rules.md #19 不生效、不计费
 	ally.hp = ally.max_hp()
 	wyrm.has_used_skill = false  # 重置（测试连续施放）
+	var charges_before := wyrm.charges
 	var r2: Dictionary = Skills.use_skill(wyrm, "wyrm_repair", st, {"target": ally})
-	_ok(r2["ok"], "满血也能施放")
+	_ok(not r2["ok"], "满血且无状态时不生效")
 	_eq(ally.hp, ally.max_hp(), "回血不超过初始值")
+	_eq(wyrm.charges, charges_before, "空转不扣充能")
+
+	# 满血但中毒：生命回复要负责清除中毒（rules.md #3），因此仍然有效
+	ally.add_status(UnitInstance.STATUS_POISON, -1)
+	var r2b: Dictionary = Skills.use_skill(wyrm, "wyrm_repair", st, {"target": ally})
+	_ok(r2b["ok"], "满血但中毒时可施放")
+	_ok(not ally.has_status(UnitInstance.STATUS_POISON), "治疗清除中毒")
 
 	# 圣光疗愈（2格内视线）
 	var pal_id := st.spawn_unit("dark_elf_paladin", 1, Vector2i(2, 3))

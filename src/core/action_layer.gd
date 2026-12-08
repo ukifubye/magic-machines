@@ -33,7 +33,7 @@ static func apply_action(state: BattleState, tm: TurnManager, action: Dictionary
 			"attack":
 				err = _do_attack(state, tm, action, events)
 			"skill":
-				err = "not_implemented"      # R4.3
+				err = _do_skill(state, tm, action, events)
 			_:
 				err = "bad_args"
 		if err == "":
@@ -135,16 +135,99 @@ static func _do_attack(state: BattleState, tm: TurnManager, action: Dictionary, 
 
 	# ── 校验全部通过，以下开始改状态 ──
 	tm.spend_action_point()
+	# 攻击可能连带击杀：燃烧弹/冰冻弹的范围效果、引燃的连锁死亡都发生在
+	# resolve_attack 内部。表现层只读 events，所以用「前后差集」补齐所有阵亡事件，
+	# 不能只看主目标。
+	var before: Array = state.units.keys()
 	var r: Dictionary = Rules.resolve_attack(actor, target, state)
 	actor.has_attacked = true
 	# events（只给表现层，不参与规则 / 序列化；格式见 action-layer.md §七）
 	events.append({"type": "dice", "dice": r["dice"], "hits": r["hits"], "charges": r["charges"]})
 	events.append({"type": "damaged", "target": target.id, "amount": r["hits"]})
-	if r["killed"]:
-		events.append({"type": "died", "target": r["defender_id"], "killer_owner": actor.owner})
+	for id in before:
+		if not state.units.has(id):
+			events.append({"type": "died", "target": id, "killer_owner": actor.owner})
 	if r["charges"] > 0:
 		events.append({"type": "charged", "unit": actor.id, "amount": r["charges"]})
 	return ""
+
+
+## 技能：三套闸门（归属 → 名额 → AP → can_use）全部前置，
+## 技能自身的参数校验由 Skills._apply 在改动状态前完成。
+static func _do_skill(state: BattleState, tm: TurnManager, action: Dictionary, events: Array) -> String:
+	var ar := _resolve_actor(state, action)
+	if ar[1] != "":
+		return ar[1]
+	var actor: UnitInstance = ar[0]
+	var skill_id := str(action.get("skill", ""))
+	# 技能必须是这个单位自己的——can_use 只查元数据，不查归属
+	if not Skills.skills_of(actor.unit_id).has(skill_id):
+		return "invalid_skill"
+	if actor.has_used_skill:
+		return "already_used_skill"
+	var meta: Dictionary = Skills.skill_meta(skill_id)
+	var cost: int = int(meta.get("ap_cost", 1))
+	if tm.current_action_points() < cost:
+		return "no_action_points"
+	if not Skills.can_use(actor, skill_id):
+		return "cannot_use_skill"   # 充能不足等（晕眩已在 _resolve_actor 拦掉）
+	var args = _parse_skill_args(state, action.get("args", {}))
+	if args == null:
+		return "bad_args"
+
+	# ── 校验全部通过 ──
+	# 先执行、成功后再扣 AP：use_skill 内部保证「未生效不计费」（○ 退还、不占名额），
+	# 所以失败路径连 AP 都不会动，不需要回滚。
+	var before: Array = state.units.keys()
+	var res: Dictionary = Skills.use_skill(actor, skill_id, state, args)
+	if not res.get("ok", false):
+		return "skill_failed"
+	tm.spend_action_points(cost)
+	events.append({"type": "skill", "unit": actor.id, "skill": skill_id, "result": res})
+	for id in before:
+		if not state.units.has(id):
+			events.append({"type": "died", "target": id, "killer_owner": actor.owner})
+	return ""
+
+
+## 把线上 args 还原成技能内部用的类型：
+##   - target / from / to：instance_id（int）→ 存活单位实例
+##   - dest / dir / dir1 / dir2：axial 数组 [q, r] → Vector2i
+##   - amount：数字 → int
+## 其余键原样透传（vehicles/未来扩展用）。任何类型不对都返回 null，
+## 由调用方回 bad_args——绝不把线上来的野类型塞进 _apply。
+static func _parse_skill_args(state: BattleState, raw) -> Variant:
+	if raw == null:
+		return {}
+	if typeof(raw) != TYPE_DICTIONARY:
+		return null
+	var out := {}
+	for k in raw:
+		var key := str(k)
+		var v = raw[k]
+		match key:
+			"target", "from", "to":
+				if typeof(v) != TYPE_INT and typeof(v) != TYPE_FLOAT:
+					return null
+				var id := int(v)
+				if not state.units.has(id):
+					return null
+				var inst: UnitInstance = state.units[id]
+				if not inst.is_alive():
+					return null
+				out[key] = inst
+			"dest", "dir", "dir1", "dir2":
+				var pos = _parse_pos(v)
+				if pos == null:
+					return null
+				out[key] = pos
+			"amount":
+				if typeof(v) != TYPE_INT and typeof(v) != TYPE_FLOAT:
+					return null
+				out[key] = int(v)
+			_:
+				out[key] = v
+	return out
 
 
 static func _do_pass(tm: TurnManager) -> String:

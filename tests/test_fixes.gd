@@ -11,6 +11,8 @@ const Combat = preload("res://src/core/combat.gd")
 const UnitData = preload("res://src/core/unit_data.gd")
 const Deployment = preload("res://src/core/deployment.gd")
 const HexGrid = preload("res://src/core/hex_grid.gd")
+const Stats = preload("res://src/core/stats.gd")
+const ActionLayer = preload("res://src/core/action_layer.gd")
 
 var _pass := 0
 var _fail := 0
@@ -27,6 +29,12 @@ func _initialize() -> void:
 	_p6_ignite_uses_damage_pipeline()
 	_p7_deployment_checks_race_and_count()
 	_p8_action_flags_are_per_player()
+	_p10_beast_form_is_melee()
+	_p11_rage_charge_uses_actual_damage()
+	_p12_heal_can_target_self()
+	_p13_no_effect_skill_costs_nothing()
+	_p14_line_attack_respects_range()
+	_p15_aoe_death_emits_events()
 	_edge_inputs()
 	_report()
 
@@ -431,6 +439,163 @@ func _set_all_flags(inst: UnitInstance) -> void:
 
 func _any_flag_set(inst: UnitInstance) -> bool:
 	return inst.has_moved or inst.has_attacked or inst.has_used_skill or inst.damage_reduced_this_turn
+
+
+# ---------------------------------------------------------------- P10 荒野形态近战
+
+## 卡面：荒野形态是「移速 3、近战攻击力 4」的熊。
+## attack_range 原本只读静态 attack_type（德鲁伊是远程），变熊后仍能打 2 格目标。
+func _p10_beast_form_is_melee() -> void:
+	_section = "p10_beast_melee"
+	var st := _mk()
+	var druid: UnitInstance = st.units[st.spawn_unit("druid", 0, Vector2i(0, 0))]
+	druid.charges = 2
+	var near_id: int = st.spawn_unit("elf_prince", 1, Vector2i(1, 0))
+	var far_id: int = st.spawn_unit("elf_prince", 1, Vector2i(0, 2))   # 另一条直线，视线不被 near 挡
+	_ok(Skills.use_skill(druid, "druid_beast", st, {})["ok"], "变熊成功")
+	_eq(Stats.effective_attack(druid, st), 4, "变熊攻击力 4")
+	var rg: Dictionary = Rules.attack_range(druid, st)
+	_ok(rg.has(st.units[near_id].position), "变熊后能打相邻目标")
+	_ok(not rg.has(st.units[far_id].position), "变熊后不能打 2 格目标（近战）")
+	# 解除形态后回到远程
+	druid.remove_status(UnitInstance.STATUS_BEAST)
+	_ok(Rules.attack_range(druid, st).has(st.units[far_id].position), "解除形态后恢复远程射程")
+
+
+# ---------------------------------------------------------------- P11 战意汹涌
+
+## 卡面：「如果攻击对敌方单位造成了 X 点伤害，那么就获得 X 个○」。
+## resolve_attack 传的是命中数，减伤抵掉的伤害也被算成了 ○。
+func _p11_rage_charge_uses_actual_damage() -> void:
+	_section = "p11_rage_charge"
+	var checked := false
+	for seed_value in range(1, 80):
+		var st := _mk(seed_value)
+		var prince: UnitInstance = st.units[st.spawn_unit("elf_prince", 0, Vector2i(0, 0))]
+		var target: UnitInstance = st.units[st.spawn_unit("elf_prince", 1, Vector2i(1, 0))]
+		target.add_status(UnitInstance.STATUS_GUARD, 9)   # 每次受伤 -1
+		var hp0: int = target.hp
+		var r: Dictionary = Rules.resolve_attack(prince, target, st)
+		if r["hits"] <= 0:
+			continue
+		var actual: int = hp0 - target.hp
+		# 王子身上的 ○ 有两个来源：白色骰（r["charges"]）+ 战意汹涌（实际伤害）
+		var expected: int = actual + int(r["charges"])
+		_eq(prince.charges, expected,
+			"战意汹涌按实际伤害给 ○（seed %d，命中 %d，实际 %d）" % [seed_value, r["hits"], actual])
+		checked = true
+		break
+	_ok(checked, "找到命中种子")
+
+
+# ---------------------------------------------------------------- P12 自我治疗
+
+## 概念索引：「友方单位」包含自身。圣光疗愈的目标是「视线里 2 格内的一名友方单位」，
+## 自身距离 0、无需视线，应当可选。
+func _p12_heal_can_target_self() -> void:
+	_section = "p12_self_heal"
+	var st := _mk()
+	var pal: UnitInstance = st.units[st.spawn_unit("dark_elf_paladin", 0, Vector2i(0, 0))]
+	pal.charges = 1
+	pal.hp = 2
+	var r: Dictionary = Skills.use_skill(pal, "paladin_heal", st, {"target": pal})
+	_ok(r["ok"], "圣光疗愈可以治疗自身（错误：%s）" % str(r.get("error", "")))
+	_eq(pal.hp, 3, "自身回血 1")
+	_eq(pal.charges, 0, "扣 1 个 ○")
+
+
+# ---------------------------------------------------------------- P13 无效果不计费
+
+## rules.md #19：★技能未生效时既不扣 ○，也不占「N 选 1」名额。
+## 满血回血、场上已达上限的生产/召唤都属于「效果为零」，必须判失败。
+func _p13_no_effect_skill_costs_nothing() -> void:
+	_section = "p13_no_effect"
+
+	var st := _mk()
+	var treant: UnitInstance = st.units[st.spawn_unit("golden_treant", 0, Vector2i(0, 0))]
+	treant.charges = 2
+	var r: Dictionary = Skills.use_skill(treant, "treant_grow", st, {"amount": 2})
+	_ok(not r["ok"], "满血时野蛮生长失败")
+	_eq(treant.charges, 2, "满血时野蛮生长不扣充能")
+	_ok(not treant.has_used_skill, "满血时野蛮生长不占技能位")
+
+	var st2 := _mk()
+	var pal: UnitInstance = st2.units[st2.spawn_unit("dark_elf_paladin", 0, Vector2i(0, 0))]
+	pal.charges = 1
+	var ally: UnitInstance = st2.units[st2.spawn_unit("elf_prince", 0, Vector2i(1, 0))]
+	var r2: Dictionary = Skills.use_skill(pal, "paladin_heal", st2, {"target": ally})
+	_ok(not r2["ok"], "满血目标圣光疗愈失败")
+	_eq(pal.charges, 1, "满血目标不扣充能")
+	_ok(not pal.has_used_skill, "满血目标不占技能位")
+
+	var st3 := _mk()
+	var factory: UnitInstance = st3.units[st3.spawn_unit("heat_factory", 0, Vector2i(0, 0))]
+	factory.charges = 3
+	for p in [Vector2i(1, 0), Vector2i(1, -1), Vector2i(0, -1)]:
+		st3.spawn_unit("self_destruct_raptor", 0, p)
+	var r3: Dictionary = Skills.use_skill(factory, "factory_produce", st3, {"amount": 1})
+	_ok(not r3["ok"], "场上已达 3 只上限时生产失败")
+	_eq(factory.charges, 3, "达上限不扣充能")
+	_ok(not factory.has_used_skill, "达上限不占技能位")
+
+	var st4 := _mk()
+	var druid: UnitInstance = st4.units[st4.spawn_unit("druid", 0, Vector2i(0, 0))]
+	druid.charges = 2
+	for p in [Vector2i(1, 0), Vector2i(1, -1), Vector2i(0, -1)]:
+		st4.spawn_unit("wolf_spirit", 0, p)
+	var r4: Dictionary = Skills.use_skill(druid, "druid_summon", st4, {"amount": 1})
+	_ok(not r4["ok"], "场上已达 3 只狼灵时召唤失败")
+	_eq(druid.charges, 2, "达上限不扣充能")
+
+
+# ---------------------------------------------------------------- P14 贯穿射程
+
+## 贯穿光束「受射程规则限制」；守御之歌让远程单位攻击距离 -1。
+## line_attack 原本写死 RANGED_MAX_RANGE，无视射程减益。
+func _p14_line_attack_respects_range() -> void:
+	_section = "p14_line_range"
+	var st := _mk()
+	var ptero: UnitInstance = st.units[st.spawn_unit("wind_pterosaur", 0, Vector2i(0, 0))]
+	st.spawn_unit("elf_prince", 1, Vector2i(3, 0))
+	var normal_hits: int = Rules.line_attack(ptero, Vector2i(1, 0), st)["results"].size()
+	_eq(normal_hits, 1, "默认射程 3：3 格目标在贯穿范围内")
+	ptero.add_status(UnitInstance.STATUS_RANGE_DOWN, 5)
+	var reduced_hits: int = Rules.line_attack(ptero, Vector2i(1, 0), st)["results"].size()
+	_eq(reduced_hits, 0, "射程 -1 后 3 格目标不在贯穿范围内")
+
+
+# ---------------------------------------------------------------- P15 AOE 击杀事件
+
+## 表现层只读 events。燃烧弹 / 引燃在 resolve_attack 内部补刀，
+## 原来只有「主目标被打死」才发 died，连锁阵亡的棋子会在表现层永远留在场上。
+func _p15_aoe_death_emits_events() -> void:
+	_section = "p15_aoe_events"
+	var checked := false
+	for seed_value in range(1, 100):
+		var st := _mk(seed_value)
+		var tm := TurnManager.new(st)
+		tm.begin_turn()
+		var lord_id: int = st.spawn_unit("mechanical_dragon_lord", 0, Vector2i(0, 0))
+		var bomber_id: int = st.spawn_unit("self_destruct_raptor", 1, Vector2i(1, 0))
+		var neighbour_id: int = st.spawn_unit("self_destruct_raptor", 1, Vector2i(1, 1))
+		st.units[bomber_id].hp = 1
+		st.units[neighbour_id].hp = 1
+		var r: Dictionary = ActionLayer.apply_action(st, tm, {
+			"seq": st.next_seq, "player": 0, "type": "attack",
+			"actor": lord_id, "target": bomber_id,
+		})
+		if not r["ok"] or st.units.has(bomber_id):
+			continue
+		var died_ids: Array = []
+		for ev in r["events"]:
+			if ev["type"] == "died":
+				died_ids.append(ev["target"])
+		_ok(died_ids.has(bomber_id), "主目标阵亡有 died 事件")
+		_ok(not st.units.has(neighbour_id), "相邻迅龙被引燃连锁炸死")
+		_ok(died_ids.has(neighbour_id), "连锁阵亡同样有 died 事件")
+		checked = true
+		break
+	_ok(checked, "找到击杀种子")
 
 
 ## args 最终来自网络动作序列，字段缺失或类型不对必须被拒绝，不能抛脚本错误。
