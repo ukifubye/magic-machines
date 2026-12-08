@@ -6,7 +6,8 @@
 
 | 文档 | 内容 |
 |---|---|
-| [handoff.md](handoff.md) | **交接文档：下次从这里继续**（停点 / 下一步 R4.3 的具体做法 / 坑） |
+| [handoff.md](handoff.md) | **交接文档：下次从这里继续**（停点 / 下一步的具体做法 / 坑） |
+| [todo.md](todo.md) | **待办任务**（序列化 / 开局装配层 / 表现层 + 已移出范围的事项） |
 | [rules-reference.md](rules-reference.md) | **规则手册全文**（v10 PPT 9 页原文提取：目标/回合/战斗/概念/状态/设置/魔王模式） |
 | [rules.md](rules.md) | 规则裁定记录（20 条，优先级最高；冲突时以本文为准） |
 | [roadmap.md](roadmap.md) | 项目目标 + 里程碑进度（M0–R6）+ 测试统计 |
@@ -23,6 +24,7 @@
 | 文件 | 内容 |
 |---|---|
 | [README.md](../README.md) | 项目概述 + 核心设计决定 + 架构原则 + 工具链 |
+| [CHANGELOG.md](../CHANGELOG.md) | 更新日志（按里程碑批次） |
 | [CLAUDE.md](../CLAUDE.md) | **当前进度 + 不可违反的约束**（进入目录自动加载） |
 | [project.godot](../project.godot) | Godot 工程配置 |
 | [export_presets.cfg](../export_presets.cfg) | Web 导出预设 |
