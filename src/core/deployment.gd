@@ -15,6 +15,23 @@ const BOSS_POSITIONS_2P := {
 	1: Vector2i(0, -5),
 }
 
+## 每人可选部署位（自信 PPT 第 4 页的矢量形状还原，方法与验证见 docs/deployment.md）。
+## 主将坐在棋盘顶点，6 个可选位沿「向内」的两条 60° 边各延伸 3 格，全部落在最外环。
+## 玩家 1 的六格是玩家 0 关于棋盘中心的点对称结果。
+const DEPLOY_SLOTS_2P := {
+	0: [
+		Vector2i(1, 4), Vector2i(2, 3), Vector2i(3, 2),
+		Vector2i(-1, 5), Vector2i(-2, 5), Vector2i(-3, 5),
+	],
+	1: [
+		Vector2i(-1, -4), Vector2i(-2, -3), Vector2i(-3, -2),
+		Vector2i(1, -5), Vector2i(2, -5), Vector2i(3, -5),
+	],
+}
+
+## 非法坐标哨兵（与 scenes/main.gd 的约定一致）。
+const INVALID_CELL := Vector2i(-999, -999)
+
 ## 每人可选部署位数量（docs/rules.md 第 4 条 + 规则确认）。
 ## 2/3 人局是「9 选 6」，4 人局（2v2）与快速游戏是「9 选 4」。
 const SLOTS_2P := 6
@@ -30,6 +47,44 @@ static func deploy_count(player_count: int, quick: bool = false) -> int:
 		4: return SLOTS_4P
 		3: return SLOTS_3P
 		_: return SLOTS_2P
+
+
+## 主将位置。3 人 / 4 人布局尚未还原，返回 INVALID_CELL。
+static func boss_position(player_count: int, player_index: int) -> Vector2i:
+	if player_count != 2:
+		return INVALID_CELL
+	return BOSS_POSITIONS_2P.get(player_index, INVALID_CELL)
+
+
+## 某玩家可选部署位。3 人 / 4 人布局尚未还原，返回空数组。
+static func deploy_slots(player_count: int, player_index: int) -> Array:
+	if player_count != 2:
+		return []
+	return DEPLOY_SLOTS_2P.get(player_index, [])
+
+
+## 该格是否是该玩家可用的部署位。
+static func is_valid_slot(player_count: int, player_index: int, cell: Vector2i) -> bool:
+	return deploy_slots(player_count, player_index).has(cell)
+
+
+## 校验一组摆放：数量、是否都在己方可选位内、是否重复占格。
+## positions 的元素应是 Vector2i；其他类型会被拒绝而不是崩掉。
+static func validate_placement(positions: Array, player_count: int, player_index: int, count: int = STANDARD_DEPLOY) -> Dictionary:
+	var errors: Array = []
+	if positions.size() != count:
+		errors.append("应放置 %d 个单位，实际 %d" % [count, positions.size()])
+	var seen := {}
+	for p in positions:
+		if not (p is Vector2i):
+			errors.append("坐标类型非法: %s" % str(p))
+			continue
+		if not is_valid_slot(player_count, player_index, p):
+			errors.append("不是可选部署位: (%d, %d)" % [p.x, p.y])
+		if seen.has(p):
+			errors.append("同一格重复放置: (%d, %d)" % [p.x, p.y])
+		seen[p] = true
+	return {"valid": errors.is_empty(), "errors": errors}
 
 
 ## 校验一组部署选择。返回 {valid: bool, errors: Array[String]}。

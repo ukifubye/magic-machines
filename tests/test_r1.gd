@@ -22,6 +22,7 @@ func _initialize() -> void:
 	_test_turn_manager_charge()
 	_test_turn_manager_duration()
 	_test_deployment()
+	_test_deploy_slots()
 	_report()
 
 
@@ -252,6 +253,78 @@ func _test_deployment() -> void:
 	with_boss[0] = "mechanical_dragon_lord"
 	var r5: Dictionary = Deployment.validate(with_boss, UnitData.RACE_DRAGON)
 	_ok(not r5["valid"], "含主将应不合法")
+
+
+# ---------------------------------------------------------------- 部署位（PPT 第 4 页还原）
+
+func _test_deploy_slots() -> void:
+	_section = "deploy_slots"
+
+	var p0: Array = Deployment.deploy_slots(2, 0)
+	var p1: Array = Deployment.deploy_slots(2, 1)
+	_eq(p0.size(), 6, "2 人局每人 6 个可选位")
+	_eq(p1.size(), 6, "2 人局每人 6 个可选位（玩家 1）")
+
+	# 全部在最外环上
+	var all_rim := true
+	for c in p0 + p1:
+		if HexGrid.distance(c, Vector2i.ZERO) != HexGrid.BOARD_RADIUS:
+			all_rim = false
+	_ok(all_rim, "所有可选位都在最外环（距中心 5 格）")
+
+	# 不与主将位重叠，且互不重复
+	var seen := {}
+	var clash := false
+	for c in p0 + p1:
+		if seen.has(c):
+			clash = true
+		seen[c] = true
+	for i in 2:
+		if seen.has(Deployment.boss_position(2, i)):
+			clash = true
+	_ok(not clash, "可选位互不重复，也不占用主将位")
+
+	# 玩家 1 的六格是玩家 0 的点对称
+	var mirrored := true
+	for c in p0:
+		if not p1.has(-c):
+			mirrored = false
+	_ok(mirrored, "玩家 1 的可选位是玩家 0 关于中心的点对称")
+
+	# 主将位
+	_eq(Deployment.boss_position(2, 0), Vector2i(0, 5), "玩家 0 主将在 (0,5)")
+	_eq(Deployment.boss_position(2, 1), Vector2i(0, -5), "玩家 1 主将在 (0,-5)")
+
+	# 查询接口
+	_ok(Deployment.is_valid_slot(2, 0, Vector2i(1, 4)), "(1,4) 是玩家 0 的可选位")
+	_ok(not Deployment.is_valid_slot(2, 0, HexGrid.CENTER), "中央格不是可选位")
+	_ok(not Deployment.is_valid_slot(2, 0, Vector2i(0, 5)), "主将位不是可选位")
+	_ok(not Deployment.is_valid_slot(2, 0, Vector2i(1, -4)), "对手的可选位不是自己的")
+
+	# 3 人 / 4 人尚未还原
+	_eq(Deployment.deploy_slots(3, 0).size(), 0, "3 人布局尚未还原")
+	_eq(Deployment.deploy_slots(4, 0).size(), 0, "4 人布局尚未还原")
+	_eq(Deployment.boss_position(3, 0), Deployment.INVALID_CELL, "3 人局主将位未定义")
+
+	# 摆放校验
+	var ok6: Array = p0.duplicate()
+	_ok(Deployment.validate_placement(ok6, 2, 0)["valid"], "6 个合法位 → 通过")
+	var ok4: Array = p0.slice(0, 4)
+	_ok(Deployment.validate_placement(ok4, 2, 0, 4)["valid"], "快速游戏 4 个合法位 → 通过")
+	_ok(not Deployment.validate_placement(ok4, 2, 0, 6)["valid"], "4 个按 6 校验 → 不合法")
+
+	var bad_cell: Array = ok6.duplicate()
+	bad_cell[0] = HexGrid.CENTER
+	_ok(not Deployment.validate_placement(bad_cell, 2, 0)["valid"], "中央格 → 不合法")
+
+	var dup: Array = ok6.duplicate()
+	dup[1] = dup[0]
+	_ok(not Deployment.validate_placement(dup, 2, 0)["valid"], "重复占格 → 不合法")
+
+	var wrong_owner: Array = p1.duplicate()
+	_ok(not Deployment.validate_placement(wrong_owner, 2, 0)["valid"], "拿对手的位子摆 → 不合法")
+
+	_ok(not Deployment.validate_placement(["x"], 2, 0, 1)["valid"], "坐标类型非法 → 不合法")
 
 
 # ---------------------------------------------------------------- 汇总
