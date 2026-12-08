@@ -10,6 +10,7 @@ const UnitData = preload("res://src/core/unit_data.gd")
 const UnitInstance = preload("res://src/core/unit_instance.gd")
 const BattleState = preload("res://src/core/battle_state.gd")
 const HexGrid = preload("res://src/core/hex_grid.gd")
+const Rules = preload("res://src/core/rules.gd")
 
 # 技能元数据：id -> {unit, name, kind(active/passive), ap_cost, charge_cost}
 const SKILLS := {
@@ -20,6 +21,10 @@ const SKILLS := {
 	"treant_quake": {"unit": "golden_treant", "name": "震地波", "kind": "active", "ap_cost": 1, "charge_cost": 1},
 	"wyrm_repair": {"unit": "scavenger_wyrm", "name": "修修补补", "kind": "active", "ap_cost": 1, "charge_cost": 1},
 	"paladin_heal": {"unit": "dark_elf_paladin", "name": "圣光疗愈", "kind": "active", "ap_cost": 1, "charge_cost": 1},
+	"trex_bite": {"unit": "vibranium_t_rex", "name": "撕咬", "kind": "active", "ap_cost": 1, "charge_cost": 1},
+	"trex_trample": {"unit": "vibranium_t_rex", "name": "践踏", "kind": "active", "ap_cost": 1, "charge_cost": 1},
+	"gatling_incendiary": {"unit": "gatling_thunder_dragon", "name": "燃烧弹", "kind": "active", "ap_cost": 1, "charge_cost": 1},
+	"gatling_frost": {"unit": "gatling_thunder_dragon", "name": "冰冻弹", "kind": "active", "ap_cost": 1, "charge_cost": 1},
 }
 
 # 单位 -> 其技能列表
@@ -29,6 +34,8 @@ const UNIT_SKILLS := {
 	"golden_treant": ["treant_sap", "treant_quake"],
 	"scavenger_wyrm": ["wyrm_repair"],
 	"dark_elf_paladin": ["paladin_heal"],
+	"vibranium_t_rex": ["trex_bite", "trex_trample"],
+	"gatling_thunder_dragon": ["gatling_incendiary", "gatling_frost"],
 }
 
 
@@ -67,6 +74,10 @@ static func use_skill(unit: UnitInstance, skill_id: String, state: BattleState, 
 		"treant_quake": return _treant_quake(unit, state, args)
 		"wyrm_repair": return _wyrm_repair(unit, state, args)
 		"paladin_heal": return _paladin_heal(unit, state, args)
+		"trex_bite": return _trex_bite(unit, state, args)
+		"trex_trample": return _trex_trample(unit, state, args)
+		"gatling_incendiary": return _gatling_incendiary(unit, state, args)
+		"gatling_frost": return _gatling_frost(unit, state, args)
 	return {"ok": false, "error": "技能未实现"}
 
 
@@ -99,14 +110,9 @@ static func _portal_link(unit: UnitInstance, state: BattleState, args: Dictionar
 	return {"ok": true, "moved": moved}
 
 
-## 自爆：消灭自身，相邻所有单位（敌我）各受 1 伤害。
+## 自爆：主动引爆，消灭自身（引燃：相邻敌我各受 1 伤害）。
 static func _raptor_explode(unit: UnitInstance, state: BattleState, args: Dictionary) -> Dictionary:
-	var owner := unit.owner
-	for nb in HexGrid.neighbours(unit.position):
-		var t: UnitInstance = state.get_unit_at(nb)
-		if t != null:
-			_deal_damage(state, t, 1, owner)
-	state.remove_unit(unit.id)
+	Rules.on_unit_death(state, unit.id, unit.owner)
 	return {"ok": true}
 
 
@@ -126,7 +132,7 @@ static func _treant_quake(unit: UnitInstance, state: BattleState, args: Dictiona
 		var t: UnitInstance = state.get_unit_at(nb)
 		if t == null:
 			continue
-		_deal_damage(state, t, 1, unit.owner)
+		Rules.deal_damage(state, t, 1, unit.owner)
 		if t.is_alive():
 			_knockback(unit, t, state)
 			t.add_status(UnitInstance.STATUS_STUN, 1)
@@ -161,18 +167,54 @@ static func _paladin_heal(unit: UnitInstance, state: BattleState, args: Dictiona
 	return {"ok": true}
 
 
+## 撕咬：攻击相邻敌方，命中则目标流血。
+static func _trex_bite(unit: UnitInstance, state: BattleState, args: Dictionary) -> Dictionary:
+	var target: UnitInstance = args.get("target")
+	if target == null or target.owner == unit.owner:
+		return {"ok": false, "error": "目标无效"}
+	if HexGrid.distance(unit.position, target.position) != 1:
+		return {"ok": false, "error": "目标须相邻"}
+	var res: Dictionary = Rules.resolve_attack(unit, target, state)
+	if res["hits"] > 0 and target.is_alive():
+		target.add_status(UnitInstance.STATUS_BLEED, -1)
+	return {"ok": true, "hits": res["hits"]}
+
+
+## 践踏：直线移动穿过单位，被穿过的单位各受 1 伤害。
+static func _trex_trample(unit: UnitInstance, state: BattleState, args: Dictionary) -> Dictionary:
+	var dest: Vector2i = args.get("dest")
+	if not HexGrid.same_line(unit.position, dest):
+		return {"ok": false, "error": "必须直线移动"}
+	var d: int = HexGrid.distance(unit.position, dest)
+	if d <= 0 or d > unit.effective_move():
+		return {"ok": false, "error": "距离超出移速"}
+	if state.has_unit_at(dest):
+		return {"ok": false, "error": "终点被占"}
+	for c in HexGrid.cells_between(unit.position, dest):
+		var t: UnitInstance = state.get_unit_at(c)
+		if t != null:
+			Rules.deal_damage(state, t, 1, unit.owner)
+	state.move_unit(unit.id, dest)
+	return {"ok": true}
+
+
+## 燃烧弹：本回合攻击命中目标及相邻敌方额外 +1 火伤（自我增益）。
+static func _gatling_incendiary(unit: UnitInstance, state: BattleState, args: Dictionary) -> Dictionary:
+	unit.add_status(UnitInstance.STATUS_INCENDIARY, 1)
+	return {"ok": true}
+
+
+## 冰冻弹：本回合攻击命中目标及相邻敌方禁足 1 回合（自我增益）。
+static func _gatling_frost(unit: UnitInstance, state: BattleState, args: Dictionary) -> Dictionary:
+	unit.add_status(UnitInstance.STATUS_FROST, 1)
+	return {"ok": true}
+
+
 # ---------------------------------------------------------------- 公共工具
 
-## 造成伤害；击杀则移除并给来源方主将 +1○。返回是否击杀。
+## 造成伤害；击杀则走统一死亡结算。返回是否击杀。
 static func _deal_damage(state: BattleState, target: UnitInstance, amount: int, source_owner: int) -> bool:
-	target.hp -= amount
-	if not target.is_alive():
-		state.remove_unit(target.id)
-		var boss: UnitInstance = state.units.get(state.players[source_owner]["boss_id"])
-		if boss != null:
-			_add_charge(boss, 1)
-		return true
-	return false
+	return Rules.deal_damage(state, target, amount, source_owner)
 
 
 static func _add_charge(inst: UnitInstance, amount: int) -> void:

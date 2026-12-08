@@ -7,6 +7,7 @@ const UnitInstance = preload("res://src/core/unit_instance.gd")
 const Skills = preload("res://src/core/skills.gd")
 const UnitData = preload("res://src/core/unit_data.gd")
 const HexGrid = preload("res://src/core/hex_grid.gd")
+const Rules = preload("res://src/core/rules.gd")
 
 var _pass := 0
 var _fail := 0
@@ -22,6 +23,11 @@ func _initialize() -> void:
 	_test_treant_sap()
 	_test_treant_quake()
 	_test_heal()
+	_test_trex_bite()
+	_test_trex_trample()
+	_test_gatling_buffs()
+	_test_ignite()
+	_test_death_removal()
 	_report()
 
 
@@ -202,6 +208,94 @@ func _test_heal() -> void:
 	var r3: Dictionary = Skills.use_skill(pal, "paladin_heal", st, {"target": ally2})
 	_ok(r3["ok"], "圣光疗愈成功")
 	_eq(ally2.hp, 2, "2格内回血 +1")
+
+
+# ---------------------------------------------------------------- 撕咬
+
+func _test_trex_bite() -> void:
+	_section = "trex_bite"
+	var st := _mk_state()
+	var trex_id := st.spawn_unit("vibranium_t_rex", 0, Vector2i(1, 1))
+	var trex: UnitInstance = st.units[trex_id]
+	trex.charges = 3
+	var enemy_id := st.spawn_unit("elf_prince", 1, Vector2i(2, 1))
+	var enemy: UnitInstance = st.units[enemy_id]
+	var r: Dictionary = Skills.use_skill(trex, "trex_bite", st, {"target": enemy})
+	_ok(r["ok"], "撕咬成功")
+	_eq(enemy.has_status(UnitInstance.STATUS_BLEED), r["hits"] > 0, "命中则流血，未命中不流血")
+
+
+# ---------------------------------------------------------------- 践踏
+
+func _test_trex_trample() -> void:
+	_section = "trex_trample"
+	var st := _mk_state()
+	var trex_id := st.spawn_unit("vibranium_t_rex", 0, Vector2i(1, 1))
+	var trex: UnitInstance = st.units[trex_id]
+	trex.charges = 3
+	# 非直线应失败（(2,2) 与 (1,1) 不共线，距离 2）
+	var bad: Dictionary = Skills.use_skill(trex, "trex_trample", st, {"dest": Vector2i(2, 2)})
+	_ok(not bad["ok"], "非直线不能践踏")
+	# 直线践踏
+	trex.has_used_skill = false
+	trex.charges = 3
+	var victim_id := st.spawn_unit("scavenger_wyrm", 1, Vector2i(2, 1))
+	var victim: UnitInstance = st.units[victim_id]
+	var vhp := victim.hp
+	var r: Dictionary = Skills.use_skill(trex, "trex_trample", st, {"dest": Vector2i(3, 1)})
+	_ok(r["ok"], "践踏成功")
+	_eq(trex.position, Vector2i(3, 1), "移动到终点")
+	_eq(victim.hp, vhp - 1, "被穿过单位受 1 伤害")
+
+
+# ---------------------------------------------------------------- 燃烧弹/冰冻弹
+
+func _test_gatling_buffs() -> void:
+	_section = "gatling_buffs"
+	var st := _mk_state()
+	var g_id := st.spawn_unit("gatling_thunder_dragon", 0, Vector2i(1, 1))
+	var g: UnitInstance = st.units[g_id]
+	g.charges = 3
+	var r: Dictionary = Skills.use_skill(g, "gatling_incendiary", st, {})
+	_ok(r["ok"], "燃烧弹成功")
+	_ok(g.has_status(UnitInstance.STATUS_INCENDIARY), "获得燃烧弹增益")
+
+	var g2_id := st.spawn_unit("gatling_thunder_dragon", 0, Vector2i(0, 1))
+	var g2: UnitInstance = st.units[g2_id]
+	g2.charges = 3
+	var r2: Dictionary = Skills.use_skill(g2, "gatling_frost", st, {})
+	_ok(r2["ok"], "冰冻弹成功")
+	_ok(g2.has_status(UnitInstance.STATUS_FROST), "获得冰冻弹增益")
+
+
+# ---------------------------------------------------------------- 引燃
+
+func _test_ignite() -> void:
+	_section = "ignite"
+	var st := _mk_state()
+	var raptor_id := st.spawn_unit("self_destruct_raptor", 1, Vector2i(1, 1))
+	var ally_id := st.spawn_unit("scavenger_wyrm", 1, Vector2i(2, 1))
+	var ally: UnitInstance = st.units[ally_id]
+	var ally_hp := ally.hp
+	# 敌方杀死迅龙 → 引燃相邻（含友军）
+	Rules.on_unit_death(st, raptor_id, 0)
+	_ok(not st.units.has(raptor_id), "迅龙被移除")
+	_eq(ally.hp, ally_hp - 1, "引燃对相邻友军也造成 1 伤害")
+
+
+# ---------------------------------------------------------------- 死亡结算
+
+func _test_death_removal() -> void:
+	_section = "death_removal"
+	var st := _mk_state()
+	var boss: UnitInstance = st.units[st.players[0]["boss_id"]]
+	_eq(boss.charges, 0, "主将初始 0○")
+	var enemy_id := st.spawn_unit("scavenger_wyrm", 1, Vector2i(1, 1))
+	var enemy: UnitInstance = st.units[enemy_id]
+	Rules.on_unit_death(st, enemy_id, 0)
+	_ok(not st.units.has(enemy_id), "死亡单位被移除")
+	_ok(not st.has_unit_at(Vector2i(1, 1)), "占位清除")
+	_eq(boss.charges, 1, "击杀敌方 → 主将 +1○")
 
 
 # ---------------------------------------------------------------- 汇总

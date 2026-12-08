@@ -14,6 +14,8 @@ const STATUS_STUN := "stun"            # 晕眩/震慑/失能：无法行动（�
 const STATUS_ROOT := "root"            # 禁足：无法移动
 const STATUS_SLOW := "slow"            # 移速-1（可叠加，栈式）
 const STATUS_INVISIBLE := "invisible"  # 隐匿：不可被选中为目标、不阻挡视线
+const STATUS_INCENDIARY := "incendiary"  # 燃烧弹：本回合攻击命中→目标+相邻敌方额外+1火伤
+const STATUS_FROST := "frost"            # 冰冻弹：本回合攻击命中→目标+相邻敌方禁足1回合
 
 var id: int                 # 实例唯一 id
 var unit_id: String         # UnitData.UNITS 的 key

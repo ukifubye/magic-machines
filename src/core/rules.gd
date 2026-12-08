@@ -1,6 +1,6 @@
 extends RefCounted
 class_name Rules
-## 移动 / 攻击合法性 + 命中结算（纯函数，确定性）。
+## 移动 / 攻击合法性 + 命中结算 + 统一死亡结算（纯函数，确定性）。
 ##
 ## 全部基于 battle_state 的纯数据，不依赖任何渲染节点。
 ## 随机只走 state.rng（对局种子），保证无状态同步。
@@ -15,6 +15,8 @@ const Combat = preload("res://src/core/combat.gd")
 ## 移动范围：BFS 可达的空位格（不含起点）。
 ## 地面不能穿过单位；飞行可穿过被占格、但落脚点必须是空位。
 static func move_range(unit: UnitInstance, state: BattleState) -> Dictionary:
+	if unit.has_status(UnitInstance.STATUS_ROOT):
+		return {}  # 禁足：无法移动
 	var speed := unit.effective_move()
 	var flying: bool = UnitData.get_unit(unit.unit_id).get("move_type", "ground") == "flying"
 	var reachable := {}   # 可落脚空位 -> 步数
@@ -69,8 +71,8 @@ static func attack_range(unit: UnitInstance, state: BattleState) -> Dictionary:
 	return result
 
 
-## 结算一次攻击：掷骰、命中、中毒加成、伤害、击杀、充能。返回结果字典。
-## 白色骰 → 攻击者充能；击杀 → 攻击方主将立刻 +1○。
+## 结算一次攻击：掷骰、命中、中毒加成、伤害、击杀、充能、增益扩散。
+## 白色骰 → 攻击者充能；击杀 → 走统一死亡结算（主将+1○ / 引燃）。
 static func resolve_attack(attacker: UnitInstance, defender: UnitInstance, state: BattleState) -> Dictionary:
 	var n := attacker.base_attack()
 	var dice: Array = Combat.roll(n, state.rng)
@@ -81,17 +83,76 @@ static func resolve_attack(attacker: UnitInstance, defender: UnitInstance, state
 		hits += 1
 	defender.hp -= hits
 	var killed := not defender.is_alive()
-
 	# 充能：白色骰 → 攻击者
 	if r["charges"] > 0:
 		_add_charge(attacker, r["charges"])
-	# 击杀 → 攻击方主将 +1○
 	if killed:
-		var boss: UnitInstance = state.units.get(state.players[attacker.owner]["boss_id"])
-		if boss != null:
-			_add_charge(boss, 1)
-
+		on_unit_death(state, defender.id, attacker.owner)
+	# 燃烧弹 / 冰冻弹：命中时对目标（若存活）+ 相邻敌方生效
+	if hits > 0:
+		if attacker.has_status(UnitInstance.STATUS_INCENDIARY):
+			_fire_aoe(state, defender, attacker.owner)
+		if attacker.has_status(UnitInstance.STATUS_FROST):
+			_frost_aoe(state, defender, attacker.owner)
 	return {"dice": dice, "hits": hits, "charges": r["charges"], "killed": killed, "defender_id": defender.id}
+
+
+## 造成伤害；击杀则走统一死亡结算。返回是否击杀。
+static func deal_damage(state: BattleState, target: UnitInstance, amount: int, owner: int) -> bool:
+	target.hp -= amount
+	if not target.is_alive():
+		on_unit_death(state, target.id, owner)
+		return true
+	return false
+
+
+## 统一死亡结算：移除 + 击杀方主将 +1○（敌方才算）+ 引燃连锁。
+## 引燃（自爆迅龙）伤害归于「迅龙自身」，连锁死亡各自记到对应主将。
+static func on_unit_death(state: BattleState, dead_id: int, killer_owner: int) -> void:
+	var queue: Array = [{"id": dead_id, "killer": killer_owner}]
+	var i := 0
+	while i < queue.size():
+		var item: Dictionary = queue[i]
+		i += 1
+		var id: int = item["id"]
+		var killer: int = item["killer"]
+		var dead: UnitInstance = state.units.get(id)
+		if dead == null:
+			continue
+		var pos: Vector2i = dead.position
+		var dead_owner: int = dead.owner
+		var is_enemy: bool = dead_owner != killer
+		state.remove_unit(id)
+		if is_enemy:
+			var boss: UnitInstance = state.units.get(state.players[killer]["boss_id"])
+			if boss != null:
+				_add_charge(boss, 1)
+		# 引燃：自爆迅龙被消灭 → 相邻敌我各受 1 伤害（伤害归于迅龙自身）
+		if dead.unit_id == "self_destruct_raptor":
+			for nb in HexGrid.neighbours(pos):
+				var t: UnitInstance = state.get_unit_at(nb)
+				if t != null:
+					t.hp -= 1
+					if not t.is_alive():
+						queue.append({"id": t.id, "killer": dead_owner})
+
+
+static func _fire_aoe(state: BattleState, defender: UnitInstance, owner: int) -> void:
+	if defender.is_alive():
+		deal_damage(state, defender, 1, owner)
+	for nb in HexGrid.neighbours(defender.position):
+		var u: UnitInstance = state.get_unit_at(nb)
+		if u != null and u.owner != owner:
+			deal_damage(state, u, 1, owner)
+
+
+static func _frost_aoe(state: BattleState, defender: UnitInstance, owner: int) -> void:
+	if defender.is_alive():
+		defender.add_status(UnitInstance.STATUS_ROOT, 1)
+	for nb in HexGrid.neighbours(defender.position):
+		var u: UnitInstance = state.get_unit_at(nb)
+		if u != null and u.owner != owner:
+			u.add_status(UnitInstance.STATUS_ROOT, 1)
 
 
 static func _add_charge(inst: UnitInstance, amount: int) -> void:
