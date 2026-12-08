@@ -131,7 +131,7 @@ const UNITS := {
 		"name": "德鲁伊", "race": RACE_ELF, "color": DieColor.GREEN,
 		"hp": 3, "move": 2, "attack": 2,
 		"move_type": MOVE_GROUND, "attack_type": ATTACK_RANGED,
-		"is_boss": false, "is_summon": false,
+		"is_boss": false, "is_summon": false, "start_charges": 2,
 	},
 	"dark_elf_paladin": {
 		"name": "暗精灵圣武士", "race": RACE_ELF, "color": DieColor.YELLOW,

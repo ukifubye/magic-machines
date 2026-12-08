@@ -32,6 +32,9 @@ func _initialize() -> void:
 	_test_line_attack()
 	_test_pterosaur_double()
 	_test_fire_aoe()
+	_test_factory_produce()
+	_test_druid_summon()
+	_test_treant_grow()
 	_report()
 
 
@@ -383,6 +386,61 @@ func _test_fire_aoe() -> void:
 	_eq(defender.hp, d_hp - 1, "目标受 1 火伤")
 	_eq(friend.hp, f_hp - 1, "相邻友军也受 1 火伤（不分敌我）")
 	_eq(enemy.hp, e_hp - 1, "相邻敌军受 1 火伤")
+
+
+# ---------------------------------------------------------------- 生产
+
+func _test_factory_produce() -> void:
+	_section = "factory_produce"
+	var st := _mk_state()
+	var fac_id := st.spawn_unit("heat_factory", 0, Vector2i(1, 1))
+	var fac: UnitInstance = st.units[fac_id]
+	fac.charges = 2
+	var r: Dictionary = Skills.use_skill(fac, "factory_produce", st, {"amount": 2})
+	_ok(r["ok"], "生产成功")
+	_eq(r["produced"], 2, "生产 2 只自爆迅龙")
+	_eq(fac.charges, 0, "消耗 2○")
+	_eq(st.count_units("self_destruct_raptor", 0), 2, "场上有 2 只自爆迅龙")
+
+
+# ---------------------------------------------------------------- 野兽召唤
+
+func _test_druid_summon() -> void:
+	_section = "druid_summon"
+	var st := BattleState.new(7)
+	st.add_player(UnitData.RACE_ELF)
+	st.add_player(UnitData.RACE_DRAGON)
+	st.spawn_unit("elf_queen", 0, Vector2i(0, 5))
+	st.spawn_unit("mechanical_dragon_lord", 1, Vector2i(0, -5))
+	var druid_id := st.spawn_unit("druid", 0, Vector2i(1, 1))
+	var druid: UnitInstance = st.units[druid_id]
+	_eq(druid.charges, 2, "德鲁伊开局自带 2○（自然之力）")
+	var r: Dictionary = Skills.use_skill(druid, "druid_summon", st, {"amount": 2})
+	_ok(r["ok"], "野兽召唤成功")
+	_eq(r["produced"], 2, "召唤 2 只狼灵")
+	_eq(st.count_units("wolf_spirit", 0), 2, "场上有 2 只狼灵")
+	_eq(druid.charges, 0, "消耗 2○")
+
+
+# ---------------------------------------------------------------- 野蛮生长
+
+func _test_treant_grow() -> void:
+	_section = "treant_grow"
+	var st := _mk_state()
+	var treant_id := st.spawn_unit("golden_treant", 0, Vector2i(1, 1))
+	var treant: UnitInstance = st.units[treant_id]
+	treant.charges = 3
+	treant.hp = 2
+	var r: Dictionary = Skills.use_skill(treant, "treant_grow", st, {"amount": 2})
+	_ok(r["ok"], "野蛮生长成功")
+	_eq(treant.charges, 1, "消耗 2○（3→1）")
+	_eq(treant.hp, 4, "回复 2❤（2→4）")
+	# 回血不超上限
+	treant.has_used_skill = false
+	treant.charges = 3
+	var r2: Dictionary = Skills.use_skill(treant, "treant_grow", st, {"amount": 3})
+	_ok(r2["ok"], "再次野蛮生长成功")
+	_eq(treant.hp, treant.max_hp(), "回复不超上限")
 
 
 # ---------------------------------------------------------------- 汇总

@@ -27,19 +27,24 @@ const SKILLS := {
 	"gatling_frost": {"unit": "gatling_thunder_dragon", "name": "冰冻弹", "kind": "active", "ap_cost": 1, "charge_cost": 1},
 	"lord_roar": {"unit": "mechanical_dragon_lord", "name": "巨龙咆哮", "kind": "active", "ap_cost": 1, "charge_cost": 2},
 	"pterosaur_double": {"unit": "wind_pterosaur", "name": "双管齐下", "kind": "active", "ap_cost": 1, "charge_cost": 1},
+	"factory_produce": {"unit": "heat_factory", "name": "生产", "kind": "active", "ap_cost": 1, "charge_cost": 0},
+	"druid_summon": {"unit": "druid", "name": "野兽召唤", "kind": "active", "ap_cost": 1, "charge_cost": 0},
+	"treant_grow": {"unit": "golden_treant", "name": "野蛮生长", "kind": "active", "ap_cost": 1, "charge_cost": 0},
 }
 
 # 单位 -> 其技能列表
 const UNIT_SKILLS := {
 	"space_portal": ["portal_swap", "portal_link"],
 	"self_destruct_raptor": ["raptor_explode"],
-	"golden_treant": ["treant_sap", "treant_quake"],
+	"golden_treant": ["treant_sap", "treant_quake", "treant_grow"],
 	"scavenger_wyrm": ["wyrm_repair"],
 	"dark_elf_paladin": ["paladin_heal"],
 	"vibranium_t_rex": ["trex_bite", "trex_trample"],
 	"gatling_thunder_dragon": ["gatling_incendiary", "gatling_frost"],
 	"mechanical_dragon_lord": ["lord_roar"],
 	"wind_pterosaur": ["pterosaur_double"],
+	"heat_factory": ["factory_produce"],
+	"druid": ["druid_summon"],
 }
 
 
@@ -84,6 +89,9 @@ static func use_skill(unit: UnitInstance, skill_id: String, state: BattleState, 
 		"gatling_frost": return _gatling_frost(unit, state, args)
 		"lord_roar": return _lord_roar(unit, state, args)
 		"pterosaur_double": return _pterosaur_double(unit, state, args)
+		"factory_produce": return _factory_produce(unit, state, args)
+		"druid_summon": return _druid_summon(unit, state, args)
+		"treant_grow": return _treant_grow(unit, state, args)
 	return {"ok": false, "error": "技能未实现"}
 
 
@@ -243,6 +251,55 @@ static func _pterosaur_double(unit: UnitInstance, state: BattleState, args: Dict
 		return {"ok": false, "error": "方向无效"}
 	Rules.line_attack(unit, dir1, state)
 	Rules.line_attack(unit, dir2, state)
+	return {"ok": true}
+
+
+## 生产：消耗 X○，在相邻空位生产 X 只自爆迅龙（场上总数不超过 3 只）。
+static func _factory_produce(unit: UnitInstance, state: BattleState, args: Dictionary) -> Dictionary:
+	var x: int = args.get("amount", 0)
+	if x <= 0:
+		return {"ok": false, "error": "数量无效"}
+	if x > unit.charges:
+		return {"ok": false, "error": "充能不足"}
+	var cap := 3 - state.count_units("self_destruct_raptor", unit.owner)
+	var produced := 0
+	for pos in state.empty_neighbours(unit.position):
+		if produced >= mini(x, cap):
+			break
+		state.spawn_unit("self_destruct_raptor", unit.owner, pos)
+		produced += 1
+	unit.charges -= produced
+	return {"ok": true, "produced": produced}
+
+
+## 野兽召唤：消耗 X○，在相邻空位召唤 X 只狼灵（场上总数不超过 3 只）。
+## TODO(R3)：荒野形态下不可召唤。
+static func _druid_summon(unit: UnitInstance, state: BattleState, args: Dictionary) -> Dictionary:
+	var x: int = args.get("amount", 0)
+	if x <= 0:
+		return {"ok": false, "error": "数量无效"}
+	if x > unit.charges:
+		return {"ok": false, "error": "充能不足"}
+	var cap := 3 - state.count_units("wolf_spirit", unit.owner)
+	var produced := 0
+	for pos in state.empty_neighbours(unit.position):
+		if produced >= mini(x, cap):
+			break
+		state.spawn_unit("wolf_spirit", unit.owner, pos)
+		produced += 1
+	unit.charges -= produced
+	return {"ok": true, "produced": produced}
+
+
+## 野蛮生长：消耗 X○，自身生命回复 ❤+X。
+static func _treant_grow(unit: UnitInstance, state: BattleState, args: Dictionary) -> Dictionary:
+	var x: int = args.get("amount", 0)
+	if x <= 0:
+		return {"ok": false, "error": "数量无效"}
+	if x > unit.charges:
+		return {"ok": false, "error": "充能不足"}
+	unit.charges -= x
+	unit.heal(x)
 	return {"ok": true}
 
 

@@ -35,7 +35,7 @@ func _init(p_id: int, p_unit_id: String, p_owner: int, p_position: Vector2i) -> 
 	owner = p_owner
 	position = p_position
 	hp = UnitData.get_unit(unit_id).get("hp", 0)
-	charges = 0
+	charges = UnitData.get_unit(unit_id).get("start_charges", 0)
 	statuses = {}
 	has_moved = false
 	has_attacked = false

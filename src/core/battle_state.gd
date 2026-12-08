@@ -81,6 +81,24 @@ func swap_positions(a_id: int, b_id: int) -> void:
 	b.position = pa
 
 
+## 统计某玩家场上某种单位的数量。
+func count_units(unit_id: String, owner: int) -> int:
+	var c := 0
+	for inst in units.values():
+		if inst.unit_id == unit_id and inst.owner == owner:
+			c += 1
+	return c
+
+
+## 某格周围在棋盘内的空位列表。
+func empty_neighbours(pos: Vector2i) -> Array:
+	var out: Array = []
+	for nb in HexGrid.neighbours(pos):
+		if HexGrid.is_in_radius(nb) and not occupancy.has(nb):
+			out.append(nb)
+	return out
+
+
 func reset_action_flags() -> void:
 	for inst in units.values():
 		inst.has_moved = false
