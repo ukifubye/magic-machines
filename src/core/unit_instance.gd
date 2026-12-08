@@ -84,6 +84,16 @@ func remove_status(name: String) -> void:
 	statuses.erase(name)
 
 
+## 初始生命值（生命回复的上限）。
+func max_hp() -> int:
+	return UnitData.get_unit(unit_id).get("hp", 0)
+
+
+## 生命回复，不超过初始值。
+func heal(amount: int) -> void:
+	hp = mini(hp + amount, max_hp())
+
+
 ## 当前有效移速 = 基础移速 - 中毒(1)。TODO(R3)：减速「移速-1」可叠加。
 func effective_move() -> int:
 	var m := base_move()

@@ -1,0 +1,219 @@
+extends SceneTree
+## R3 单元测试：技能系统第一批（7 个技能）。
+## 运行：godot --headless --path <项目根> --script res://tests/test_r3.gd
+
+const BattleState = preload("res://src/core/battle_state.gd")
+const UnitInstance = preload("res://src/core/unit_instance.gd")
+const Skills = preload("res://src/core/skills.gd")
+const UnitData = preload("res://src/core/unit_data.gd")
+const HexGrid = preload("res://src/core/hex_grid.gd")
+
+var _pass := 0
+var _fail := 0
+var _failures: Array[String] = []
+var _section := ""
+
+
+func _initialize() -> void:
+	_test_framework()
+	_test_portal_swap()
+	_test_portal_link()
+	_test_raptor_explode()
+	_test_treant_sap()
+	_test_treant_quake()
+	_test_heal()
+	_report()
+
+
+func _ok(cond: bool, msg: String) -> void:
+	if cond:
+		_pass += 1
+	else:
+		_fail += 1
+		_failures.append("[%s] %s" % [_section, msg])
+
+
+func _eq(actual, expected, msg: String) -> void:
+	_ok(actual == expected, "%s — 期望 %s，实际 %s" % [msg, str(expected), str(actual)])
+
+
+func _mk_state() -> BattleState:
+	var st := BattleState.new(7)
+	st.add_player(UnitData.RACE_DRAGON)
+	st.add_player(UnitData.RACE_ELF)
+	st.spawn_unit("mechanical_dragon_lord", 0, Vector2i(0, 5))
+	st.spawn_unit("elf_queen", 1, Vector2i(0, -5))
+	return st
+
+
+# ---------------------------------------------------------------- 框架
+
+func _test_framework() -> void:
+	_section = "framework"
+	_eq(Skills.skills_of("space_portal").size(), 2, "空间传送门有 2 个技能")
+	_eq(Skills.skills_of("mechanical_dragon_lord").size(), 0, "机械龙王技能未实现（暂 0）")
+	_ok(Skills.can_use(UnitInstance.new(1, "space_portal", 0, Vector2i.ZERO), "portal_swap"), "无充能也能用空间跃迁")
+
+	var unit := UnitInstance.new(1, "golden_treant", 0, Vector2i.ZERO)
+	_ok(not Skills.can_use(unit, "treant_quake"), "充能不足不能用震地波")
+	unit.charges = 3
+	_ok(Skills.can_use(unit, "treant_quake"), "有充能可用震地波")
+
+
+# ---------------------------------------------------------------- 空间跃迁
+
+func _test_portal_swap() -> void:
+	_section = "portal_swap"
+	var st := _mk_state()
+	var portal_id := st.spawn_unit("space_portal", 0, Vector2i(1, 1))
+	var portal: UnitInstance = st.units[portal_id]
+	var ally_id := st.spawn_unit("sword_armor_dragon", 0, Vector2i(3, 1))
+	var ally: UnitInstance = st.units[ally_id]
+
+	var r: Dictionary = Skills.use_skill(portal, "portal_swap", st, {"target": ally})
+	_ok(r["ok"], "空间跃迁成功")
+	_eq(portal.position, Vector2i(3, 1), "传送门换到目标位置")
+	_eq(ally.position, Vector2i(1, 1), "目标换到传送门原位置")
+	_eq(ally.charges, 1, "目标友方 +1○")
+
+	# 换到敌方应失败
+	var portal2_id := st.spawn_unit("space_portal", 0, Vector2i(0, 1))
+	var portal2: UnitInstance = st.units[portal2_id]
+	var enemy: UnitInstance = st.get_unit_at(Vector2i(0, -5))  # 精灵女王
+	var r2: Dictionary = Skills.use_skill(portal2, "portal_swap", st, {"target": enemy})
+	_ok(not r2["ok"], "不能与敌方互换")
+
+
+# ---------------------------------------------------------------- 能量链接
+
+func _test_portal_link() -> void:
+	_section = "portal_link"
+	var st := _mk_state()
+	var portal_id := st.spawn_unit("space_portal", 0, Vector2i(1, 1))
+	var portal: UnitInstance = st.units[portal_id]
+	var a_id := st.spawn_unit("sword_armor_dragon", 0, Vector2i(2, 1))
+	var a: UnitInstance = st.units[a_id]
+	var b_id := st.spawn_unit("scavenger_wyrm", 0, Vector2i(1, 2))
+	var b: UnitInstance = st.units[b_id]
+	a.charges = 2
+
+	var r: Dictionary = Skills.use_skill(portal, "portal_link", st, {"from": a, "to": b, "amount": 2})
+	_ok(r["ok"], "能量链接成功")
+	_eq(a.charges, 0, "来源○清零")
+	_eq(b.charges, 2, "目标获得 2○")
+
+	# 超量拿取应只拿实际数量
+	a.charges = 1
+	portal.has_used_skill = false  # 重置（测试连续施放）
+	var r2: Dictionary = Skills.use_skill(portal, "portal_link", st, {"from": a, "to": b, "amount": 5})
+	_ok(r2["ok"], "超额拿取仍成功（拿实际量）")
+	_eq(r2.get("moved", -1), 1, "实际只转移 1 个")
+
+
+# ---------------------------------------------------------------- 自爆
+
+func _test_raptor_explode() -> void:
+	_section = "raptor_explode"
+	var st := _mk_state()
+	var raptor_id := st.spawn_unit("self_destruct_raptor", 0, Vector2i(1, 1))
+	var raptor: UnitInstance = st.units[raptor_id]
+	# 相邻放一个友军和一个敌军
+	var ally_id := st.spawn_unit("scavenger_wyrm", 0, Vector2i(2, 1))
+	var ally: UnitInstance = st.units[ally_id]
+	var enemy_id := st.spawn_unit("elf_prince", 1, Vector2i(1, 2))
+	var enemy: UnitInstance = st.units[enemy_id]
+	var ally_hp := ally.hp
+	var enemy_hp := enemy.hp
+
+	var r: Dictionary = Skills.use_skill(raptor, "raptor_explode", st, {})
+	_ok(r["ok"], "自爆成功")
+	_ok(not st.units.has(raptor_id), "自爆单位被移除")
+	_eq(ally.hp, ally_hp - 1, "友军受 1 伤害（误伤）")
+	_eq(enemy.hp, enemy_hp - 1, "敌军受 1 伤害")
+
+
+# ---------------------------------------------------------------- 叶木降林
+
+func _test_treant_sap() -> void:
+	_section = "treant_sap"
+	var st := _mk_state()
+	var treant_id := st.spawn_unit("golden_treant", 0, Vector2i(1, 1))
+	var treant: UnitInstance = st.units[treant_id]
+
+	var r: Dictionary = Skills.use_skill(treant, "treant_sap", st, {})
+	_ok(r["ok"], "叶木降林成功")
+	_eq(treant.hp, 4, "消耗 1 血（5→4）")
+	_eq(treant.charges, 1, "获得 1○")
+
+	treant.hp = 1
+	var r2: Dictionary = Skills.use_skill(treant, "treant_sap", st, {})
+	_ok(not r2["ok"], "只剩 1 血不能自伤换○")
+
+
+# ---------------------------------------------------------------- 震地波
+
+func _test_treant_quake() -> void:
+	_section = "treant_quake"
+	var st := _mk_state()
+	var treant_id := st.spawn_unit("golden_treant", 0, Vector2i(1, 1))
+	var treant: UnitInstance = st.units[treant_id]
+	treant.charges = 3
+	var enemy_id := st.spawn_unit("elf_prince", 1, Vector2i(2, 1))
+	var enemy: UnitInstance = st.units[enemy_id]
+	var enemy_hp := enemy.hp
+
+	var r: Dictionary = Skills.use_skill(treant, "treant_quake", st, {})
+	_ok(r["ok"], "震地波成功")
+	_eq(enemy.hp, enemy_hp - 1, "相邻敌方受 1 伤害")
+	_ok(enemy.has_status(UnitInstance.STATUS_STUN), "敌方被晕眩")
+	_eq(treant.charges, 3, "消耗1○且影响1敌人+1○，净不变（3-1+1）")
+
+
+# ---------------------------------------------------------------- 回血
+
+func _test_heal() -> void:
+	_section = "heal"
+	var st := _mk_state()
+	# 修修补补
+	var wyrm_id := st.spawn_unit("scavenger_wyrm", 0, Vector2i(1, 1))
+	var wyrm: UnitInstance = st.units[wyrm_id]
+	wyrm.charges = 3
+	var ally_id := st.spawn_unit("sword_armor_dragon", 0, Vector2i(2, 1))
+	var ally: UnitInstance = st.units[ally_id]
+	ally.hp = 2
+	var r: Dictionary = Skills.use_skill(wyrm, "wyrm_repair", st, {"target": ally})
+	_ok(r["ok"], "修修补补成功")
+	_eq(ally.hp, 3, "回血 +1")
+
+	# 回血不能超过初始值
+	ally.hp = ally.max_hp()
+	wyrm.has_used_skill = false  # 重置（测试连续施放）
+	var r2: Dictionary = Skills.use_skill(wyrm, "wyrm_repair", st, {"target": ally})
+	_ok(r2["ok"], "满血也能施放")
+	_eq(ally.hp, ally.max_hp(), "回血不超过初始值")
+
+	# 圣光疗愈（2格内视线）
+	var pal_id := st.spawn_unit("dark_elf_paladin", 1, Vector2i(2, 3))
+	var pal: UnitInstance = st.units[pal_id]
+	pal.charges = 3
+	var ally2_id := st.spawn_unit("elf_prince", 1, Vector2i(2, 1))
+	var ally2: UnitInstance = st.units[ally2_id]
+	ally2.hp = 1
+	var r3: Dictionary = Skills.use_skill(pal, "paladin_heal", st, {"target": ally2})
+	_ok(r3["ok"], "圣光疗愈成功")
+	_eq(ally2.hp, 2, "2格内回血 +1")
+
+
+# ---------------------------------------------------------------- 汇总
+
+func _report() -> void:
+	print("")
+	print("==================================================")
+	if _fail == 0:
+		print("R3 第一批全部通过：%d 项断言" % _pass)
+	else:
+		print("R3 失败 %d / 共 %d 项" % [_fail, _pass + _fail])
+		for f in _failures:
+			print("  ✗ " + f)
+	print("==================================================")
+	quit(0 if _fail == 0 else 1)

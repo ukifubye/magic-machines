@@ -69,6 +69,18 @@ func remove_unit(inst_id: int) -> void:
 	units.erase(inst_id)
 
 
+## 交换两个单位的位置。
+func swap_positions(a_id: int, b_id: int) -> void:
+	var a: UnitInstance = units[a_id]
+	var b: UnitInstance = units[b_id]
+	var pa := a.position
+	var pb := b.position
+	occupancy[pa] = b_id
+	occupancy[pb] = a_id
+	a.position = pb
+	b.position = pa
+
+
 func reset_action_flags() -> void:
 	for inst in units.values():
 		inst.has_moved = false
