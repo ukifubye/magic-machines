@@ -10,22 +10,27 @@
 已实现，格式与三条硬约束见 `action-layer.md` §9。
 验收 `tests/test_serialization.gd` 72 项：往返深比较、RNG 续推、中途快照续推、破坏性输入。
 
-### T2 · 开局装配层（Game / Setup）
+### ~~T2 · 开局装配层~~ ✅ 已完成（2026-12-09）
 
-目前**没有任何代码**把「部署 → `begin_turn` → 行动循环」串起来，测试都是手工 `begin_turn`。
-需要新增一个对局装配模块（例如 `src/core/game.gd`）：
+`src/core/game.gd`（`class_name Game`）：
 
-- 创建 2 名玩家、按种族部署主将 + 6 个可选单位（校验走 `Deployment`）
-- `phase` 从 `PREPARE` 推进到 `ACTION`
-- 对外只暴露 `apply_action` 与会话快照
+- `Game.start(seed, sides, quick)` —— 2 人开局：校验选卡与落位 → 部署主将 + N 个单位 → `begin_turn`
+- `game.apply(action)` —— 直接转 `ActionLayer`，装配层不重复实现校验
+- `game.snapshot()` / `to_json()` / `Game.from_snapshot()` / `from_json()` —— 快照与续局
+- `game.available_for(unit_id)` —— 给 UI 高亮 / AI 枚举用的只读查询
 
-验收：一条测试能完整跑完「开局 → 移动 → 攻击 → 结束回合」。
+校验全部前置、构造完再提交，失败不留半成品。验收 `tests/test_game.gd` 130 项：
+开局、落位、七类非法输入、动作循环、快速模式、快照往返、中途续局、确定性、打到判负。
 
 ### T3 · 表现层接入（R5）
 
 `scenes/main.gd` 仍是 M0 灰盒（91 格 + 点选高亮），未接 `src/core/`。
-需要：单位占位棋子、行动菜单、事件回放动画（只读 `events`）、部署界面。
-等 T1/T2 稳定后再动，否则会长在错误的接口上。
+现在 `Game` 已经能开出可玩的对局，接表现层的时机成熟了。需要：
+
+- 用 `Game.start` 开局，按 `state.units` 摆棋子（先占位几何体）
+- 点选走 `game.available_for()` 高亮可走格 / 可打目标 / 可用技能
+- 提交动作走 `game.apply()`，播放返回的 `events`
+- 部署界面：`Deployment.deploy_slots()` 给可选位，`Game.start` 校验
 
 ## 二、之后再看
 

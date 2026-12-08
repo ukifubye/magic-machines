@@ -1,6 +1,6 @@
 # 交接：下次从这里继续
 
-> 更新于 2026-12-09。分支 `main`，**676 项断言全绿**（R4.5 序列化完成）。
+> 更新于 2026-12-09。分支 `main`，**806 项断言全绿**（T2 开局装配层完成）。
 > 这份文档只回答一个问题：**下次打开项目，从哪一行接着写。**
 
 ## 一、一分钟恢复上下文
@@ -15,13 +15,13 @@
 
 ```bash
 cd ~/magic_machines
-for t in test_all test_r1 test_r2 test_r3 test_fixes test_r4 test_serialization; do
+for t in test_all test_r1 test_r2 test_r3 test_fixes test_r4 test_serialization test_game; do
   printf "%-20s " "$t"
   godot --headless --path . --script res://tests/$t.gd 2>&1 | grep -E "通过|失败" | tail -1
 done
 ```
 
-期望：87 / 65 / 19 / 193 / 111 / 129 / 72。
+期望：87 / 65 / 19 / 193 / 111 / 129 / 72 / 130。
 
 ## 二、停在哪
 
@@ -45,29 +45,27 @@ done
   因为生命回复还负责清除状态（rules.md #2/#3）。`test_r3` 的旧断言已同步改写。
 - P15 攻击的 `died` 事件改为「前后差集」，燃烧弹/引燃连带击杀都会上报。
 
-## 三、下一步：T2 开局装配层
+## 三、下一步：T3 表现层接入
 
-「部署 → `begin_turn` → 行动循环」目前没有任何代码串起来，打法见 `todo.md` T2。
+引擎侧已经完整：`Game` 能开局、能接动作、能快照续局。现在把 `scenes/main.gd` 从灰盒接上来。
+做法见 `todo.md` T3。
 
-建议新增 `src/core/game.gd`（或 `match.gd`），只做装配与会话，不掺规则：
+建议顺序（每步都能在编辑器里看见效果）：
 
-```gdscript
-class_name Game
-static func start(seed: int, race0: String, race1: String,
-		pick0: Array, pick1: Array) -> Dictionary
-#   → {state, tm, error}
-static func apply(state, tm, action) -> Dictionary   # 直接转给 ActionLayer
-static func snapshot(state) -> Dictionary            # 直接转给 to_dict
-```
+1. **开局**：`Game.start(seed, sides)` 开一局固定阵容，按 `state.units` 生成占位棋子
+   （`CylinderMesh` / `BoxMesh` 即可，先不接 Tripo3D）。主将和普通单位用不同颜色区分。
+2. **选中与高亮**：点棋子 → `game.available_for(unit_id)` 拿到可走格 / 可打目标 / 可用技能，
+   用地砖材质高亮。可打目标用另一套颜色，别和可走格混。
+3. **提交动作**：点目标格 → `game.apply({...})` → 按返回的 `events` 播放。
+   `moved` / `damaged` / `died` / `dice` 先只做「更新棋子位置 + 血量数字」，动画后置。
+4. **回合按钮**：结束回合 → `{type: "end_turn"}`；顶部显示当前玩家、AP、回合数。
+5. **部署界面**（最后做）：`Deployment.deploy_slots()` 给可选位，玩家摆完再 `Game.start`。
 
-实现要点：
+表现层只读 `state` 与 `events`，**不要在其中做任何规则判定**——所有合法性都来自
+`available_for()` 与 `apply()` 的返回值。
 
-1. 建两名玩家（2 人局），各 `spawn_unit` 主将到 `Deployment.boss_position()`；
-2. `Deployment.validate()` 校验选卡（种族、数量、四色），`validate_placement()` 校验落位；
-3. 落位后再 `Game.start` 内部调 `tm.begin_turn()`，把 `phase` 推到 `ACTION`；
-4. 返回值带 `error`，失败时不留半成品状态（先构造后提交）。
-
-验收：一条测试能从空状态跑到「交付第一步动作」，并 `to_json` 往返一致。
+**一个坑**：`events` 里的 `dice` 事件 `hits = -1` 表示贯穿攻击（每个目标各自算命中），
+播放时别把它当成「-1 点伤害」。
 
 ## 四、之后的任务队列
 

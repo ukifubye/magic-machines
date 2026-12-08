@@ -3,6 +3,20 @@
 > 机械魔法战棋电子化 · Godot 4.7.2 / GDScript
 > 按**里程碑批次**记录可玩的进展；契约细节见 `docs/`，待办见 `docs/todo.md`。
 
+## 2026-12-09 · T2 开局装配层
+
+- 新增 `src/core/game.gd`（`class_name Game`）：把「部署 → `begin_turn` → 行动循环」串起来
+- `Game.start(seed, sides, quick)`：校验选卡（种族/数量/四色/不含主将与召唤物）与落位
+  （合法性/去重/占用），部署主将 + N 个单位后进入第一位玩家的行动阶段
+- 校验全部前置、构造完再提交，失败返回可显示原因且**不留半成品状态**
+- `game.apply()` 直接转 `ActionLayer`，装配层不重复实现任何规则校验
+- `snapshot()` / `to_json()` / `from_snapshot()` / `from_json()`：快照与续局
+- `available_for(unit_id)`：给 UI 高亮 / AI 枚举的只读查询（不消耗 RNG）
+- 验收 `tests/test_game.gd` 130 项：开局、落位、七类非法输入、动作循环、快速模式、
+  快照往返、中途续局、同种子确定性、打到主将阵亡判负
+
+**测试** 676 → **806** 项断言全绿。
+
 ## 2026-12-09 · R4.5 状态序列化
 
 - `BattleState.to_dict()` / `from_dict()` / `to_json()` / `from_json()` / `validate_dict()`

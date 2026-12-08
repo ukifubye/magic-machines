@@ -38,6 +38,7 @@
 | `src/core/combat.gd` | 命中骰掷骰与判定（种子 RNG） |
 | `src/core/unit_instance.gd` | 单位运行实例（HP/充能/状态/移动/攻击） |
 | `src/core/battle_state.gd` | 对局状态（占位/单位/玩家/阶段/RNG/胜负）+ 快照序列化 |
+| `src/core/game.gd` | **开局装配层**：2 人开局、动作转发、快照续局、可用动作查询 |
 | `src/core/deployment.gd` | 部署规则 + 主将对位顶点 |
 | `src/core/rules.gd` | 移动/攻击/伤害/死亡结算（统一入口） |
 | `src/core/stats.gd` | 有效数值（基础 + 状态 + 光环） |
@@ -59,3 +60,4 @@
 | `test_fixes.gd` | P1–P15 缺陷回归 111 |
 | `test_r4.gd` | 动作层（R4.1–R4.4）129 |
 | `test_serialization.gd` | 序列化与重放一致性（R4.5）72 |
+| `test_game.gd` | 开局装配层（T2）130 |
