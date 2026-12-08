@@ -6,14 +6,15 @@
 
 | 文档 | 内容 |
 |---|---|
+| [rules-reference.md](rules-reference.md) | **规则手册全文**（v10 PPT 9 页原文提取：目标/回合/战斗/概念/状态/设置/魔王模式） |
+| [rules.md](rules.md) | 规则裁定记录（20 条，优先级最高；冲突时以本文为准） |
 | [roadmap.md](roadmap.md) | 项目目标 + 里程碑进度（M0–R6）+ 测试统计 |
-| [rules.md](rules.md) | 规则决策记录（20 条，优先级最高） |
 | [units.md](units.md) | 22 单位速查表（数值/颜色/技能/扩展包） |
 | [r3-progress.md](r3-progress.md) | R3 技能系统进度清单 |
 | [engine-gaps.md](engine-gaps.md) | 引擎层已知缺口（动作层/序列化/胜负接线/表现层 + 已修缺陷） |
 | [card-text.md](card-text.md) | 24 页卡牌原文（含扩展包标注） |
-| [deployment.md](deployment.md) | 部署规则（N=6 / 主将对位顶点 / 待解） |
-| [assets.md](assets.md) | 视觉素材清单（源素材索引） |
+| [deployment.md](deployment.md) | 部署规则 + **2 人局可选位坐标（已从 PPT 还原）** |
+| [assets.md](assets.md) | 视觉素材索引（已入库 `assets/`，含 文件 → 单位 对照） |
 
 ## 根目录
 
@@ -46,7 +47,7 @@
 | 文件 | 覆盖 |
 |---|---|
 | `test_all.gd` | core（几何/战斗/数据）87 |
-| `test_r1.gd` | 回合/部署 44 |
+| `test_r1.gd` | 回合/部署/部署位 65 |
 | `test_r2.gd` | 移动/攻击 19 |
 | `test_r3.gd` | 技能 116 |
 | `test_fixes.gd` | P1–P7 缺陷回归 73 |

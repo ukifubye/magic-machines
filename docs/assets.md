@@ -1,70 +1,93 @@
-# 视觉素材清单（源素材索引）
+# 视觉素材（已入库）
 
-> 原始素材在桌面，**尚未入库**（`~/Desktop/机械魔法战棋/`）。
-> 本文件记录「哪个文件对应哪个单位/状态」，供后续入库与 Tripo3D 建模参考。
+> 原素材在 `~/Desktop/机械魔法战棋/`，已全部复制进仓库 `assets/`（约 9.6 MB）。
+> 本文件是「文件 → 单位 / 状态」的对照表，也是渲染层取材的唯一索引。
+> 设计源文件（`*.pptx`）**未入库**，见文末说明。
 
-## 源目录
+## 目录
 
-`~/Desktop/机械魔法战棋/`
+```
+assets/
+  units/   单位立绘 21 个（jpg/png）
+  tokens/  状态标记 11 个（png）
+  cards/   卡面 22 张 + 卡背 2 张（png）
+```
 
-| 路径 | 内容 |
-|---|---|
-| `Magic_Machine_v10.pptx` | 主规则 PPT（部署图 slide4 尚未解读） |
-| `卡牌.pptx` | 卡牌 PPT（24 页，已解压提取文本 → docs/card-text.md） |
-| `New Units/` | 单位立绘（jpg） |
-| `Tokens/` | 状态 token（png，11 个） |
-| `卡牌/` | 卡面导出图（Slide PNG + 卡背） |
+## units/（单位立绘）
 
-## New Units/（单位立绘）
+| 文件 | `unit_id` | 单位 |
+|---|---|---|
+| `龙族机械龙王.jpg` | `mechanical_dragon_lord` | 机械龙王 |
+| `龙族风神翼龙.jpg` | `wind_pterosaur` | 风神翼龙 |
+| `龙族剑甲龙.jpg` | `sword_armor_dragon` | 剑甲龙 |
+| `龙族传送门.jpg` | `space_portal` | 空间传送门 |
+| `龙族热能工厂.jpg` | `heat_factory` | 热能工厂 |
+| `龙族自爆迅龙*3.jpg` | `self_destruct_raptor` | 自爆迅龙（3 只同框） |
+| `龙族霸王龙.jpg` | `vibranium_t_rex` | 振金霸王龙 |
+| `龙族机炮雷龙.jpg` | `gatling_thunder_dragon` | 机炮雷龙 |
+| `精灵女王.jpg` | `elf_queen` | 精灵女王 |
+| `精灵游侠.jpg` | `wood_elf_ranger` | 木精灵游侠 |
+| `精灵法师.jpg` | `high_elf_mage` | 高等精灵法师 |
+| `精灵黄金树人.jpg` | `golden_treant` | 黄金树人 |
+| `精灵王子.jpg` | `elf_prince` | 精灵王子 |
+| `精灵王子幻象.jpg` | `elf_prince`（幻象） | 精灵王子的幻象分身 |
+| `精灵德鲁伊.jpg` | `druid` | 德鲁伊 |
+| `精灵德鲁伊熊.jpg` | `druid`（荒野形态） | 德鲁伊的熊形态 |
+| `精灵圣武士.jpg` | `dark_elf_paladin` | 暗精灵圣武士 |
+| `精灵召唤兽 *3.jpg` | `wolf_spirit` | 狼灵召唤兽（3 只同框） |
+| `龙族族徽.jpg` / `精灵族徽.jpg` | — | 种族徽记 |
+| `Picture143.png` | — | 用途待识别 |
 
-| 文件 | 对应单位 |
-|---|---|
-| 龙族机械龙王.jpg | 机械龙王 |
-| 龙族风神翼龙.jpg | 风神翼龙 |
-| 龙族剑甲龙.jpg | 剑甲龙 |
-| 龙族传送门.jpg | 空间传送门 |
-| 龙族热能工厂.jpg | 热能工厂 |
-| 龙族自爆迅龙*3.jpg | 自爆迅龙 |
-| 龙族霸王龙.jpg | 振金霸王龙 |
-| 龙族机炮雷龙.jpg | 机炮雷龙 |
-| 精灵女王.jpg | 精灵女王 |
-| 精灵游侠.jpg | 木精灵游侠 |
-| 精灵法师.jpg | 高等精灵法师 |
-| 精灵黄金树人.jpg | 黄金树人 |
-| 精灵王子.jpg | 精灵王子 |
-| 精灵王子幻象.jpg | 精灵王子（幻象形态，供「幻象分身」） |
-| 精灵德鲁伊.jpg | 德鲁伊 |
-| 精灵德鲁伊熊.jpg | 德鲁伊（熊形态，供「荒野形态」） |
-| 精灵圣武士.jpg | 暗精灵圣武士 |
-| 精灵召唤兽 *3.jpg | 狼灵召唤兽 |
-| 龙族族徽.jpg / 精灵族徽.jpg | 种族徽记 |
-| Picture143.png | ⚠️ 待识别 |
+> 立绘覆盖第一阶段全部 16 个可部署单位 + 2 主将 + 2 召唤物；6 个扩展包单位无立绘。
+> 文件名里的短名（精灵法师、精灵游侠、精灵圣武士）是别名，以 `unit_id` 为准。
 
-> 立绘恰好覆盖 16 个第一阶段单位（每种族 8）；6 个扩展包单位无立绘。
+## tokens/（状态标记）
 
-## Tokens/（状态 token）
+| 文件 | `unit_instance.gd` 常量 | 含义 |
+|---|---|---|
+| `attack+1.png` | `STATUS_ATK_UP` | 攻击力 +1 |
+| `attack-1.png` | `STATUS_ATK_DOWN` | 攻击力 -1 |
+| `bleeding.png` | `STATUS_BLEED` | 流血 |
+| `invisible.png` | `STATUS_INVISIBLE` | 隐匿 |
+| `movement-1.png` | `STATUS_MOVE_DOWN` | 移速 -1 |
+| `no-move.png` | `STATUS_ROOT` | 禁足 |
+| `poison.png` | `STATUS_POISON` | 中毒 |
+| `stunned.png` | `STATUS_STUN` | 晕眩/震慑/失能 |
+| `target-blue.png` / `target-red.png` | — | 命中骰目标标记（蓝色 / 红色目标） |
+| `trap.png` | — | 陷阱（异族追猎者，扩展包，规则未接入） |
 
-| 文件 | 对应状态（unit_instance.gd 常量） |
-|---|---|
-| attack+1.png | ATK_UP |
-| attack-1.png | ATK_DOWN |
-| bleeding.png | BLEED 流血 |
-| invisible.png | INVISIBLE 隐匿 |
-| movement-1.png | MOVE_DOWN 移速-1 |
-| no-move.png | ROOT 禁足 / STUN 失能 |
-| poison.png | POISON 中毒 |
-| stunned.png | STUN 晕眩/震慑 |
-| target-blue.png | 命中骰目标标记（蓝） |
-| target-red.png | 命中骰目标标记（红） |
-| trap.png | 陷阱（暂未接入规则） |
+> 规则里还有「充能 ○」和「伤害 ■」两种标记，目前没有对应图片，渲染层需要自制。
 
-## 卡牌/（卡面）
+## cards/（卡面）
 
-- 24 张卡面 `Slide25–47.png`（对应 docs/card-text.md 的 24 页原文）
-- 2 张卡背：`机械龙族卡背.png`、`精灵卡背.png`
+`Slide25–47.png` 是 `卡牌.pptx` 按页导出的卡面，**缺 `Slide36`**——那正好是 PPT 第 12 页的空白页，因此文件名与卡序的对应是：
 
-## TODO
+| 文件 | 单位 | 文件 | 单位 |
+|---|---|---|---|
+| `Slide25.png` | 机械龙王 | `Slide37.png` | 精灵女王 |
+| `Slide26.png` | 风神翼龙 | `Slide38.png` | 木精灵游侠 |
+| `Slide27.png` | 剑甲龙 | `Slide39.png` | 高等精灵法师 |
+| `Slide28.png` | 空间传送门 | `Slide40.png` | 黄金树人 |
+| `Slide29.png` | 热能工厂 | `Slide41.png` | 精灵王子 |
+| `Slide30.png` | 自爆迅龙 | `Slide42.png` | 德鲁伊 |
+| `Slide31.png` | 振金霸王龙 | `Slide43.png` | 暗精灵圣武士 |
+| `Slide32.png` | 机炮雷龙 | `Slide44.png` | 狼灵召唤兽 |
+| `Slide33.png` | 无畏蛮龙 | `Slide45.png` | 精灵吟游诗人 |
+| `Slide34.png` | 超时空机龙 | `Slide46.png` | 死灵法师 |
+| `Slide35.png` | 拾荒小龙 | `Slide47.png` | 异族追猎者 |
 
-- 素材尚未入库到 repo。建议：大体积 jpg/png 不入代码仓，单独 asset 仓或 Git LFS。
-- 单位立绘 → 未来 Tripo3D 建模参考图。
-- `Picture143.png` 需识别用途。
+卡背：`机械龙族卡背.png`、`精灵卡背.png`。
+
+> 该对应关系已用 `Slide25`（机械龙王）与 `Slide37`（精灵女王）两张图目视核对过。
+
+## 使用注意
+
+- **文件名含中文、空格、`*`、`+`**。Godot 能导入，但跨平台（Windows 检出）和命令行引用时容易出错。若接入渲染层，建议改名为 `<unit_id>.jpg` / `<status>.png`，改完同步更新本表。
+- 目前**没有任何代码引用**这些素材（表现层还停在 M0 灰盒）。
+- 立绘是 Tripo3D 建模的参考图。
+
+## 未入库：设计源文件
+
+`Magic_Machine_v10.pptx`（13 MB）与 `卡牌.pptx`（12 MB）留在桌面，未提交。规则原文已提取为
+`docs/rules-reference.md` 与 `docs/card-text.md`，卡面已导出为 `assets/cards/`，因此仓库不依赖 pptx 也能读懂全部内容。
+若希望仓库完全自包含（换机器 / 备份），可以再单独提交这两个文件，代价是仓库体积翻倍。

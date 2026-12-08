@@ -32,11 +32,11 @@
 | 套件 | 断言数 |
 |---|---|
 | test_all（core：几何/战斗/数据） | 87 |
-| test_r1（回合/部署） | 44 |
+| test_r1（回合/部署/部署位） | 65 |
 | test_r2（移动/攻击） | 19 |
 | test_r3（技能） | 116 |
 | test_fixes（P1–P7 缺陷回归） | 73 |
-| **合计** | **339** |
+| **合计** | **360** |
 
 运行：`godot --headless --path . --script res://tests/<file>.gd`
 
