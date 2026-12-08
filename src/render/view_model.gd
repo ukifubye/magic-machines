@@ -1,0 +1,218 @@
+extends RefCounted
+class_name ViewModel
+## 表现层视图模型：把 `Game` 的核心状态翻译成「画什么」。
+##
+## 纯函数、不依赖任何节点 —— 因此能在无头模式下测试，也从结构上保证
+## **表现层不做规则判定**：所有合法性都来自 `Game.available_for()`，
+## 本类只负责排版、配色、文案。
+##
+## 对应关系：
+##   Game.state  ──ViewModel──▶  棋子列表 / HUD / 高亮集合
+##   （唯一真相）                  （只读派生物）
+
+const BattleState = preload("res://src/core/battle_state.gd")
+const UnitInstance = preload("res://src/core/unit_instance.gd")
+const UnitData = preload("res://src/core/unit_data.gd")
+const HexGrid = preload("res://src/core/hex_grid.gd")
+const Skills = preload("res://src/core/skills.gd")
+
+## 阵营配色：0 = 机械龙族（暖红），1 = 精灵（冷蓝）。
+const OWNER_COLORS := [
+	Color(0.86, 0.34, 0.28),
+	Color(0.30, 0.55, 0.92),
+]
+
+## 状态 → `assets/tokens/` 下的文件名。没有图的状态留空。
+const STATUS_TOKEN := {
+	"atk_up": "attack+1.png",
+	"atk_down": "attack-1.png",
+	"bleed": "bleeding.png",
+	"invisible": "invisible.png",
+	"move_down": "movement-1.png",
+	"root": "no-move.png",
+	"poison": "poison.png",
+	"stun": "stunned.png",
+}
+
+## 技能需要玩家提供什么参数。表现层据此决定「点技能之后还要点哪儿」。
+##   none        直接发动
+##   ally        点一个己方单位
+##   enemy       点一个敌方单位
+##   dest        点一个落点格
+##   dir         点一个相邻格决定方向
+##   dir2        点两个相邻格（双管齐下）
+##   amount      先选数量，再发动
+##   from_to     点两个己方单位（能量链接）
+const SKILL_INPUT := {
+	"portal_swap": "ally",
+	"portal_link": "from_to",
+	"raptor_explode": "none",
+	"treant_sap": "none",
+	"treant_quake": "none",
+	"wyrm_repair": "ally",
+	"paladin_heal": "ally",
+	"trex_bite": "enemy",
+	"trex_trample": "dest",
+	"gatling_incendiary": "none",
+	"gatling_frost": "none",
+	"lord_roar": "dir",
+	"pterosaur_double": "dir2",
+	"factory_produce": "amount",
+	"druid_summon": "amount",
+	"treant_grow": "amount",
+	"sword_guard": "none",
+	"queen_guard_song": "none",
+	"queen_inspire_song": "none",
+	"ranger_invisible": "none",
+	"mage_surge": "amount",
+	"druid_beast": "none",
+	"prince_mirror": "none",
+	"lord_laser": "enemy",
+}
+
+
+static func owner_color(owner: int) -> Color:
+	return OWNER_COLORS[owner % OWNER_COLORS.size()]
+
+
+## 场上一枚棋子要画成什么样。
+static func piece_of(unit: UnitInstance) -> Dictionary:
+	var data: Dictionary = UnitData.get_unit(unit.unit_id)
+	return {
+		"id": unit.id,
+		"unit_id": unit.unit_id,
+		"name": str(data.get("name", unit.unit_id)),
+		"pos": [unit.position.x, unit.position.y],
+		"owner": unit.owner,
+		"color": owner_color(unit.owner),
+		"is_boss": unit.is_boss(),
+		"is_illusion": unit.is_illusion,
+		"hp": unit.hp,
+		"max_hp": unit.max_hp(),
+		"hp_text": "%d/%d" % [unit.hp, unit.max_hp()],
+		"charges": unit.charges,
+		"charges_text": _pips(unit.charges, BattleState.MAX_CHARGES),
+		"statuses": unit.statuses.keys(),
+		"status_icons": _status_icons(unit),
+		# 已行动过的单位画暗一点，玩家一眼能看出谁还能动
+		"spent": unit.has_moved and unit.has_attacked and unit.has_used_skill,
+	}
+
+
+static func pieces(game) -> Array:
+	# 按 id 排序，保证同状态渲染顺序稳定（可复现截图 / 测试）
+	var ids: Array = game.state.units.keys()
+	ids.sort()
+	var out: Array = []
+	for id in ids:
+		out.append(piece_of(game.state.units[id]))
+	return out
+
+
+## 顶部状态栏。
+static func hud(game) -> Dictionary:
+	var st: BattleState = game.state
+	if st.game_over:
+		var text := "对局结束"
+		if st.winner >= 0:
+			text = "玩家 %d 获胜" % (st.winner + 1)
+		return {
+			"current_player": st.current_player,
+			"ap": 0,
+			"turn": st.turn_number,
+			"text": text,
+			"game_over": true,
+			"can_end_turn": false,
+		}
+	return {
+		"current_player": st.current_player,
+		"ap": game.tm.current_action_points(),
+		"turn": st.turn_number,
+		"text": "玩家 %d · 回合 %d · 行动点 %d/%d" % [
+			st.current_player + 1, st.turn_number,
+			game.tm.current_action_points(), BattleState.MAX_ACTION_POINTS,
+		],
+		"game_over": false,
+		"can_end_turn": st.phase == BattleState.Phase.ACTION,
+	}
+
+
+## 选中某个单位后要画的全部东西。
+## 返回空字典表示没选中 / 这个单位不能动。
+static func selection(game, unit_id: int) -> Dictionary:
+	if unit_id < 0 or not game.state.units.has(unit_id):
+		return {}
+	var avail: Dictionary = game.available_for(unit_id)
+	var st: BattleState = game.state
+	var u: UnitInstance = st.units[unit_id]
+
+	# 可打目标：格子集合 + 目标 id 集合（后者用于「点点击中」的判定）
+	var attack_cells: Array = []
+	var attack_targets: Dictionary = {}
+	for tid in avail["attack"]:
+		if st.units.has(tid):
+			var t: UnitInstance = st.units[tid]
+			attack_cells.append([t.position.x, t.position.y])
+			attack_targets[t.position] = tid
+
+	# 贯穿光束的单位不是「点目标」，而是「点方向」——可用方向 = 直线上确实有单位的方向
+	var pierce_dirs: Array = []
+	if u.has_trait(UnitData.TRAIT_PIERCE_LASER) and avail["attack"].size() > 0:
+		for d in HexGrid.DIRECTIONS:
+			if _ray_has_unit(st, u.position, d):
+				pierce_dirs.append([d.x, d.y])
+
+	var skills: Array = []
+	for sid in avail["skill"]:
+		skills.append({
+			"id": sid,
+			"name": str(Skills.skill_meta(sid).get("name", sid)),
+			"cost": int(Skills.skill_meta(sid).get("charge_cost", 0)),
+			"input": str(SKILL_INPUT.get(sid, "none")),
+		})
+
+	return {
+		"unit_id": unit_id,
+		"move_cells": avail["move"],
+		"attack_cells": attack_cells,
+		"attack_targets": attack_targets,
+		"pierce_dirs": pierce_dirs,
+		"skills": skills,
+		"has_attacked": u.has_attacked,
+		"has_moved": u.has_moved,
+	}
+
+
+## 该单位本回合最多能花多少 ○（技能里 X 的上限）。
+static func max_amount(unit: UnitInstance) -> int:
+	return maxi(unit.charges, 1)
+
+
+# ---------------------------------------------------------------- 内部
+
+static func _pips(n: int, total: int) -> String:
+	var s := ""
+	for i in total:
+		s += "○" if i < n else "·"
+	return s
+
+
+static func _status_icons(unit: UnitInstance) -> Array:
+	var out: Array = []
+	var keys: Array = unit.statuses.keys()
+	keys.sort()
+	for k in keys:
+		if STATUS_TOKEN.has(k):
+			out.append(STATUS_TOKEN[k])
+	return out
+
+
+## 从 origin 沿方向 d 走到射程内，是否至少有一个单位。
+static func _ray_has_unit(st: BattleState, origin: Vector2i, d: Vector2i) -> bool:
+	for dist in range(1, UnitData.RANGED_MAX_RANGE + 2):
+		var c: Vector2i = origin + d * dist
+		if not HexGrid.is_in_radius(c):
+			return false
+		if st.has_unit_at(c):
+			return true
+	return false

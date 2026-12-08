@@ -22,15 +22,20 @@
 校验全部前置、构造完再提交，失败不留半成品。验收 `tests/test_game.gd` 130 项：
 开局、落位、七类非法输入、动作循环、快速模式、快照往返、中途续局、确定性、打到判负。
 
-### T3 · 表现层接入（R5）
+### ~~T3 · 表现层接入（R5）~~ ✅ 主体已完成（2026-12-09）
 
-`scenes/main.gd` 仍是 M0 灰盒（91 格 + 点选高亮），未接 `src/core/`。
-现在 `Game` 已经能开出可玩的对局，接表现层的时机成熟了。需要：
+`scenes/main.gd` 已从 M0 灰盒换成可玩界面：
 
-- 用 `Game.start` 开局，按 `state.units` 摆棋子（先占位几何体）
-- 点选走 `game.available_for()` 高亮可走格 / 可打目标 / 可用技能
-- 提交动作走 `game.apply()`，播放返回的 `events`
-- 部署界面：`Deployment.deploy_slots()` 给可选位，`Game.start` 校验
+- 开局：`Game.start` 自动选一手合法牌并落位，按 `state.units` 生成占位棋子（圆柱 + 血/充能名签）
+- 选中：点己方单位 → `ViewModel.selection()` 给出可走格（绿）/ 可打目标（红）/ 可用技能（底部按钮）
+- 动作：点格子 → `Game.apply()` → 按 `events` 文案反馈 + 增量同步棋子（不重建节点，避免闪帧）
+- 技能：`SKILL_INPUT` 表驱动「点完技能还要点哪儿」，覆盖 none/敌/友/落点/方向/双方向/数量/双选
+- 回合：结束回合按钮、重开一局、HUD 显示玩家/回合/AP
+
+配套：`src/render/view_model.gd`（纯函数视图模型，无头可测）。
+验收 `tests/test_view_model.gd` 55 项 + `tests/test_main_scene.gd` 12 项（真实实例化场景）。
+
+**剩余**：部署界面（让玩家自己选 9 选 N 与落位，而不是自动选牌）。
 
 ## 二、之后再看
 

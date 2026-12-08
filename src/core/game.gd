@@ -188,7 +188,7 @@ func available_for(unit_id: int) -> Dictionary:
 		for cell in Rules.move_range(u, state).keys():
 			out["move"].append([cell.x, cell.y])
 	# 攻击变体多，这里只报「能打到的目标」，具体的 dir/split 由调用方按特性决定
-	if not u.has_attacked and tm.current_action_points() > 0:
+	if can_attack(u):
 		for cell in Rules.attack_range(u, state).keys():
 			var t: UnitInstance = state.get_unit_at(cell)
 			if t != null:
@@ -197,3 +197,14 @@ func available_for(unit_id: int) -> Dictionary:
 		if Skills.can_use(u, sid):
 			out["skill"].append(sid)
 	return out
+
+
+## 该单位现在还能不能再打一次。与 `ActionLayer._do_attack` 的闸门保持同一口径：
+## 火力覆盖允许 2 次，且第 2 次在同一 AP 内免费。
+func can_attack(u: UnitInstance) -> bool:
+	if u.has_status(UnitInstance.STATUS_STUN):
+		return false
+	if u.attacks_this_turn >= Rules.max_attacks(u):
+		return false
+	var free_shot: bool = u.has_trait(UnitData.TRAIT_SUPPRESSIVE) and u.attacks_this_turn >= 1
+	return free_shot or tm.current_action_points() > 0

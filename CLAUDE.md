@@ -5,8 +5,8 @@ GDScript 项目（Godot 4.7）。Hex 战棋桌游的电子化版：`src/core/` �
 
 ## 当前进度
 
-**暂停于 2026-12-09，R3 技能 + R4 动作层 + R4.5 序列化 + T2 开局装配层全部完成。
-下一步：待办 T3 表现层接入（`scenes/main.gd` 接 `Game`）。**
+**暂停于 2026-12-09，R3 技能 + R4 动作层 + 序列化 + 装配层 + 表现层主体全部完成。
+下一步：部署界面（玩家自选 9 选 N 与落位），之后是 Tripo3D 模型与联网（R6）。**
 
 恢复上下文只需读 `docs/handoff.md`（停点、下一步的具体实现顺序、已知陷阱都在里面）。
 任务队列见 `docs/todo.md`。
@@ -14,13 +14,14 @@ GDScript 项目（Godot 4.7）。Hex 战棋桌游的电子化版：`src/core/` �
 ## 基线
 
 ```bash
-for t in test_all test_r1 test_r2 test_r3 test_fixes test_r4 test_serialization test_game; do
+for t in test_all test_r1 test_r2 test_r3 test_fixes test_r4 \
+         test_serialization test_game test_view_model test_main_scene; do
   printf "%-20s " "$t"
   godot --headless --path . --script res://tests/$t.gd 2>&1 | grep -E "通过|失败" | tail -1
 done
 ```
 
-期望 87 / 65 / 19 / 193 / 111 / 129 / 72 / 130，合计 **806**。
+期望 87 / 65 / 19 / 193 / 111 / 129 / 72 / 130 / 55 / 12，合计 **873**。
 
 ## 不可违反的约束
 

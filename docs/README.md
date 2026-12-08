@@ -47,7 +47,8 @@
 | `src/core/turn_manager.gd` | 回合状态机 |
 | `src/core/action_layer.gd` | **动作层**：唯一状态变更入口（校验/扣费/效果/胜负） |
 | `src/render/hex_layout.gd` | 六边形布局（表现层） |
-| `scenes/main.gd` / `main.tscn` | M0 棋盘渲染 + 点选高亮（灰盒） |
+| `src/render/view_model.gd` | **视图模型**：核心状态 → 棋子/高亮/文案（纯函数，无头可测） |
+| `scenes/main.gd` / `main.tscn` | **可玩界面**：开局、选中高亮、移动/攻击/技能、回合流转 |
 
 ## 测试（tests/）
 
@@ -61,3 +62,5 @@
 | `test_r4.gd` | 动作层（R4.1–R4.4）129 |
 | `test_serialization.gd` | 序列化与重放一致性（R4.5）72 |
 | `test_game.gd` | 开局装配层（T2）130 |
+| `test_view_model.gd` | 表现层视图模型（T3）55 |
+| `test_main_scene.gd` | 场景冒烟：真实实例化 main.tscn（T3）12 |
