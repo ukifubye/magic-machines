@@ -25,10 +25,10 @@ func begin_turn() -> void:
 	_prepare()
 
 
-## 准备阶段：流血 ❤-1。
+## 准备阶段：流血 ❤-1（只结算「当前玩家」的单位——所有者回合开始才扣）。
 func _prepare() -> void:
 	for inst in state.units.values():
-		if inst.has_status(UnitInstance.STATUS_BLEED):
+		if inst.owner == state.current_player and inst.has_status(UnitInstance.STATUS_BLEED):
 			inst.hp -= 1
 	state.phase = BattleState.Phase.ACTION
 
@@ -64,9 +64,11 @@ func _charge() -> void:
 	_settle()
 
 
-## 结算阶段：状态时长递减、到期移除。
+## 结算阶段：状态时长递减、到期移除（只结算「当前玩家」的单位）。
 func _settle() -> void:
 	for inst in state.units.values():
+		if inst.owner != state.current_player:
+			continue
 		for status_name in inst.statuses.keys():
 			var dur: int = inst.statuses[status_name]
 			if dur > 0:

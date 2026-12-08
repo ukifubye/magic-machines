@@ -82,3 +82,11 @@ func add_status(name: String, duration: int) -> void:
 
 func remove_status(name: String) -> void:
 	statuses.erase(name)
+
+
+## 当前有效移速 = 基础移速 - 中毒(1)。TODO(R3)：减速「移速-1」可叠加。
+func effective_move() -> int:
+	var m := base_move()
+	if has_status(STATUS_POISON):
+		m -= 1
+	return maxi(m, 0)

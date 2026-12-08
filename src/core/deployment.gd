@@ -9,6 +9,12 @@ const UnitData = preload("res://src/core/unit_data.gd")
 const STANDARD_DEPLOY := 6
 const QUICK_DEPLOY := 4
 
+## 2 人对战：主将固定位置（棋盘两个对位顶点，北/南）。
+const BOSS_POSITIONS_2P := {
+	0: Vector2i(0, 5),
+	1: Vector2i(0, -5),
+}
+
 
 ## 校验一组部署选择。返回 {valid: bool, errors: Array[String]}。
 static func validate(selection: Array, deploy_count: int = STANDARD_DEPLOY) -> Dictionary:

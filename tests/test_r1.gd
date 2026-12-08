@@ -18,6 +18,9 @@ func _initialize() -> void:
 	_test_unit_instance()
 	_test_battle_state()
 	_test_turn_manager()
+	_test_turn_manager_bleed()
+	_test_turn_manager_charge()
+	_test_turn_manager_duration()
 	_test_deployment()
 	_report()
 
@@ -179,19 +182,19 @@ func _test_turn_manager_duration() -> void:
 	st.spawn_unit("mechanical_dragon_lord", 0, Vector2i(0, 5))
 	st.spawn_unit("elf_queen", 1, Vector2i(0, -5))
 
-	# 女王挂 2 回合晕眩（时长递减）
+	# 女王（玩家1）挂 2 回合晕眩；时长只在「所有者回合」结算时递减
 	var queen: UnitInstance = st.get_unit_at(Vector2i(0, -5))
 	queen.add_status(UnitInstance.STATUS_STUN, 2)
 
 	var tm := TurnManager.new(st)
 	tm.begin_turn()          # 玩家0
-	tm.end_action()          # 玩家0 结算 → 玩家1 准备（女王仍晕眩，未到结算？）
-
-	# 结算阶段发生在「每个玩家行动结束之后」，即 tm.end_action() 会触发 _settle
-	# 玩家0 的 end_action → 结算阶段（递减所有状态）→ 玩家1
-	_ok(queen.has_status(UnitInstance.STATUS_STUN), "晕眩仍在（1回合后）")
-	tm.end_action()          # 玩家1 结束 → 结算递减 → 玩家0
-	_ok(not queen.has_status(UnitInstance.STATUS_STUN), "晕眩 2 回合到期移除")
+	tm.end_action()          # 玩家0 结算（女王非玩家0，不递减）→ 玩家1
+	_ok(queen.has_status(UnitInstance.STATUS_STUN), "玩家0回合结束，女王晕眩未递减")
+	tm.end_action()          # 玩家1 结算（女王 2→1）→ 玩家0
+	_ok(queen.has_status(UnitInstance.STATUS_STUN), "女王第1次结算后剩1回合")
+	tm.end_action()          # 玩家0（跳过女王）→ 玩家1
+	tm.end_action()          # 玩家1 结算（女王 1→0 移除）→ 玩家0
+	_ok(not queen.has_status(UnitInstance.STATUS_STUN), "女王第2次结算后到期移除")
 
 
 # ---------------------------------------------------------------- 部署
