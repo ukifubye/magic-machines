@@ -40,6 +40,7 @@
 | `src/core/triggers.gd` | 触发钩子（回合开始/结束/受伤/造成伤害） |
 | `src/core/skills.gd` | 技能元数据 + 效果逻辑（N 选 1） |
 | `src/core/turn_manager.gd` | 回合状态机 |
+| `src/core/action_layer.gd` | **动作层**：唯一状态变更入口（校验/扣费/效果/胜负） |
 | `src/render/hex_layout.gd` | 六边形布局（表现层） |
 | `scenes/main.gd` / `main.tscn` | M0 棋盘渲染 + 点选高亮（灰盒） |
 
@@ -51,4 +52,4 @@
 | `test_r1.gd` | 回合/部署/部署位 65 |
 | `test_r2.gd` | 移动/攻击 19 |
 | `test_r3.gd` | 技能 116 |
-| `test_fixes.gd` | P1–P7 缺陷回归 73 |
+| `test_fixes.gd` | P1–P8 缺陷回归 84 |

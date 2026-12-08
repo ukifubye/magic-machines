@@ -22,6 +22,13 @@ var phase: int = Phase.PREPARE
 var turn_number: int = 0
 var rng: RandomNumberGenerator
 
+## 动作序列号：每条被接受的动作 +1。联网时是天然的去重键与补发游标。
+var next_seq: int = 1
+## 对局是否已结束（主将阵亡）。结束后动作层拒绝一切动作。
+var game_over: bool = false
+## 获胜玩家下标；-1 = 未分胜负或规则未覆盖（多人同时阵亡）。
+var winner: int = -1
+
 var _next_id: int = 1
 
 
@@ -119,6 +126,16 @@ func reset_action_flags(owner: int = -1) -> void:
 func is_boss_alive(owner: int) -> bool:
 	var boss_id: int = players[owner].get("boss_id", -1)
 	return boss_id >= 0 and units.has(boss_id) and units[boss_id].is_alive()
+
+
+## 所有玩家是否都已完成主将部署。
+## 胜负判定必须先过这一关：`is_boss_alive` 在「还没放上去」时也返回 false，
+## 直接看 loser() 会在部署阶段就把对局判死。
+func all_bosses_deployed() -> bool:
+	for p in players.size():
+		if int(players[p].get("boss_id", -1)) < 0:
+			return false
+	return true
 
 
 ## 若某玩家主将已死，返回该玩家下标；否则返回 -1（胜负未分）。
