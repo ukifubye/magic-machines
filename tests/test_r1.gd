@@ -224,7 +224,7 @@ func _test_deployment() -> void:
 		if not selection.has(id):
 			selection.append(id)
 
-	var r: Dictionary = Deployment.validate(selection)
+	var r: Dictionary = Deployment.validate(selection, UnitData.RACE_DRAGON)
 	_ok(r["valid"], "含四色的 6 选应合法（错误：%s）" % str(r["errors"]))
 
 	# 缺色：只挑红黄蓝，缺绿
@@ -234,23 +234,23 @@ func _test_deployment() -> void:
 			break
 		if UnitData.UNITS[id]["color"] in [UnitData.DieColor.RED, UnitData.DieColor.YELLOW, UnitData.DieColor.BLUE] and not missing_green.has(id):
 			missing_green.append(id)
-	var r2: Dictionary = Deployment.validate(missing_green)
+	var r2: Dictionary = Deployment.validate(missing_green, UnitData.RACE_DRAGON)
 	_ok(not r2["valid"], "缺绿色应不合法")
 
 	# 数量错误
-	var r3: Dictionary = Deployment.validate(selection, 4)
+	var r3: Dictionary = Deployment.validate(selection, UnitData.RACE_DRAGON, 4)
 	_ok(not r3["valid"], "标准 6 选但按快速 4 校验应不合法")
 
 	# 含召唤物
 	var with_summon := selection.duplicate()
 	with_summon[0] = "self_destruct_raptor"  # 召唤物
-	var r4: Dictionary = Deployment.validate(with_summon)
+	var r4: Dictionary = Deployment.validate(with_summon, UnitData.RACE_DRAGON)
 	_ok(not r4["valid"], "含召唤物应不合法")
 
 	# 含主将
 	var with_boss := selection.duplicate()
 	with_boss[0] = "mechanical_dragon_lord"
-	var r5: Dictionary = Deployment.validate(with_boss)
+	var r5: Dictionary = Deployment.validate(with_boss, UnitData.RACE_DRAGON)
 	_ok(not r5["valid"], "含主将应不合法")
 
 

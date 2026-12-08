@@ -17,6 +17,8 @@ const Triggers = preload("res://src/core/triggers.gd")
 ## 移动范围：BFS 可达的空位格（不含起点）。
 ## 地面不能穿过单位；飞行可穿过被占格、但落脚点必须是空位。
 static func move_range(unit: UnitInstance, state: BattleState) -> Dictionary:
+	if unit.has_status(UnitInstance.STATUS_STUN):
+		return {}  # 晕眩/震慑/失能：无法行动
 	if unit.has_status(UnitInstance.STATUS_ROOT):
 		return {}  # 禁足：无法移动
 	var speed := Stats.effective_move(unit, state)
@@ -50,6 +52,8 @@ static func move_range(unit: UnitInstance, state: BattleState) -> Dictionary:
 ## 攻击范围：可攻击的敌方单位所在格。近战=相邻；远程=1..3 格且视线内。
 ## 精准抛射（游侠）不受视线限制；隐匿单位不可被选中、也不阻挡视线。
 static func attack_range(unit: UnitInstance, state: BattleState) -> Dictionary:
+	if unit.has_status(UnitInstance.STATUS_STUN):
+		return {}  # 晕眩/震慑/失能：无法行动
 	var attack_type: String = UnitData.get_unit(unit.unit_id).get("attack_type", "melee")
 	var result := {}
 	var ignore_los: bool = unit.unit_id == "wood_elf_ranger"  # 精准抛射
@@ -96,12 +100,13 @@ static func resolve_attack(attacker: UnitInstance, defender: UnitInstance, state
 	var dice: Array = Combat.roll(n, state.rng)
 	var r: Dictionary = Combat.resolve_dice(dice, defender.color())
 	var hits: int = r["hits"]
-	# 中毒：每次受到伤害时伤害额外 +1
-	if defender.has_status(UnitInstance.STATUS_POISON):
-		hits += 1
-	# 魔力激荡：额外伤害
-	hits += attacker.surge
-	attacker.surge = 0
+	# 中毒与魔力激荡都以「真的命中」为前提：0 命中就是 0 伤害。
+	# 中毒 = 每次受到伤害时伤害额外 +1；魔力激荡 = 命中时额外造成 X 点，未命中不消耗。
+	if hits > 0:
+		if defender.has_status(UnitInstance.STATUS_POISON):
+			hits += 1
+		hits += attacker.surge
+		attacker.surge = 0
 	var killed := deal_damage(state, defender, hits, attacker.owner)
 	Triggers.on_dealt_damage(state, attacker, hits)
 	attacker.remove_status(UnitInstance.STATUS_INVISIBLE)  # 攻击解除隐匿
@@ -164,7 +169,8 @@ static func line_attack(attacker: UnitInstance, dir: Vector2i, state: BattleStat
 		for d in dice:
 			if d == UnitData.DieColor.BLACK or d == t.color():
 				hits += 1
-		if t.has_status(UnitInstance.STATUS_POISON):
+		# 与 resolve_attack 同一口径：中毒只在真的造成伤害时追加
+		if hits > 0 and t.has_status(UnitInstance.STATUS_POISON):
 			hits += 1
 		var killed := deal_damage(state, t, hits, attacker.owner)
 		Triggers.on_dealt_damage(state, attacker, hits)
@@ -174,34 +180,29 @@ static func line_attack(attacker: UnitInstance, dir: Vector2i, state: BattleStat
 
 
 ## 统一死亡结算：移除 + 击杀方主将 +1○（敌方才算）+ 引燃连锁。
-## 引燃（自爆迅龙）伤害归于「迅龙自身」，连锁死亡各自记到对应主将。
+## 引燃走 deal_damage，因此减伤（玄武力场/荒野形态）、受伤钩子（女王之怒）
+## 和连锁死亡与其他伤害完全同一条管线，不再有绕过。
 static func on_unit_death(state: BattleState, dead_id: int, killer_owner: int) -> void:
-	var queue: Array = [{"id": dead_id, "killer": killer_owner}]
-	var i := 0
-	while i < queue.size():
-		var item: Dictionary = queue[i]
-		i += 1
-		var id: int = item["id"]
-		var killer: int = item["killer"]
-		var dead: UnitInstance = state.units.get(id)
-		if dead == null:
-			continue
-		var pos: Vector2i = dead.position
-		var dead_owner: int = dead.owner
-		var is_enemy: bool = dead_owner != killer
-		state.remove_unit(id)
-		if is_enemy:
-			var boss: UnitInstance = state.units.get(state.players[killer]["boss_id"])
-			if boss != null:
-				_add_charge(boss, 1)
-		# 引燃：自爆迅龙被消灭 → 相邻敌我各受 1 伤害（伤害归于迅龙自身）
-		if dead.unit_id == "self_destruct_raptor":
-			for nb in HexGrid.neighbours(pos):
-				var t: UnitInstance = state.get_unit_at(nb)
-				if t != null:
-					t.hp -= 1
-					if not t.is_alive():
-						queue.append({"id": t.id, "killer": dead_owner})
+	var dead: UnitInstance = state.units.get(dead_id)
+	if dead == null:
+		return
+	var pos: Vector2i = dead.position
+	var dead_owner: int = dead.owner
+	var is_enemy: bool = dead_owner != killer_owner
+	state.remove_unit(dead_id)
+	if is_enemy and killer_owner >= 0 and killer_owner < state.players.size():
+		var boss: UnitInstance = state.units.get(state.players[killer_owner]["boss_id"])
+		if boss != null:
+			_add_charge(boss, 1)
+	# 引燃：自爆迅龙被消灭 → 相邻敌我各受 1 伤害（伤害归于迅龙自身）
+	if dead.unit_id == "self_destruct_raptor":
+		var victims: Array = []
+		for nb in HexGrid.neighbours(pos):
+			var t: UnitInstance = state.get_unit_at(nb)
+			if t != null:
+				victims.append(t)
+		for t in victims:
+			deal_damage(state, t, 1, dead_owner)
 
 
 static func _fire_aoe(state: BattleState, defender: UnitInstance, owner: int) -> void:

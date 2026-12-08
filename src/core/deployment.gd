@@ -15,12 +15,29 @@ const BOSS_POSITIONS_2P := {
 	1: Vector2i(0, -5),
 }
 
+## 每人可选部署位数量（docs/rules.md 第 4 条 + 规则确认）。
+## 2/3 人局是「9 选 6」，4 人局（2v2）与快速游戏是「9 选 4」。
+const SLOTS_2P := 6
+const SLOTS_3P := 6
+const SLOTS_4P := 4
+
+
+## 按对局人数（和是否快速游戏）返回每人应选几个单位。
+static func deploy_count(player_count: int, quick: bool = false) -> int:
+	if quick:
+		return QUICK_DEPLOY
+	match player_count:
+		4: return SLOTS_4P
+		3: return SLOTS_3P
+		_: return SLOTS_2P
+
 
 ## 校验一组部署选择。返回 {valid: bool, errors: Array[String]}。
-static func validate(selection: Array, deploy_count: int = STANDARD_DEPLOY) -> Dictionary:
+## race 是选择方所属种族——每个种族只能用自己那 9 个可部署单位。
+static func validate(selection: Array, race: String, count: int = STANDARD_DEPLOY) -> Dictionary:
 	var errors: Array = []
-	if selection.size() != deploy_count:
-		errors.append("部署数量应为 %d，实际 %d" % [deploy_count, selection.size()])
+	if selection.size() != count:
+		errors.append("部署数量应为 %d，实际 %d" % [count, selection.size()])
 
 	var colors := {}
 	var seen := {}
@@ -36,6 +53,8 @@ static func validate(selection: Array, deploy_count: int = STANDARD_DEPLOY) -> D
 			errors.append("主将不能参与选择: %s" % id)
 		if u.get("is_summon", false):
 			errors.append("召唤物不能初始部署: %s" % id)
+		if not race.is_empty() and u["race"] != race:
+			errors.append("异族单位不能部署: %s（%s ≠ %s）" % [id, u["race"], race])
 		colors[u["color"]] = true
 
 	for needed in [UnitData.DieColor.RED, UnitData.DieColor.YELLOW, UnitData.DieColor.BLUE, UnitData.DieColor.GREEN]:

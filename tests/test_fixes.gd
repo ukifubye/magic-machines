@@ -1,0 +1,445 @@
+extends SceneTree
+## P1–P7 回归测试：每一条对应审查中确认的缺陷。
+## 运行：godot --headless --path . --script res://tests/test_fixes.gd
+
+const BattleState = preload("res://src/core/battle_state.gd")
+const UnitInstance = preload("res://src/core/unit_instance.gd")
+const TurnManager = preload("res://src/core/turn_manager.gd")
+const Rules = preload("res://src/core/rules.gd")
+const Skills = preload("res://src/core/skills.gd")
+const Combat = preload("res://src/core/combat.gd")
+const UnitData = preload("res://src/core/unit_data.gd")
+const Deployment = preload("res://src/core/deployment.gd")
+const HexGrid = preload("res://src/core/hex_grid.gd")
+
+var _pass := 0
+var _fail := 0
+var _failures: Array[String] = []
+var _section := ""
+
+
+func _initialize() -> void:
+	_p1_poison_and_surge_need_a_hit()
+	_p2_bleed_death_is_settled()
+	_p3_heal_clears_bleed_and_poison()
+	_p4_stun_blocks_action()
+	_p5_failed_skill_costs_nothing()
+	_p6_ignite_uses_damage_pipeline()
+	_p7_deployment_checks_race_and_count()
+	_edge_inputs()
+	_report()
+
+
+func _ok(cond: bool, msg: String) -> void:
+	if cond:
+		_pass += 1
+	else:
+		_fail += 1
+		_failures.append("[%s] %s" % [_section, msg])
+
+
+func _eq(actual, expected, msg: String) -> void:
+	_ok(actual == expected, "%s — 期望 %s，实际 %s" % [msg, str(expected), str(actual)])
+
+
+func _mk(seed_value: int = 42) -> BattleState:
+	var st := BattleState.new(seed_value)
+	st.add_player(UnitData.RACE_DRAGON)
+	st.add_player(UnitData.RACE_ELF)
+	return st
+
+
+# ---------------------------------------------------------------- P1 中毒 / 魔力激荡
+
+func _p1_poison_and_surge_need_a_hit() -> void:
+	_section = "p1_poison_surge"
+
+	# 攻击力 0（建筑）+ 中毒目标：不该掉血
+	var st := _mk()
+	var atk: UnitInstance = st.units[st.spawn_unit("space_portal", 0, Vector2i(0, 0))]
+	var def: UnitInstance = st.units[st.spawn_unit("golden_treant", 1, Vector2i(1, 0))]
+	def.add_status(UnitInstance.STATUS_POISON, -1)
+	var hp0: int = def.hp
+	Rules.resolve_attack(atk, def, st)
+	_eq(def.hp, hp0, "0 命中时中毒不造成伤害")
+
+	# 攻击力 0 + surge>0：不该掉血，且 surge 保留
+	atk.surge = 3
+	Rules.resolve_attack(atk, def, st)
+	_eq(def.hp, hp0, "0 命中时 surge 不造成伤害")
+	_eq(atk.surge, 3, "0 命中时 surge 不被消耗")
+
+	# 命中时：中毒 +1、surge 全额加成并消耗
+	var st2 := _mk(2024)
+	var lord: UnitInstance = st2.units[st2.spawn_unit("mechanical_dragon_lord", 0, Vector2i(0, 0))]
+	var treant: UnitInstance = st2.units[st2.spawn_unit("golden_treant", 1, Vector2i(1, 0))]
+	var saw_zero := false
+	var saw_positive := false
+	for i in 60:
+		treant.hp = treant.max_hp()
+		treant.statuses.erase(UnitInstance.STATUS_POISON)
+		treant.add_status(UnitInstance.STATUS_POISON, -1)
+		lord.surge = 0
+		var res: Dictionary = Rules.resolve_attack(lord, treant, st2)
+		var base: int = Combat.resolve_dice(res["dice"], treant.color())["hits"]
+		var expected: int = base + (1 if base > 0 else 0)
+		if base == 0:
+			saw_zero = true
+		else:
+			saw_positive = true
+		if res["hits"] != expected:
+			_fail += 1
+			_failures.append("[%s] 命中=%d 中毒加成后应为 %d，实际 %d" % [_section, base, expected, res["hits"]])
+			break
+		if treant.hp != treant.max_hp() - expected:
+			_fail += 1
+			_failures.append("[%s] 掉血应为 %d，实际 %d" % [_section, expected, treant.max_hp() - treant.hp])
+			break
+	_ok(saw_zero and saw_positive, "该用例应同时覆盖 0 命中与有命中两种分支")
+
+	# 有命中时 surge 生效并被消耗
+	var st3 := _mk(99)
+	var lord3: UnitInstance = st3.units[st3.spawn_unit("mechanical_dragon_lord", 0, Vector2i(0, 0))]
+	var t3: UnitInstance = st3.units[st3.spawn_unit("golden_treant", 1, Vector2i(1, 0))]
+	var consumed_ok := true
+	var applied_ok := true
+	for i in 80:
+		t3.hp = t3.max_hp()
+		lord3.surge = 2
+		var res: Dictionary = Rules.resolve_attack(lord3, t3, st3)
+		if res["hits"] > 0:
+			if lord3.surge != 0:
+				consumed_ok = false
+			if t3.hp != t3.max_hp() - res["hits"]:
+				applied_ok = false
+			break
+	_ok(consumed_ok, "命中时 surge 被消耗")
+	_ok(applied_ok, "命中时伤害包含 surge")
+
+	# 贯穿攻击是另一条结算路径，中毒口径必须与普通攻击一致
+	var st4 := _mk(31)
+	var ptero: UnitInstance = st4.units[st4.spawn_unit("wind_pterosaur", 0, Vector2i(0, 0))]
+	var t4: UnitInstance = st4.units[st4.spawn_unit("golden_treant", 1, Vector2i(1, 0))]
+	var line_ok := true
+	var line_zero := false
+	var line_positive := false
+	for i in 60:
+		t4.hp = t4.max_hp()
+		t4.statuses.erase(UnitInstance.STATUS_POISON)
+		t4.add_status(UnitInstance.STATUS_POISON, -1)
+		var lres: Dictionary = Rules.line_attack(ptero, Vector2i(1, 0), st4)
+		var per: Dictionary = lres["results"][0]
+		var base: int = Combat.resolve_dice(lres["dice"], t4.color())["hits"]
+		var expected: int = base + (1 if base > 0 else 0)
+		if base == 0:
+			line_zero = true
+		else:
+			line_positive = true
+		if per["hits"] != expected:
+			line_ok = false
+			break
+	_ok(line_ok, "贯穿攻击的中毒口径与普通攻击一致")
+	_ok(line_zero and line_positive, "贯穿用例应同时覆盖 0 命中与有命中")
+
+
+# ---------------------------------------------------------------- P2 流血致死
+
+func _p2_bleed_death_is_settled() -> void:
+	_section = "p2_bleed_death"
+
+	var st := _mk()
+	var id: int = st.spawn_unit("scavenger_wyrm", 1, Vector2i(3, 0))
+	var u: UnitInstance = st.units[id]
+	u.hp = 1
+	u.add_status(UnitInstance.STATUS_BLEED, -1)
+	var tm := TurnManager.new(st)
+	st.current_player = 1
+	tm.begin_turn()
+
+	_ok(not st.units.has(id), "流血致死后实例应移除")
+	_ok(not st.has_unit_at(Vector2i(3, 0)), "流血致死后不应继续占格")
+	_eq(st.count_units("scavenger_wyrm", 1), 0, "死亡后不再计数")
+
+	# 主将流血致死要判负
+	var st2 := _mk()
+	var boss_id: int = st2.spawn_unit("mechanical_dragon_lord", 0, Vector2i(0, 5))
+	st2.units[boss_id].hp = 1
+	st2.units[boss_id].add_status(UnitInstance.STATUS_BLEED, -1)
+	var tm2 := TurnManager.new(st2)
+	st2.current_player = 0
+	tm2.begin_turn()
+	_eq(st2.loser(), 0, "主将流血致死 → 判负")
+
+	# 流血只结算当前玩家的单位
+	var st3 := _mk()
+	var enemy_id: int = st3.spawn_unit("scavenger_wyrm", 1, Vector2i(3, 0))
+	st3.units[enemy_id].add_status(UnitInstance.STATUS_BLEED, -1)
+	var tm3 := TurnManager.new(st3)
+	st3.current_player = 0
+	tm3.begin_turn()
+	_eq(st3.units[enemy_id].hp, 3, "对手的流血不在我方准备阶段结算")
+
+
+# ---------------------------------------------------------------- P3 生命回复
+
+func _p3_heal_clears_bleed_and_poison() -> void:
+	_section = "p3_heal_clears"
+
+	var st := _mk()
+	var u: UnitInstance = st.units[st.spawn_unit("elf_prince", 1, Vector2i(0, 0))]
+	u.hp = 2
+	u.add_status(UnitInstance.STATUS_BLEED, -1)
+	u.add_status(UnitInstance.STATUS_POISON, -1)
+	u.heal(1)
+	_eq(u.hp, 3, "回血生效")
+	_ok(not u.has_status(UnitInstance.STATUS_BLEED), "生命回复消除流血")
+	_ok(not u.has_status(UnitInstance.STATUS_POISON), "生命回复消除中毒")
+
+	# 回血不超过上限
+	u.hp = u.max_hp()
+	u.heal(3)
+	_eq(u.hp, u.max_hp(), "回血不超过初始值")
+
+	# 没有实际回复量时不清状态
+	u.add_status(UnitInstance.STATUS_POISON, -1)
+	u.heal(0)
+	_ok(u.has_status(UnitInstance.STATUS_POISON), "heal(0) 不算生命回复")
+
+	# 技能路径同样消除（圣光疗愈）
+	var st2 := _mk()
+	var pal: UnitInstance = st2.units[st2.spawn_unit("dark_elf_paladin", 0, Vector2i(0, 0))]
+	pal.charges = 2
+	var ally: UnitInstance = st2.units[st2.spawn_unit("elf_prince", 0, Vector2i(1, 0))]
+	ally.hp = 2
+	ally.add_status(UnitInstance.STATUS_BLEED, -1)
+	var r: Dictionary = Skills.use_skill(pal, "paladin_heal", st2, {"target": ally})
+	_ok(r["ok"], "圣光疗愈成功")
+	_ok(not ally.has_status(UnitInstance.STATUS_BLEED), "圣光疗愈消除流血")
+
+
+# ---------------------------------------------------------------- P4 晕眩
+
+func _p4_stun_blocks_action() -> void:
+	_section = "p4_stun"
+
+	var st := _mk()
+	var lord: UnitInstance = st.units[st.spawn_unit("mechanical_dragon_lord", 0, Vector2i(0, 0))]
+	st.spawn_unit("golden_treant", 1, Vector2i(1, 0))
+	lord.charges = 3
+	var before_move: int = Rules.move_range(lord, st).size()
+	var before_attack: int = Rules.attack_range(lord, st).size()
+	_ok(before_move > 0, "未晕眩时可移动")
+	_ok(before_attack > 0, "未晕眩时可攻击")
+
+	lord.add_status(UnitInstance.STATUS_STUN, 1)
+	_eq(Rules.move_range(lord, st).size(), 0, "晕眩无法移动")
+	_eq(Rules.attack_range(lord, st).size(), 0, "晕眩无法攻击")
+	_ok(not Skills.can_use(lord, "lord_roar"), "晕眩无法发动★技能")
+
+	lord.remove_status(UnitInstance.STATUS_STUN)
+	_ok(Skills.can_use(lord, "lord_roar"), "解除晕眩后可发动★技能")
+
+	# 禁足只挡移动，不挡行动
+	lord.add_status(UnitInstance.STATUS_ROOT, 1)
+	_eq(Rules.move_range(lord, st).size(), 0, "禁足无法移动")
+	_ok(Skills.can_use(lord, "lord_roar"), "禁足仍可发动★技能")
+
+
+# ---------------------------------------------------------------- P5 技能失败不计费
+
+func _p5_failed_skill_costs_nothing() -> void:
+	_section = "p5_skill_cost"
+
+	var st := _mk()
+	var rex: UnitInstance = st.units[st.spawn_unit("vibranium_t_rex", 0, Vector2i(0, 0))]
+	rex.charges = 2
+	var far: UnitInstance = st.units[st.spawn_unit("golden_treant", 1, Vector2i(4, 0))]
+	var r: Dictionary = Skills.use_skill(rex, "trex_bite", st, {"target": far})
+	_ok(not r["ok"], "目标不相邻 → 失败")
+	_eq(rex.charges, 2, "失败不扣充能")
+	_ok(not rex.has_used_skill, "失败不占用本回合技能")
+
+	# 成功后正常计费
+	var near: UnitInstance = st.units[st.spawn_unit("golden_treant", 1, Vector2i(1, 0))]
+	var r2: Dictionary = Skills.use_skill(rex, "trex_bite", st, {"target": near})
+	_ok(r2["ok"], "目标相邻 → 成功")
+	_eq(rex.charges, 1, "成功扣 1 充能")
+	_ok(rex.has_used_skill, "成功占用本回合技能")
+
+	# 充能不足也不扣
+	var st2 := _mk()
+	var portal: UnitInstance = st2.units[st2.spawn_unit("space_portal", 0, Vector2i(0, 0))]
+	portal.charges = 3
+	var r3: Dictionary = Skills.use_skill(portal, "portal_link", st2, {
+		"from": portal, "to": portal, "amount": 1,
+	})
+	_ok(not r3["ok"], "参数非法 → 失败")
+	_eq(portal.charges, 3, "失败不扣充能（能量链接）")
+
+
+# ---------------------------------------------------------------- P6 引燃
+
+func _p6_ignite_uses_damage_pipeline() -> void:
+	_section = "p6_ignite"
+
+	# 玄武力场：被引燃时应减伤
+	var st := _mk()
+	var raptor: int = st.spawn_unit("self_destruct_raptor", 0, Vector2i(0, 0))
+	var guarded: UnitInstance = st.units[st.spawn_unit("golden_treant", 1, Vector2i(1, 0))]
+	guarded.add_status(UnitInstance.STATUS_GUARD, 2)
+	var hp0: int = guarded.hp
+	Rules.on_unit_death(st, raptor, 0)
+	_eq(guarded.hp, hp0, "guard 抵消引燃伤害")
+
+	# 荒野形态：○ 抵伤
+	var st2 := _mk()
+	var raptor2: int = st2.spawn_unit("self_destruct_raptor", 0, Vector2i(0, 0))
+	var druid: UnitInstance = st2.units[st2.spawn_unit("druid", 1, Vector2i(1, 0))]
+	druid.add_status(UnitInstance.STATUS_BEAST, -1)
+	druid.charges = 2
+	var dhp := druid.hp
+	Rules.on_unit_death(st2, raptor2, 0)
+	_eq(druid.hp, dhp, "荒野形态 ○ 抵挡引燃伤害")
+	_eq(druid.charges, 1, "荒野形态消耗 1 个 ○")
+
+	# 受伤钩子要被触发（女王之怒）
+	var st3 := _mk()
+	var raptor3: int = st3.spawn_unit("self_destruct_raptor", 0, Vector2i(0, 0))
+	var queen: UnitInstance = st3.units[st3.spawn_unit("elf_queen", 1, Vector2i(1, 0))]
+	Rules.on_unit_death(st3, raptor3, 0)
+	_eq(queen.hp, queen.max_hp() - 1, "引燃造成 1 点伤害")
+	_eq(queen.charges, 1, "女王之怒：受伤 +1○")
+
+	# 自身是友军也不能幸免（引燃不分敌我）
+	var st4 := _mk()
+	var raptor4: int = st4.spawn_unit("self_destruct_raptor", 0, Vector2i(0, 0))
+	var friend: UnitInstance = st4.units[st4.spawn_unit("sword_armor_dragon", 0, Vector2i(1, 0))]
+	var fhp := friend.hp
+	Rules.on_unit_death(st4, raptor4, 0)
+	_eq(friend.hp, fhp - 1, "引燃伤害友军")
+
+	# 连锁：相邻迅龙被烧死也会引爆
+	var st5 := _mk()
+	var a: int = st5.spawn_unit("self_destruct_raptor", 0, Vector2i(0, 0))
+	var b: int = st5.spawn_unit("self_destruct_raptor", 1, Vector2i(1, 0))
+	st5.units[b].hp = 1
+	var bystander: UnitInstance = st5.units[st5.spawn_unit("sword_armor_dragon", 1, Vector2i(2, 0))]
+	var bhp := bystander.hp
+	Rules.on_unit_death(st5, a, 0)
+	_ok(not st5.units.has(b), "相邻迅龙被炸死")
+	_eq(bystander.hp, bhp - 1, "连锁引燃继续传播")
+
+
+# ---------------------------------------------------------------- P7 部署
+
+func _p7_deployment_checks_race_and_count() -> void:
+	_section = "p7_deployment"
+
+	var dragon6: Array = _pick_six(UnitData.RACE_DRAGON)
+	var r: Dictionary = Deployment.validate(dragon6, UnitData.RACE_DRAGON)
+	_ok(r["valid"], "龙族 6 选合法（错误：%s）" % str(r["errors"]))
+
+	# 混入异族单位
+	var mixed: Array = dragon6.duplicate()
+	mixed[0] = "high_elf_mage"
+	var r2: Dictionary = Deployment.validate(mixed, UnitData.RACE_DRAGON)
+	_ok(not r2["valid"], "混入异族单位应不合法")
+
+	# 数量
+	var r3: Dictionary = Deployment.validate(dragon6.slice(0, 4), UnitData.RACE_DRAGON, 6)
+	_ok(not r3["valid"], "4 个按 6 校验应不合法")
+	var r4: Dictionary = Deployment.validate(dragon6.slice(0, 4), UnitData.RACE_DRAGON, 4)
+	_ok(r4["valid"], "4 选（4 人局/快速）合法")
+
+	# 4 人局只选 4、3 人局选 6、快速 4
+	_eq(Deployment.deploy_count(2), 6, "2 人局 9 选 6")
+	_eq(Deployment.deploy_count(3), 6, "3 人局 9 选 6")
+	_eq(Deployment.deploy_count(4), 4, "4 人局 9 选 4")
+	_eq(Deployment.deploy_count(2, true), 4, "快速游戏 9 选 4")
+
+	# 每族都有足够单位凑满 6 选四色
+	for race in [UnitData.RACE_DRAGON, UnitData.RACE_ELF]:
+		var six: Array = _pick_six(race)
+		var rr: Dictionary = Deployment.validate(six, race)
+		_ok(rr["valid"], "%s 9 选 6 合法（错误：%s）" % [race, str(rr["errors"])])
+		var colors := {}
+		for id in six:
+			colors[UnitData.UNITS[id]["color"]] = true
+		_eq(colors.size(), 4, "%s 6 选恰好含红黄蓝绿四色" % race)
+
+
+## args 最终来自网络动作序列，字段缺失或类型不对必须被拒绝，不能抛脚本错误。
+func _edge_inputs() -> void:
+	_section = "edge_inputs"
+	var st := _mk()
+
+	var rex: UnitInstance = st.units[st.spawn_unit("vibranium_t_rex", 0, Vector2i(0, 0))]
+	rex.charges = 2
+	var r1: Dictionary = Skills.use_skill(rex, "trex_trample", st, {})
+	_ok(not r1["ok"], "践踏缺 dest 被拒")
+	_eq(rex.charges, 2, "践踏缺 dest 不扣充能")
+
+	var lord: UnitInstance = st.units[st.spawn_unit("mechanical_dragon_lord", 0, Vector2i(2, 0))]
+	lord.charges = 3
+	_ok(not Skills.use_skill(lord, "lord_roar", st, {})["ok"], "咆哮缺 dir 被拒")
+
+	var ptero: UnitInstance = st.units[st.spawn_unit("wind_pterosaur", 0, Vector2i(4, 0))]
+	ptero.charges = 3
+	_ok(not Skills.use_skill(ptero, "pterosaur_double", st, {})["ok"], "双管齐下缺方向被拒")
+	_ok(not Skills.use_skill(ptero, "pterosaur_double", st, {"dir1": "x", "dir2": 3})["ok"], "双管齐下方向类型错误被拒")
+
+	var portal: UnitInstance = st.units[st.spawn_unit("space_portal", 0, Vector2i(3, 0))]
+	portal.charges = 3
+	_ok(not Skills.use_skill(portal, "portal_swap", st, {})["ok"], "跃迁缺 target 被拒")
+	_ok(not Skills.use_skill(portal, "portal_link", st, {"amount": null})["ok"], "数量为 null 被拒")
+	_ok(not Skills.use_skill(portal, "portal_link", st, {"from": portal, "to": portal, "amount": 1})["ok"], "不能给自己转移充能")
+	_ok(not Skills.use_skill(portal, "no_such_skill", st, {})["ok"], "未知技能被拒")
+
+	# 死亡结算的幂等与参数边界
+	Rules.on_unit_death(st, 999, 0)
+	_ok(true, "不存在的单位死亡结算不报错")
+	Rules.on_unit_death(st, rex.id, 42)
+	_ok(true, "越界 killer 不报错")
+	Rules.on_unit_death(st, rex.id, 0)
+	_ok(not st.units.has(rex.id), "重复结算不会复活单位")
+
+	# 部署的破坏性输入
+	_ok(not Deployment.validate([], UnitData.RACE_DRAGON)["valid"], "空选择不合法")
+	_ok(not Deployment.validate(["nope"], UnitData.RACE_DRAGON)["valid"], "未知单位不合法")
+	var dup: Array = _pick_six(UnitData.RACE_DRAGON)
+	dup[1] = dup[0]
+	_ok(not Deployment.validate(dup, UnitData.RACE_DRAGON)["valid"], "重复选择不合法")
+	# 空种族串 = 不校验种族，但数量校验照常生效
+	_ok(Deployment.validate(_pick_six(UnitData.RACE_DRAGON), "")["valid"], "空种族串跳过种族校验")
+	_ok(not Deployment.validate(_pick_six(UnitData.RACE_DRAGON).slice(0, 4), "")["valid"], "空种族串仍校验数量")
+
+
+func _pick_six(race: String) -> Array:
+	var out: Array = []
+	var colors := {}
+	for id in UnitData.deployable(race):
+		var c: int = UnitData.UNITS[id]["color"]
+		if not colors.has(c):
+			colors[c] = true
+			out.append(id)
+	for id in UnitData.deployable(race):
+		if out.size() >= 6:
+			break
+		if not out.has(id):
+			out.append(id)
+	return out
+
+
+# ---------------------------------------------------------------- 汇总
+
+func _report() -> void:
+	print("")
+	print("==================================================")
+	if _fail == 0:
+		print("P1–P7 全部通过：%d 项断言" % _pass)
+	else:
+		print("失败 %d / 共 %d 项" % [_fail, _pass + _fail])
+		for f in _failures:
+			print("  ✗ " + f)
+	print("==================================================")
+	quit(0 if _fail == 0 else 1)

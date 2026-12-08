@@ -636,10 +636,19 @@ func _test_mage_surge() -> void:
 	_eq(mage.surge, 2, "surge = 2")
 	var enemy_id := st.spawn_unit("scavenger_wyrm", 1, Vector2i(2, 1))
 	var enemy: UnitInstance = st.units[enemy_id]
-	var enemy_hp := enemy.hp
-	var res: Dictionary = Rules.resolve_attack(mage, enemy, st)
-	_eq(mage.surge, 0, "surge 已消耗")
-	_eq(enemy.hp, enemy_hp - res["hits"], "伤害含 surge")
+	# surge 只在真的命中时生效并消耗；空骰时保留到下几次攻击
+	var proven := false
+	for i in 80:
+		enemy.hp = enemy.max_hp()
+		mage.surge = 2
+		var res: Dictionary = Rules.resolve_attack(mage, enemy, st)
+		if res["hits"] > 0:
+			_eq(mage.surge, 0, "命中时 surge 已消耗")
+			_eq(enemy.hp, enemy.max_hp() - res["hits"], "伤害含 surge")
+			proven = true
+			break
+		_eq(mage.surge, 2, "未命中时 surge 保留")
+	_ok(proven, "该用例应至少命中一次")
 
 
 # ---------------------------------------------------------------- 荒野形态

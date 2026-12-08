@@ -106,8 +106,13 @@ func max_hp() -> int:
 
 
 ## 生命回复，不超过初始值。
+## 流血与中毒都可以被生命回复消除（docs/rules.md 第 2、3 条）。
 func heal(amount: int) -> void:
+	if amount <= 0:
+		return
 	hp = mini(hp + amount, max_hp())
+	remove_status(STATUS_BLEED)
+	remove_status(STATUS_POISON)
 
 
 ## 当前有效移速 = 基础移速 - 中毒(1) - 移速down(1) + 移速up(1)。

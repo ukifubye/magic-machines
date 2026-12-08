@@ -67,11 +67,13 @@ static func skill_meta(skill_id: String) -> Dictionary:
 	return SKILLS.get(skill_id, {})
 
 
-## 前置检查：技能存在、本回合未用过技能、充能足够。
+## 前置检查：技能存在、未晕眩、本回合未用过技能、充能足够。
 static func can_use(unit: UnitInstance, skill_id: String) -> bool:
 	var meta: Dictionary = SKILLS.get(skill_id, {})
 	if meta.is_empty():
 		return false
+	if unit.has_status(UnitInstance.STATUS_STUN):
+		return false  # 晕眩/震慑/失能：无法行动
 	if unit.has_used_skill:
 		return false
 	if unit.charges < meta.get("charge_cost", 0):
@@ -79,13 +81,30 @@ static func can_use(unit: UnitInstance, skill_id: String) -> bool:
 	return true
 
 
-## 消耗资源并应用效果。args 依技能而定。
+## 应用效果；只有效果真的生效才计费。
+## 目标非法、条件不满足时既不能扣充能，也不能占用本回合的 ★技能名额——
+## 否则「选错目标」会变成不可逆的代价，而且要发给对手的动作序列里会出现
+## 只有一方认账的状态差异。
 static func use_skill(unit: UnitInstance, skill_id: String, state: BattleState, args: Dictionary) -> Dictionary:
 	if not can_use(unit, skill_id):
 		return {"ok": false, "error": "不能使用该技能"}
 	var meta: Dictionary = SKILLS[skill_id]
-	unit.charges -= meta.get("charge_cost", 0)
-	unit.has_used_skill = true
+	var cost: int = meta.get("charge_cost", 0)
+	# 先付费再结算：○ 上限是 3，付 1 再 +1 必须回到 3，而不是卡在上限再被扣成 2。
+	unit.charges -= cost
+	var result: Dictionary = _apply(unit, skill_id, state, args)
+	if result.get("ok", false):
+		unit.has_used_skill = true
+	elif cost > 0:
+		# 效果未生效则全额退还。各技能分支约定在改动状态前完成校验，
+		# 因此失败时 charges 未被效果动过，退还是精确的。
+		unit.charges = mini(unit.charges + cost, BattleState.MAX_CHARGES)
+	return result
+
+
+## 各技能的效果实现。约定：每个分支必须先完成全部校验、再改动状态，
+## 校验失败时直接返回 {"ok": false} 且不留副作用。
+static func _apply(unit: UnitInstance, skill_id: String, state: BattleState, args: Dictionary) -> Dictionary:
 	match skill_id:
 		"portal_swap": return _portal_swap(unit, state, args)
 		"portal_link": return _portal_link(unit, state, args)
@@ -128,11 +147,13 @@ static func _portal_swap(unit: UnitInstance, state: BattleState, args: Dictionar
 static func _portal_link(unit: UnitInstance, state: BattleState, args: Dictionary) -> Dictionary:
 	var from: UnitInstance = args.get("from")
 	var to: UnitInstance = args.get("to")
-	var amount: int = args.get("amount", 0)
+	var amount: int = _int_arg(args, "amount", 0)
 	if from == null or to == null or amount <= 0:
 		return {"ok": false, "error": "参数无效"}
 	if from.owner != unit.owner or to.owner != unit.owner:
 		return {"ok": false, "error": "目标必须是己方"}
+	if from.id == to.id:
+		return {"ok": false, "error": "来源与目标必须是不同的单位"}
 	if HexGrid.distance(unit.position, from.position) > 3 or HexGrid.distance(unit.position, to.position) > 3:
 		return {"ok": false, "error": "目标须在 3 格内"}
 	var moved := mini(amount, from.charges)
@@ -213,7 +234,9 @@ static func _trex_bite(unit: UnitInstance, state: BattleState, args: Dictionary)
 
 ## 践踏：直线移动穿过单位，被穿过的单位各受 1 伤害。
 static func _trex_trample(unit: UnitInstance, state: BattleState, args: Dictionary) -> Dictionary:
-	var dest: Vector2i = args.get("dest")
+	var dest = _vec_arg(args, "dest")
+	if dest == null:
+		return {"ok": false, "error": "缺少目标格"}
 	if not HexGrid.same_line(unit.position, dest):
 		return {"ok": false, "error": "必须直线移动"}
 	var d: int = HexGrid.distance(unit.position, dest)
@@ -243,7 +266,9 @@ static func _gatling_frost(unit: UnitInstance, state: BattleState, args: Diction
 
 ## 巨龙咆哮：消耗2○，锥形（5格）范围内敌方单位震慑1回合。
 static func _lord_roar(unit: UnitInstance, state: BattleState, args: Dictionary) -> Dictionary:
-	var d: Vector2i = args.get("dir")
+	var d = _vec_arg(args, "dir")
+	if d == null:
+		return {"ok": false, "error": "方向无效"}
 	var cells: Array = HexGrid.cone(unit.position, d)
 	if cells.is_empty():
 		return {"ok": false, "error": "方向无效"}
@@ -260,8 +285,10 @@ static func _lord_roar(unit: UnitInstance, state: BattleState, args: Dictionary)
 
 ## 双管齐下：同时对两个直线方向贯穿攻击（各掷一次）。
 static func _pterosaur_double(unit: UnitInstance, state: BattleState, args: Dictionary) -> Dictionary:
-	var dir1: Vector2i = args.get("dir1")
-	var dir2: Vector2i = args.get("dir2")
+	var dir1 = _vec_arg(args, "dir1")
+	var dir2 = _vec_arg(args, "dir2")
+	if dir1 == null or dir2 == null:
+		return {"ok": false, "error": "方向无效"}
 	if dir1 == dir2:
 		return {"ok": false, "error": "两个方向必须不同"}
 	if HexGrid.DIRECTIONS.find(dir1) == -1 or HexGrid.DIRECTIONS.find(dir2) == -1:
@@ -273,7 +300,7 @@ static func _pterosaur_double(unit: UnitInstance, state: BattleState, args: Dict
 
 ## 生产：消耗 X○，在相邻空位生产 X 只自爆迅龙（场上总数不超过 3 只）。
 static func _factory_produce(unit: UnitInstance, state: BattleState, args: Dictionary) -> Dictionary:
-	var x: int = args.get("amount", 0)
+	var x: int = _int_arg(args, "amount", 0)
 	if x <= 0:
 		return {"ok": false, "error": "数量无效"}
 	if x > unit.charges:
@@ -292,7 +319,7 @@ static func _factory_produce(unit: UnitInstance, state: BattleState, args: Dicti
 ## 野兽召唤：消耗 X○，在相邻空位召唤 X 只狼灵（场上总数不超过 3 只）。
 ## TODO(R3)：荒野形态下不可召唤。
 static func _druid_summon(unit: UnitInstance, state: BattleState, args: Dictionary) -> Dictionary:
-	var x: int = args.get("amount", 0)
+	var x: int = _int_arg(args, "amount", 0)
 	if x <= 0:
 		return {"ok": false, "error": "数量无效"}
 	if x > unit.charges:
@@ -310,7 +337,7 @@ static func _druid_summon(unit: UnitInstance, state: BattleState, args: Dictiona
 
 ## 野蛮生长：消耗 X○，自身生命回复 ❤+X。
 static func _treant_grow(unit: UnitInstance, state: BattleState, args: Dictionary) -> Dictionary:
-	var x: int = args.get("amount", 0)
+	var x: int = _int_arg(args, "amount", 0)
 	if x <= 0:
 		return {"ok": false, "error": "数量无效"}
 	if x > unit.charges:
@@ -365,7 +392,7 @@ static func _ranger_invisible(unit: UnitInstance, state: BattleState, args: Dict
 
 ## 魔力激荡：消耗 X○，使下次攻击额外造成 X 点伤害。
 static func _mage_surge(unit: UnitInstance, state: BattleState, args: Dictionary) -> Dictionary:
-	var x: int = args.get("amount", 0)
+	var x: int = _int_arg(args, "amount", 0)
 	if x <= 0:
 		return {"ok": false, "error": "数量无效"}
 	if x > unit.charges:
@@ -389,6 +416,25 @@ static func _druid_beast(unit: UnitInstance, state: BattleState, args: Dictionar
 ## 造成伤害；击杀则走统一死亡结算。返回是否击杀。
 static func _deal_damage(state: BattleState, target: UnitInstance, amount: int, source_owner: int) -> bool:
 	return Rules.deal_damage(state, target, amount, source_owner)
+
+
+## 从 args 取 Vector2i；缺失或类型不对返回 null，调用方须自行拒绝。
+## args 的最终来源是网络上的动作序列，不能假设字段一定齐全。
+static func _vec_arg(args: Dictionary, key: String):
+	var v = args.get(key)
+	if v is Vector2i:
+		return v
+	return null
+
+
+## 从 args 取整数；缺失或类型不对返回默认值。
+static func _int_arg(args: Dictionary, key: String, fallback: int = 0) -> int:
+	var v = args.get(key)
+	if v is int:
+		return v
+	if v is float:
+		return int(v)
+	return fallback
 
 
 static func _add_charge(inst: UnitInstance, amount: int) -> void:

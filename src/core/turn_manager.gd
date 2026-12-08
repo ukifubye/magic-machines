@@ -9,6 +9,7 @@ const BattleState = preload("res://src/core/battle_state.gd")
 const HexGrid = preload("res://src/core/hex_grid.gd")
 const UnitInstance = preload("res://src/core/unit_instance.gd")
 const Triggers = preload("res://src/core/triggers.gd")
+const Rules = preload("res://src/core/rules.gd")
 
 var state: BattleState
 
@@ -28,10 +29,20 @@ func begin_turn() -> void:
 
 
 ## 准备阶段：流血 ❤-1（只结算「当前玩家」的单位——所有者回合开始才扣）。
+## 流血是生命流失而非伤害，因此不吃减伤；但致死一样要走统一死亡结算，
+## 否则会在棋盘上留下 hp<=0 的幽灵单位，永久占格。
 func _prepare() -> void:
+	var bleeding: Array = []
 	for inst in state.units.values():
 		if inst.owner == state.current_player and inst.has_status(UnitInstance.STATUS_BLEED):
-			inst.hp -= 1
+			bleeding.append(inst.id)
+	for id in bleeding:
+		var inst: UnitInstance = state.units.get(id)
+		if inst == null:
+			continue  # 已被前面的死亡结算移除
+		inst.hp -= 1
+		if not inst.is_alive():
+			Rules.on_unit_death(state, id, inst.owner)
 	state.phase = BattleState.Phase.ACTION
 
 
