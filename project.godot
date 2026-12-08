@@ -11,15 +11,9 @@ config_version=5
 [application]
 
 config/name="Magic&Machines"
+run/main_scene="res://scenes/main.tscn"
 config/features=PackedStringArray("4.7", "GL Compatibility")
 config/icon="res://icon.svg"
-run/main_scene="res://scenes/main.tscn"
-
-[autoload]
-
-MCPRuntimeBridge="*res://addons/godot_mcp/services/mcp_runtime_bridge.gd"
-MCPInputBridge="*res://addons/godot_mcp/services/mcp_input_bridge.gd"
-MCPScreenshotBridge="*res://addons/godot_mcp/services/mcp_screenshot_bridge.gd"
 
 [display]
 
