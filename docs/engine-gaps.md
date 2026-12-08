@@ -7,9 +7,9 @@
 
 | 缺口 | 现状 | 影响 |
 |---|---|---|
-| **动作层** | R4.1–R4.4 已落地：`ActionLayer.apply_action()` 作为唯一状态变更入口，含序号/阶段/归属/单位四道前置校验与 move·attack·skill·pass·end_turn | 动作层路径上已没有"无限次行动"。**但绕过动作层直接调 `Rules` / `Skills` 仍可复现**（它们是引擎内部 API，不对外）。剩余 R4.5 序列化 |
-| **状态序列化** | 无 `to_dict` / `from_dict` | README 的「初始状态 + 动作序列唯一确定对局」无从落地；断线重连、回放、确定性校验都缺抓手 |
-| **开局装配层** | 无 | 没有任何代码把「部署 → `begin_turn` → 行动循环」串起来。测试都是手工 `begin_turn`。**一盘游戏目前跑不起来** |
+| **动作层** | R4.1–R4.5 全部落地：`ActionLayer.apply_action()` 作为唯一状态变更入口，含序号/阶段/归属/单位四道前置校验，接入 move·attack·skill·pass·end_turn，并支持状态快照 | 动作层路径上已没有"无限次行动"。**但绕过动作层直接调 `Rules` / `Skills` 仍可复现**（它们是引擎内部 API，不对外） |
+| ~~**状态序列化**~~ | ✅ 已实现：`to_dict` / `from_dict` / `to_json` / `from_json` + `validate_dict`，`tests/test_serialization.gd` 72 项 | — |
+| **开局装配层** | 无 | 没有任何代码把「部署 → `begin_turn` → 行动循环」串起来。测试都是手工 `begin_turn`。**一盘游戏目前跑不起来**（见 `todo.md` T2） |
 | **表现层** | `scenes/main.gd` 仍是 M0 灰盒（91 格 + 点选高亮） | 无单位、无 UI、无部署界面；等动作层定了再做，否则会长在错误的接口上 |
 
 动作层落地后，`has_moved` / `has_attacked` / 晕眩 / 行动点扣减 / 回合切换 / `loser()` 判定都应收口在同一处，规则层只保留纯函数。R4.1 已按此收口。

@@ -3,6 +3,17 @@
 > 机械魔法战棋电子化 · Godot 4.7.2 / GDScript
 > 按**里程碑批次**记录可玩的进展；契约细节见 `docs/`，待办见 `docs/todo.md`。
 
+## 2026-12-09 · R4.5 状态序列化
+
+- `BattleState.to_dict()` / `from_dict()` / `to_json()` / `from_json()` / `validate_dict()`
+- `UnitInstance.to_dict()` / `from_dict()`：单位运行时全量状态（含行为标记、吸收列表、幻象标记）
+- 快照格式 v1：坐标走 `[q, r]`、`rng.state` 走字符串（64 位）、`occupancy` 由 units 派生
+- 三条硬约束：存 `rng.state` 而非种子、存 `_next_id`、units 按 id 升序重建
+- 校验挡住结构性坏数据：版本号、重复 id、两个单位同格
+- 验收 `tests/test_serialization.gd` 72 项：往返深比较、RNG 续推、中途快照续推、破坏性输入
+
+**测试** 604 → **676** 项断言全绿。
+
 ## 2026-12-09 · R3 技能补完（剩余 10 个）
 
 **基础改造**

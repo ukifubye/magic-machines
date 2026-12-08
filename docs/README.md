@@ -37,7 +37,7 @@
 | `src/core/unit_data.gd` | 22 单位静态数据表 + 骰面颜色枚举 |
 | `src/core/combat.gd` | 命中骰掷骰与判定（种子 RNG） |
 | `src/core/unit_instance.gd` | 单位运行实例（HP/充能/状态/移动/攻击） |
-| `src/core/battle_state.gd` | 对局状态（占位/单位/玩家/阶段/RNG/胜负） |
+| `src/core/battle_state.gd` | 对局状态（占位/单位/玩家/阶段/RNG/胜负）+ 快照序列化 |
 | `src/core/deployment.gd` | 部署规则 + 主将对位顶点 |
 | `src/core/rules.gd` | 移动/攻击/伤害/死亡结算（统一入口） |
 | `src/core/stats.gd` | 有效数值（基础 + 状态 + 光环） |
@@ -58,3 +58,4 @@
 | `test_r3.gd` | 技能 193 |
 | `test_fixes.gd` | P1–P15 缺陷回归 111 |
 | `test_r4.gd` | 动作层（R4.1–R4.4）129 |
+| `test_serialization.gd` | 序列化与重放一致性（R4.5）72 |

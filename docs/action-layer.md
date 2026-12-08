@@ -175,20 +175,48 @@ events 由推演派生，**不参与序列化**——对局状态只存「初始
 
 动作层定死后，剩下两件紧跟着：
 
-1. **`BattleState.to_dict()` / `from_dict()`**：初始状态（种子、玩家、部署结果）序列化，
-   之后只追加动作。重放 = `from_dict(initial)` 后逐条 `apply_action`，末尾状态必须逐字节一致。
+1. **`BattleState.to_dict()` / `from_dict()`** ✅（R4.5 已完成）：
+   初始状态（种子、玩家、部署结果）序列化，之后只追加动作。
+   重放 = `from_dict(initial)` 后逐条 `apply_action`，末尾状态逐字段一致
+   （`tests/test_serialization.gd` 72 项）。
 2. **联网**：服务端只做「校验 + 广播 + 存序列」，不做推演也行——双方本地推。
    房间消息体就是 `{room, seat, action}`，`seq` 是天然的去重键。
+
+### 9.1 快照格式（v1）
+
+```gdscript
+{
+	"version": 1,                  # BattleState.SERIALIZE_VERSION，改字段就 +1
+	"rng_state": "1234567890",     # 字符串！64 位整数，JSON number 存不下
+	"players": [{race, action_points, boss_id}…],
+	"units": [ UnitInstance.to_dict()… ],   # 按 id 升序
+	"current_player", "phase", "turn_number", "next_seq",
+	"game_over", "winner", "next_id",
+}
+```
+
+单位项：`id / unit_id / owner / pos:[q,r] / hp / charges / statuses / 五个行动标记 /
+surge / attacks_this_turn / attacked_targets / straight_move_dist / straight_move_dir:[q,r] /
+damage_taken_this_turn / absorbed_units / is_illusion`。
+
+**`occupancy` 不单独存**：完全由 units 的坐标派生，重建时顺带校验（重复 id、同格两单位都拒绝）。
+
+### 9.2 三条不能破的
+
+1. 存 `rng.state` 而**不是** seed——中途快照必须接着原来的骰序继续推；
+2. 存 `_next_id`——否则恢复后新生产的单位会覆盖既有 id；
+3. units 按 id 升序重建——`Dictionary` 保持插入序，顺序变了会让「取第一个匹配」的
+   规则（光环等）选到不同对象。
 
 ## 十、实现顺序（每步独立可测）
 
 | 步 | 内容 | 验收 |
 |---|---|---|
 | R4.1 ✅ | `ActionLayer.apply_action` 骨架 + `move` + `pass` + `end_turn` | ✅（`tests/test_r4.gd`） |
-| R4.2 ✅ | `attack` 接入 + `already_attacked` | ✅ 攻击闸门 / 击杀主将 / 隐匿解除（`tests/test_r4.gd` 94 项） |
-| R4.3 ✅ | `skill` 接入 + 三套闸门 + args 过线 | ✅ 归属/名额/AP/can_use 四道闸门、数组坐标、失败零副作用（`tests/test_r4.gd` 129 项） |
+| R4.2 ✅ | `attack` 接入 + `already_attacked` | ✅ 攻击闸门 / 击杀主将 / 隐匿解除（`tests/test_r4.gd`） |
+| R4.3 ✅ | `skill` 接入 + 四套闸门 + args 过线 | ✅ 归属/名额/AP/can_use、数组坐标、失败零副作用 |
 | R4.4 ✅ | 胜负接线 + `state.game_over` / `state.winner` | ✅ 主将阵亡后任何动作被拒；`winner` 正确；部署阶段不误判 |
-| R4.5 | `to_dict` / `from_dict` + 重放一致性测试 | 同一动作序列重放两次，状态深比较相等 |
+| R4.5 ✅ | `to_dict` / `from_dict` / `to_json` / `from_json` + 重放一致性 | ✅ `tests/test_serialization.gd` 72 项：往返深比较、RNG 续推、中途快照续推、破坏性输入 |
 
 同时收口：`rules-reference.md` 第 162 行「动作层未接线」、`engine-gaps.md` 第一节第一行，
 每完成一步就划掉一条。

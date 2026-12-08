@@ -154,3 +154,111 @@ func effective_move() -> int:
 	if has_status(STATUS_MOVE_UP):
 		m += 1
 	return maxi(m, 0)
+
+
+# ---------------------------------------------------------------- 序列化
+
+## 单位实例的完整运行时状态。坐标一律存成 [q, r] 数组——
+## Vector2i 过不了 JSON，而这份字典要直接进快照与网络。
+##
+## 只存「运行时状态」：卡面数值（攻击/移速/生命上限）从 UnitData 重新读，
+## 存进快照只会制造两份真相。
+func to_dict() -> Dictionary:
+	return {
+		"id": id,
+		"unit_id": unit_id,
+		"owner": owner,
+		"pos": [position.x, position.y],
+		"hp": hp,
+		"charges": charges,
+		"statuses": statuses.duplicate(),
+		"has_moved": has_moved,
+		"has_attacked": has_attacked,
+		"has_used_skill": has_used_skill,
+		"damaged_this_round": damaged_this_round,
+		"damage_reduced_this_turn": damage_reduced_this_turn,
+		"surge": surge,
+		"attacks_this_turn": attacks_this_turn,
+		"attacked_targets": attacked_targets.duplicate(),
+		"straight_move_dist": straight_move_dist,
+		"straight_move_dir": [straight_move_dir.x, straight_move_dir.y],
+		"damage_taken_this_turn": damage_taken_this_turn,
+		"absorbed_units": absorbed_units.duplicate(),
+		"is_illusion": is_illusion,
+	}
+
+
+## 从快照还原。输入非法返回 null，绝不抛脚本错误——
+## 快照可能来自网络，也可能是被改过的存档。
+static func from_dict(d: Dictionary) -> UnitInstance:
+	if typeof(d.get("unit_id")) != TYPE_STRING:
+		return null
+	var uid: String = d["unit_id"]
+	if UnitData.get_unit(uid).is_empty():
+		return null
+	if not (d.get("pos") is Array) or (d["pos"] as Array).size() != 2:
+		return null
+	var p: Array = d["pos"]
+	if not _is_num(p[0]) or not _is_num(p[1]):
+		return null
+	var inst := UnitInstance.new(_as_int(d.get("id"), 0), uid,
+		_as_int(d.get("owner"), 0), Vector2i(_as_int(p[0], 0), _as_int(p[1], 0)))
+	inst.hp = _as_int(d.get("hp"), inst.hp)
+	inst.charges = _as_int(d.get("charges"), inst.charges)
+	inst.statuses = _int_dict(d.get("statuses"))
+	inst.has_moved = bool(d.get("has_moved", false))
+	inst.has_attacked = bool(d.get("has_attacked", false))
+	inst.has_used_skill = bool(d.get("has_used_skill", false))
+	inst.damaged_this_round = bool(d.get("damaged_this_round", false))
+	inst.damage_reduced_this_turn = bool(d.get("damage_reduced_this_turn", false))
+	inst.surge = _as_int(d.get("surge"), 0)
+	inst.attacks_this_turn = _as_int(d.get("attacks_this_turn"), 0)
+	inst.attacked_targets = _int_array(d.get("attacked_targets"))
+	inst.straight_move_dist = _as_int(d.get("straight_move_dist"), 0)
+	var sd = d.get("straight_move_dir")
+	if sd is Array and (sd as Array).size() == 2:
+		inst.straight_move_dir = Vector2i(_as_int(sd[0], 0), _as_int(sd[1], 0))
+	inst.damage_taken_this_turn = _as_int(d.get("damage_taken_this_turn"), 0)
+	inst.absorbed_units = _str_array(d.get("absorbed_units"))
+	inst.is_illusion = bool(d.get("is_illusion", false))
+	return inst
+
+
+static func _is_num(v) -> bool:
+	return typeof(v) == TYPE_INT or typeof(v) == TYPE_FLOAT
+
+
+## JSON 解析出来的数字可能是 float，统一收敛成 int（坐标与计数都必须是整数）。
+static func _as_int(v, fallback: int) -> int:
+	if typeof(v) == TYPE_INT:
+		return v
+	if typeof(v) == TYPE_FLOAT:
+		return int(v)
+	return fallback
+
+
+static func _int_dict(v) -> Dictionary:
+	var out := {}
+	if typeof(v) != TYPE_DICTIONARY:
+		return out
+	for k in v:
+		out[str(k)] = _as_int(v[k], 0)
+	return out
+
+
+static func _int_array(v) -> Array:
+	var out: Array = []
+	if typeof(v) != TYPE_ARRAY:
+		return out
+	for item in v:
+		out.append(_as_int(item, 0))
+	return out
+
+
+static func _str_array(v) -> Array:
+	var out: Array = []
+	if typeof(v) != TYPE_ARRAY:
+		return out
+	for item in v:
+		out.append(str(item))
+	return out

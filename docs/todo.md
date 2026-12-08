@@ -4,12 +4,11 @@
 
 ## 一、待办（已排期）
 
-### T1 · R4.5 状态序列化
+### ~~T1 · R4.5 状态序列化~~ ✅ 已完成（2026-12-09）
 
-`BattleState.to_dict()` / `from_dict()`，让「初始状态 + 动作序列」能重建对局。
-实现清单见 `docs/handoff.md` §三（存 `rng.state`、存 `_next_id`、按 id 排序插入）。
-
-验收：同一动作序列重放两次，状态深比较相等。
+`BattleState.to_dict()` / `from_dict()` / `to_json()` / `from_json()` / `validate_dict()`
+已实现，格式与三条硬约束见 `action-layer.md` §9。
+验收 `tests/test_serialization.gd` 72 项：往返深比较、RNG 续推、中途快照续推、破坏性输入。
 
 ### T2 · 开局装配层（Game / Setup）
 

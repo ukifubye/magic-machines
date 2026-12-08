@@ -14,6 +14,9 @@ enum Phase { PREPARE, ACTION, CHARGE, SETTLE }
 const MAX_ACTION_POINTS := 3
 const MAX_CHARGES := 3
 
+## 快照格式版本。字段有增删改时 +1，from_dict 据此拒绝旧格式。
+const SERIALIZE_VERSION := 1
+
 var players: Array = []          # 每项 {race: String, action_points: int, boss_id: int}
 var units: Dictionary = {}       # instance_id -> UnitInstance
 var occupancy: Dictionary = {}   # Vector2i -> instance_id
@@ -162,3 +165,146 @@ func loser() -> int:
 		if not is_boss_alive(p):
 			return p
 	return -1
+
+
+# ---------------------------------------------------------------- 序列化
+
+## 对局完整快照。契约见 docs/action-layer.md §九。
+##
+## 三个必须守住的点（踩过的坑写在 docs/handoff.md §三）：
+##   1. rng 存 **state** 而不是 seed —— 中途快照要能接着原来的骰序继续推；
+##   2. `_next_id` 必须存 —— 否则恢复后生产的单位会覆盖既有 id；
+##   3. units 按 id 升序插入 —— Dictionary 保持插入序，顺序变了会让
+##      「取第一个匹配」的规则（如光环）选到不同对象。
+##
+## occupancy 不单独存：它完全由 units 的坐标派生，重建时顺带校验一致性。
+func to_dict() -> Dictionary:
+	var ids: Array = units.keys()
+	ids.sort()
+	var unit_list: Array = []
+	for id in ids:
+		unit_list.append(units[id].to_dict())
+	return {
+		"version": SERIALIZE_VERSION,
+		"rng_state": str(rng.state),
+		"players": players.duplicate(true),
+		"units": unit_list,
+		"current_player": current_player,
+		"phase": phase,
+		"turn_number": turn_number,
+		"next_seq": next_seq,
+		"game_over": game_over,
+		"winner": winner,
+		"next_id": _next_id,
+	}
+
+
+## 从快照重建。不抛错：非法输入返回 null。
+## 调用方可用 validate_dict() 先拿到具体的错误原因。
+static func from_dict(d: Dictionary) -> BattleState:
+	if validate_dict(d) != "":
+		return null
+	var st := BattleState.new(0)
+	# rng.state 是 64 位无符号整数，JSON 的 number 存不下，线上用字符串传递。
+	var rs = d.get("rng_state", 0)
+	if typeof(rs) == TYPE_STRING:
+		st.rng.state = int(rs)
+	elif typeof(rs) == TYPE_INT:
+		st.rng.state = rs
+	elif typeof(rs) == TYPE_FLOAT:
+		st.rng.state = int(rs)
+	else:
+		st.rng.state = 0
+	st.players = (d.get("players", []) as Array).duplicate(true)
+	for p in st.players.size():
+		st.players[p]["action_points"] = _as_int(st.players[p].get("action_points"), 0)
+		st.players[p]["boss_id"] = _as_int(st.players[p].get("boss_id"), -1)
+	var list: Array = d.get("units", [])
+	list.sort_custom(func(a, b): return _as_int(a.get("id"), 0) < _as_int(b.get("id"), 0))
+	for item in list:
+		var inst: UnitInstance = UnitInstance.from_dict(item)
+		if inst == null:
+			continue
+		st.units[inst.id] = inst
+		st.occupancy[inst.position] = inst.id
+	st.current_player = _as_int(d.get("current_player"), 0)
+	st.phase = _as_int(d.get("phase"), Phase.PREPARE)
+	st.turn_number = _as_int(d.get("turn_number"), 0)
+	st.next_seq = _as_int(d.get("next_seq"), 1)
+	st.game_over = bool(d.get("game_over", false))
+	st.winner = _as_int(d.get("winner"), -1)
+	st._next_id = _as_int(d.get("next_id"), _max_unit_id(st.units) + 1)
+	return st
+
+
+## 结构校验。返回空串表示合法，否则返回可显示的失败原因。
+## 校验只做「类型与必需字段」，不校验规则合法性（那是动作层的事）。
+## 但「快照能不能安全重建」必须在这里挡：重复 id、同格两个单位都会让
+## occupancy 静默损坏，后面的规则判定全部错位。
+static func validate_dict(d) -> String:
+	if typeof(d) != TYPE_DICTIONARY:
+		return "快照不是字典"
+	var dict: Dictionary = d
+	var ver = dict.get("version", -1)
+	if typeof(ver) != TYPE_INT and typeof(ver) != TYPE_FLOAT:
+		return "缺少 version"
+	if int(ver) > SERIALIZE_VERSION or int(ver) < 1:
+		return "快照版本不支持：%s（当前 %d）" % [str(ver), SERIALIZE_VERSION]
+	if typeof(dict.get("players")) != TYPE_ARRAY:
+		return "缺少 players 数组"
+	var ps: Array = dict["players"]
+	if ps.is_empty():
+		return "players 为空"
+	for i in ps.size():
+		if typeof(ps[i]) != TYPE_DICTIONARY:
+			return "players[%d] 不是字典" % i
+		if typeof(ps[i].get("race")) != TYPE_STRING:
+			return "players[%d] 缺少 race" % i
+	if typeof(dict.get("units")) != TYPE_ARRAY:
+		return "缺少 units 数组"
+	var seen_ids := {}
+	var seen_pos := {}
+	for item in dict["units"]:
+		if typeof(item) != TYPE_DICTIONARY:
+			return "units 里出现了非字典项"
+		var inst: UnitInstance = UnitInstance.from_dict(item)
+		if inst == null:
+			return "单位数据非法（id=%s）" % str(item.get("id"))
+		if seen_ids.has(inst.id):
+			return "单位 id 重复：%d" % inst.id
+		seen_ids[inst.id] = true
+		if seen_pos.has(inst.position):
+			return "两个单位落在同一格 (%d, %d)" % [inst.position.x, inst.position.y]
+		seen_pos[inst.position] = inst.id
+	return ""
+
+
+func to_json() -> String:
+	return JSON.stringify(to_dict())
+
+
+static func from_json(text: String) -> BattleState:
+	# 用 JSON 实例而不是 JSON.parse_string：后者解析失败会往 stderr 打引擎错误，
+	# 而坏快照是预期内的输入（网络、旧存档），不该污染日志。
+	var parser := JSON.new()
+	if parser.parse(text) != OK:
+		return null
+	if typeof(parser.data) != TYPE_DICTIONARY:
+		return null
+	return from_dict(parser.data)
+
+
+static func _max_unit_id(u: Dictionary) -> int:
+	var m := 0
+	for id in u:
+		if int(id) > m:
+			m = int(id)
+	return m
+
+
+static func _as_int(v, fallback: int) -> int:
+	if typeof(v) == TYPE_INT:
+		return v
+	if typeof(v) == TYPE_FLOAT:
+		return int(v)
+	return fallback
