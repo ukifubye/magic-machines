@@ -1,0 +1,91 @@
+extends RefCounted
+class_name BattleState
+## 对局状态：纯数据、确定性、可序列化重建。
+##
+## 这是「无状态同步」的核心——整场对局由「初始状态 + 动作序列」唯一确定，
+## 双方各自推演。因此本类不依赖任何节点/场景，所有坐标用整数 axial。
+## 随机数只走这里注入的 rng（对局种子），规则层禁止自建随机源。
+
+const HexGrid = preload("res://src/core/hex_grid.gd")
+const UnitInstance = preload("res://src/core/unit_instance.gd")
+
+enum Phase { PREPARE, ACTION, CHARGE, SETTLE }
+
+const MAX_ACTION_POINTS := 3
+const MAX_CHARGES := 3
+
+var players: Array = []          # 每项 {race: String, action_points: int, boss_id: int}
+var units: Dictionary = {}       # instance_id -> UnitInstance
+var occupancy: Dictionary = {}   # Vector2i -> instance_id
+var current_player: int = 0
+var phase: int = Phase.PREPARE
+var turn_number: int = 0
+var rng: RandomNumberGenerator
+
+var _next_id: int = 1
+
+
+func _init(p_seed: int = 0) -> void:
+	rng = RandomNumberGenerator.new()
+	rng.seed = p_seed
+
+
+func add_player(race: String) -> int:
+	players.append({"race": race, "action_points": 0, "boss_id": -1})
+	return players.size() - 1
+
+
+func spawn_unit(unit_id: String, owner: int, position: Vector2i) -> int:
+	var inst := UnitInstance.new(_next_id, unit_id, owner, position)
+	_next_id += 1
+	units[inst.id] = inst
+	occupancy[position] = inst.id
+	if inst.is_boss():
+		players[owner]["boss_id"] = inst.id
+	return inst.id
+
+
+func get_unit_at(pos: Vector2i) -> UnitInstance:
+	var inst_id: int = occupancy.get(pos, -1)
+	return units.get(inst_id)
+
+
+func has_unit_at(pos: Vector2i) -> bool:
+	return occupancy.has(pos)
+
+
+func move_unit(inst_id: int, to: Vector2i) -> void:
+	var inst: UnitInstance = units[inst_id]
+	occupancy.erase(inst.position)
+	inst.position = to
+	occupancy[to] = inst_id
+
+
+func remove_unit(inst_id: int) -> void:
+	var inst: UnitInstance = units.get(inst_id)
+	if inst == null:
+		return
+	occupancy.erase(inst.position)
+	units.erase(inst_id)
+
+
+func reset_action_flags() -> void:
+	for inst in units.values():
+		inst.has_moved = false
+		inst.has_attacked = false
+		inst.has_used_skill = false
+
+
+## 主将是否还活着（未部署返回 false）。
+func is_boss_alive(owner: int) -> bool:
+	var boss_id: int = players[owner].get("boss_id", -1)
+	return boss_id >= 0 and units.has(boss_id) and units[boss_id].is_alive()
+
+
+## 若某玩家主将已死，返回该玩家下标；否则返回 -1（胜负未分）。
+## 注意：多人模式下可能存在多名玩家同时主将阵亡，这里只报第一个。
+func loser() -> int:
+	for p in players.size():
+		if not is_boss_alive(p):
+			return p
+	return -1

@@ -1,0 +1,84 @@
+extends RefCounted
+class_name UnitInstance
+## 棋盘上一个单位的「运行实例」——区别于 unit_data.gd 的静态卡牌数据。
+##
+## 同一张卡可以在场上出现多个实例（如 3 只自爆迅龙、3 只狼灵），
+## 所以用实例 id 区分；卡牌静态数值一律从 UnitData 读取，这里只存运行时状态。
+
+const UnitData = preload("res://src/core/unit_data.gd")
+
+# 状态标记名（统一枚举，供 turn_manager / 规则层使用）
+const STATUS_BLEED := "bleed"          # 流血：每回合准备阶段 ❤-1，生命回复消除
+const STATUS_POISON := "poison"        # 中毒：移速-1 + 受伤时伤害+1，生命回复消除
+const STATUS_STUN := "stun"            # 晕眩/震慑/失能：无法行动（同名）
+const STATUS_ROOT := "root"            # 禁足：无法移动
+const STATUS_SLOW := "slow"            # 移速-1（可叠加，栈式）
+const STATUS_INVISIBLE := "invisible"  # 隐匿：不可被选中为目标、不阻挡视线
+
+var id: int                 # 实例唯一 id
+var unit_id: String         # UnitData.UNITS 的 key
+var owner: int              # 所属玩家下标（0/1/...）
+var position: Vector2i      # axial 坐标
+var hp: int                 # 当前生命
+var charges: int            # 充能○，0..3
+var statuses: Dictionary    # 状态名 -> 剩余回合数（>0=持续N回合；-1=直到被消除）
+var has_moved: bool         # 本回合是否已移动
+var has_attacked: bool      # 本回合是否已攻击
+var has_used_skill: bool    # 本回合是否已发动 ★技能
+
+
+func _init(p_id: int, p_unit_id: String, p_owner: int, p_position: Vector2i) -> void:
+	id = p_id
+	unit_id = p_unit_id
+	owner = p_owner
+	position = p_position
+	hp = UnitData.get_unit(unit_id).get("hp", 0)
+	charges = 0
+	statuses = {}
+	has_moved = false
+	has_attacked = false
+	has_used_skill = false
+
+
+func is_alive() -> bool:
+	return hp > 0
+
+
+func is_building() -> bool:
+	return UnitData.is_building(unit_id)
+
+
+func is_living() -> bool:
+	return UnitData.is_living(unit_id)
+
+
+func is_boss() -> bool:
+	return UnitData.get_unit(unit_id).get("is_boss", false)
+
+
+func base_move() -> int:
+	return UnitData.get_unit(unit_id).get("move", 0)
+
+
+func base_attack() -> int:
+	return UnitData.get_unit(unit_id).get("attack", 0)
+
+
+func color() -> int:
+	return UnitData.get_unit(unit_id).get("color", 0)
+
+
+func race() -> String:
+	return UnitData.get_unit(unit_id).get("race", "")
+
+
+func has_status(name: String) -> bool:
+	return statuses.has(name)
+
+
+func add_status(name: String, duration: int) -> void:
+	statuses[name] = duration
+
+
+func remove_status(name: String) -> void:
+	statuses.erase(name)

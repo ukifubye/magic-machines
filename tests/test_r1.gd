@@ -1,0 +1,266 @@
+extends SceneTree
+## R1 单元测试：棋盘状态 + 回合状态机 + 部署。
+## 运行：godot --headless --path <项目根> --script res://tests/test_r1.gd
+
+const BattleState = preload("res://src/core/battle_state.gd")
+const UnitInstance = preload("res://src/core/unit_instance.gd")
+const TurnManager = preload("res://src/core/turn_manager.gd")
+const Deployment = preload("res://src/core/deployment.gd")
+const UnitData = preload("res://src/core/unit_data.gd")
+
+var _pass := 0
+var _fail := 0
+var _failures: Array[String] = []
+var _section := ""
+
+
+func _initialize() -> void:
+	_test_unit_instance()
+	_test_battle_state()
+	_test_turn_manager()
+	_test_deployment()
+	_report()
+
+
+func _ok(cond: bool, msg: String) -> void:
+	if cond:
+		_pass += 1
+	else:
+		_fail += 1
+		_failures.append("[%s] %s" % [_section, msg])
+
+
+func _eq(actual, expected, msg: String) -> void:
+	_ok(actual == expected, "%s — 期望 %s，实际 %s" % [msg, str(expected), str(actual)])
+
+
+# ---------------------------------------------------------------- 单位实例
+
+func _test_unit_instance() -> void:
+	_section = "unit_instance"
+
+	var inst := UnitInstance.new(1, "mechanical_dragon_lord", 0, Vector2i(0, 0))
+	_eq(inst.hp, 5, "机械龙王初始生命")
+	_eq(inst.charges, 0, "初始充能为 0")
+	_eq(inst.base_move(), 2, "机械龙王移速")
+	_eq(inst.base_attack(), 4, "机械龙王攻击")
+	_ok(inst.is_alive(), "满血存活")
+	_ok(inst.is_boss(), "机械龙王是主将")
+	_eq(inst.race(), "dragon", "种族")
+
+	# 状态增删
+	inst.add_status(UnitInstance.STATUS_BLEED, -1)
+	_ok(inst.has_status(UnitInstance.STATUS_BLEED), "流血状态已挂上")
+	inst.remove_status(UnitInstance.STATUS_BLEED)
+	_ok(not inst.has_status(UnitInstance.STATUS_BLEED), "流血状态已移除")
+
+	# 建筑 / 生命单位
+	var portal := UnitInstance.new(2, "space_portal", 0, Vector2i(1, 0))
+	_ok(portal.is_building(), "空间传送门是建筑")
+	_ok(not portal.is_living(), "建筑不是生命单位")
+
+
+# ---------------------------------------------------------------- 棋盘状态
+
+func _test_battle_state() -> void:
+	_section = "battle_state"
+
+	var st := BattleState.new(12345)
+	st.add_player(UnitData.RACE_DRAGON)
+	st.add_player(UnitData.RACE_ELF)
+	_eq(st.players.size(), 2, "两名玩家")
+
+	var boss_id := st.spawn_unit("mechanical_dragon_lord", 0, Vector2i(0, 5))
+	st.spawn_unit("elf_queen", 1, Vector2i(0, -5))
+	_eq(st.players[0]["boss_id"], boss_id, "主将 id 记录到玩家")
+	_ok(st.has_unit_at(Vector2i(0, 5)), "主将占位")
+	_eq(st.get_unit_at(Vector2i(0, 5)).unit_id, "mechanical_dragon_lord", "按坐标取单位")
+
+	# 移动单位（更新占位）
+	var soldier_id := st.spawn_unit("sword_armor_dragon", 0, Vector2i(1, 1))
+	st.move_unit(soldier_id, Vector2i(2, 1))
+	_ok(not st.has_unit_at(Vector2i(1, 1)), "原格已清空")
+	_ok(st.has_unit_at(Vector2i(2, 1)), "新格已占用")
+
+	# 移除单位
+	st.remove_unit(soldier_id)
+	_ok(not st.has_unit_at(Vector2i(2, 1)), "移除后格子清空")
+	_ok(not st.units.has(soldier_id), "移除后实例删除")
+
+	# 主将存活 / 判负
+	_ok(st.is_boss_alive(0), "龙族主将存活")
+	_ok(st.loser() == -1, "尚无胜负")
+	st.remove_unit(boss_id)
+	_ok(not st.is_boss_alive(0), "主将已移除")
+	_eq(st.loser(), 0, "龙族主将死 → 龙族判负")
+
+
+# ---------------------------------------------------------------- 回合状态机
+
+func _test_turn_manager() -> void:
+	_section = "turn_manager"
+
+	var st := BattleState.new(99)
+	st.add_player(UnitData.RACE_DRAGON)
+	st.add_player(UnitData.RACE_ELF)
+	st.spawn_unit("mechanical_dragon_lord", 0, Vector2i(0, 5))
+	st.spawn_unit("elf_queen", 1, Vector2i(0, -5))
+
+	var tm := TurnManager.new(st)
+	tm.begin_turn()
+	_eq(st.phase, BattleState.Phase.ACTION, "开始回合后进入行动阶段")
+	_eq(tm.current_action_points(), 3, "每回合 3 个行动点")
+
+	# 行动点消耗
+	_ok(tm.spend_action_point(), "消耗行动点成功")
+	_eq(tm.current_action_points(), 2, "剩 2 行动点")
+	tm.spend_action_point()
+	tm.spend_action_point()
+	_ok(not tm.spend_action_point(), "3 点耗尽后不能再消耗")
+
+	# 结束行动 → 充能 → 结算 → 下一位玩家
+	tm.end_action()
+	_eq(st.current_player, 1, "回合推进到玩家 1")
+	_eq(st.turn_number, 2, "已进入第 2 回合")
+
+
+func _test_turn_manager_bleed() -> void:
+	_section = "turn_manager_bleed"
+
+	var st := BattleState.new(1)
+	st.add_player(UnitData.RACE_DRAGON)
+	st.add_player(UnitData.RACE_ELF)
+	st.spawn_unit("mechanical_dragon_lord", 0, Vector2i(0, 5))
+	st.spawn_unit("elf_queen", 1, Vector2i(0, -5))
+
+	# 给精灵女王挂流血，让她在准备阶段掉血
+	var queen: UnitInstance = st.get_unit_at(Vector2i(0, -5))
+	queen.add_status(UnitInstance.STATUS_BLEED, -1)
+
+	var tm := TurnManager.new(st)
+	tm.begin_turn()          # 玩家0 准备（无流血）
+	_eq(queen.hp, 4, "玩家0回合，女王未掉血")
+	tm.end_action()          # → 玩家1 准备（女王有流血）
+	_eq(queen.hp, 3, "女王准备阶段流血 ❤-1")
+
+
+func _test_turn_manager_charge() -> void:
+	_section = "turn_manager_charge"
+
+	var st := BattleState.new(2)
+	st.add_player(UnitData.RACE_DRAGON)
+	st.add_player(UnitData.RACE_ELF)
+	st.spawn_unit("mechanical_dragon_lord", 0, Vector2i(0, 5))
+	st.spawn_unit("elf_queen", 1, Vector2i(0, -5))
+
+	# 玩家0 的一个单位站上中央晶石格
+	var soldier_id := st.spawn_unit("sword_armor_dragon", 0, Vector2i.ZERO)
+	var soldier: UnitInstance = st.units[soldier_id]
+	_eq(soldier.charges, 0, "初始无充能")
+
+	var tm := TurnManager.new(st)
+	tm.begin_turn()
+	tm.end_action()  # 玩家0 回合结束，站中央晶石 → +1○
+	_eq(soldier.charges, 1, "回合结束站中央晶石 +1○")
+
+	# 充能上限 3
+	soldier.charges = 3
+	tm.end_action()  # 玩家1 回合（玩家1 无单位站中央）
+	tm.end_action()  # 回到玩家0，再站中央 +1
+	_eq(soldier.charges, 3, "充能上限 3，不溢出")
+
+
+func _test_turn_manager_duration() -> void:
+	_section = "turn_manager_duration"
+
+	var st := BattleState.new(3)
+	st.add_player(UnitData.RACE_DRAGON)
+	st.add_player(UnitData.RACE_ELF)
+	st.spawn_unit("mechanical_dragon_lord", 0, Vector2i(0, 5))
+	st.spawn_unit("elf_queen", 1, Vector2i(0, -5))
+
+	# 女王挂 2 回合晕眩（时长递减）
+	var queen: UnitInstance = st.get_unit_at(Vector2i(0, -5))
+	queen.add_status(UnitInstance.STATUS_STUN, 2)
+
+	var tm := TurnManager.new(st)
+	tm.begin_turn()          # 玩家0
+	tm.end_action()          # 玩家0 结算 → 玩家1 准备（女王仍晕眩，未到结算？）
+
+	# 结算阶段发生在「每个玩家行动结束之后」，即 tm.end_action() 会触发 _settle
+	# 玩家0 的 end_action → 结算阶段（递减所有状态）→ 玩家1
+	_ok(queen.has_status(UnitInstance.STATUS_STUN), "晕眩仍在（1回合后）")
+	tm.end_action()          # 玩家1 结束 → 结算递减 → 玩家0
+	_ok(not queen.has_status(UnitInstance.STATUS_STUN), "晕眩 2 回合到期移除")
+
+
+# ---------------------------------------------------------------- 部署
+
+func _test_deployment() -> void:
+	_section = "deployment"
+
+	var dragon_deployable: Array = UnitData.deployable(UnitData.RACE_DRAGON)
+	_eq(dragon_deployable.size(), 9, "龙族可部署 9 个")
+
+	# 构造一个含四色的 6 选（从 9 个里挑红黄蓝绿各至少 1）
+	# 龙族可部署：红2(fearless_brute_dragon, wind_pterosaur? 查)、绿2、蓝2、黄3
+	# 直接挑已知四色各一个 + 再补 2 个
+	var selection: Array = []
+	var colors := {}
+	for id in dragon_deployable:
+		var c = UnitData.UNITS[id]["color"]
+		if not colors.has(c) and c != UnitData.DieColor.BLACK:
+			colors[c] = id
+	# 现在 colors 有红黄蓝绿各一个
+	for c in colors.values():
+		selection.append(c)
+	# 再补 2 个任意（非黑）到 6 个
+	for id in dragon_deployable:
+		if selection.size() >= 6:
+			break
+		if not selection.has(id):
+			selection.append(id)
+
+	var r: Dictionary = Deployment.validate(selection)
+	_ok(r["valid"], "含四色的 6 选应合法（错误：%s）" % str(r["errors"]))
+
+	# 缺色：只挑红黄蓝，缺绿
+	var missing_green := [colors[UnitData.DieColor.RED], colors[UnitData.DieColor.YELLOW], colors[UnitData.DieColor.BLUE]]
+	for id in dragon_deployable:
+		if missing_green.size() >= 6:
+			break
+		if UnitData.UNITS[id]["color"] in [UnitData.DieColor.RED, UnitData.DieColor.YELLOW, UnitData.DieColor.BLUE] and not missing_green.has(id):
+			missing_green.append(id)
+	var r2: Dictionary = Deployment.validate(missing_green)
+	_ok(not r2["valid"], "缺绿色应不合法")
+
+	# 数量错误
+	var r3: Dictionary = Deployment.validate(selection, 4)
+	_ok(not r3["valid"], "标准 6 选但按快速 4 校验应不合法")
+
+	# 含召唤物
+	var with_summon := selection.duplicate()
+	with_summon[0] = "self_destruct_raptor"  # 召唤物
+	var r4: Dictionary = Deployment.validate(with_summon)
+	_ok(not r4["valid"], "含召唤物应不合法")
+
+	# 含主将
+	var with_boss := selection.duplicate()
+	with_boss[0] = "mechanical_dragon_lord"
+	var r5: Dictionary = Deployment.validate(with_boss)
+	_ok(not r5["valid"], "含主将应不合法")
+
+
+# ---------------------------------------------------------------- 汇总
+
+func _report() -> void:
+	print("")
+	print("==================================================")
+	if _fail == 0:
+		print("R1 全部通过：%d 项断言" % _pass)
+	else:
+		print("R1 失败 %d / 共 %d 项" % [_fail, _pass + _fail])
+		for f in _failures:
+			print("  ✗ " + f)
+	print("==================================================")
+	quit(0 if _fail == 0 else 1)

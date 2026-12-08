@@ -1,0 +1,87 @@
+extends RefCounted
+class_name TurnManager
+## 回合状态机：准备 → 行动 → 充能 → 结算 → 下一位玩家。
+##
+## 只负责阶段流转与回合级结算（流血、时长递减、中央晶石充能）。
+## 移动/攻击/技能的合法性判定在 R2/R3 接入，本类只留「行动点」账本。
+
+const BattleState = preload("res://src/core/battle_state.gd")
+const HexGrid = preload("res://src/core/hex_grid.gd")
+const UnitInstance = preload("res://src/core/unit_instance.gd")
+
+var state: BattleState
+
+
+func _init(p_state: BattleState) -> void:
+	state = p_state
+
+
+## 进入当前玩家的新回合。
+func begin_turn() -> void:
+	state.turn_number += 1
+	state.phase = BattleState.Phase.PREPARE
+	state.players[state.current_player]["action_points"] = BattleState.MAX_ACTION_POINTS
+	state.reset_action_flags()
+	_prepare()
+
+
+## 准备阶段：流血 ❤-1。
+func _prepare() -> void:
+	for inst in state.units.values():
+		if inst.has_status(UnitInstance.STATUS_BLEED):
+			inst.hp -= 1
+	state.phase = BattleState.Phase.ACTION
+
+
+func current_action_points() -> int:
+	return state.players[state.current_player]["action_points"]
+
+
+## 消耗 1 个行动点。仅行动阶段、且还有行动点时成功。
+func spend_action_point() -> bool:
+	if state.phase != BattleState.Phase.ACTION:
+		return false
+	var ap: int = current_action_points()
+	if ap <= 0:
+		return false
+	state.players[state.current_player]["action_points"] = ap - 1
+	return true
+
+
+## 玩家结束行动阶段（进入充能）。
+func end_action() -> void:
+	state.phase = BattleState.Phase.CHARGE
+	_charge()
+
+
+## 充能阶段：中央魔法晶石——回合结束时站在中心格的己方单位 +1○。
+## TODO(R3)：卡牌充能条件、消灭敌方单位时主将立刻 +1○。
+func _charge() -> void:
+	var center: UnitInstance = state.get_unit_at(HexGrid.CENTER)
+	if center != null and center.owner == state.current_player:
+		_add_charge(center, 1)
+	state.phase = BattleState.Phase.SETTLE
+	_settle()
+
+
+## 结算阶段：状态时长递减、到期移除。
+func _settle() -> void:
+	for inst in state.units.values():
+		for status_name in inst.statuses.keys():
+			var dur: int = inst.statuses[status_name]
+			if dur > 0:
+				dur -= 1
+				if dur <= 0:
+					inst.statuses.erase(status_name)
+				else:
+					inst.statuses[status_name] = dur
+	_advance_player()
+
+
+func _advance_player() -> void:
+	state.current_player = (state.current_player + 1) % state.players.size()
+	begin_turn()
+
+
+func _add_charge(inst: UnitInstance, amount: int) -> void:
+	inst.charges = mini(inst.charges + amount, BattleState.MAX_CHARGES)
