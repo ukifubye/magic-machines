@@ -99,8 +99,16 @@ func empty_neighbours(pos: Vector2i) -> Array:
 	return out
 
 
-func reset_action_flags() -> void:
+## 重置「行动标记」：移动/攻击/技能已用、守护光环本回合已减伤。
+##
+## owner 传 -1 = 全量重置（初始化、测试、重开对局用）；回合流转只重置
+## **当前玩家**的单位。别人的标记是别人的行动预算，在下家回合开始时清掉会让
+## 「守护光环每回合首伤 -1」退化成每半轮一次（守护光环护的是己方单位，
+## 常在对手回合受伤，那时标记必须仍是脏的）。
+func reset_action_flags(owner: int = -1) -> void:
 	for inst in units.values():
+		if owner >= 0 and inst.owner != owner:
+			continue
 		inst.has_moved = false
 		inst.has_attacked = false
 		inst.has_used_skill = false

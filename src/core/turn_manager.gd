@@ -23,7 +23,7 @@ func begin_turn() -> void:
 	state.turn_number += 1
 	state.phase = BattleState.Phase.PREPARE
 	state.players[state.current_player]["action_points"] = BattleState.MAX_ACTION_POINTS
-	state.reset_action_flags()
+	state.reset_action_flags(state.current_player)
 	Triggers.on_turn_start(state, state.current_player)
 	_prepare()
 

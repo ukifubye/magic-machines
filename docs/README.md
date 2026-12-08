@@ -12,6 +12,7 @@
 | [units.md](units.md) | 22 单位速查表（数值/颜色/技能/扩展包） |
 | [r3-progress.md](r3-progress.md) | R3 技能系统进度清单 |
 | [engine-gaps.md](engine-gaps.md) | 引擎层已知缺口（动作层/序列化/胜负接线/表现层 + 已修缺陷） |
+| [action-layer.md](action-layer.md) | **动作层契约（R4）**：动作格式 / 执行管线 / 错误码 / 实现顺序 |
 | [card-text.md](card-text.md) | 24 页卡牌原文（含扩展包标注） |
 | [deployment.md](deployment.md) | 部署规则 + **2 人局可选位坐标（已从 PPT 还原）** |
 | [assets.md](assets.md) | 视觉素材索引（已入库 `assets/`，含 文件 → 单位 对照） |

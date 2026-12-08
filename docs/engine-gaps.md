@@ -7,7 +7,7 @@
 
 | 缺口 | 现状 | 影响 |
 |---|---|---|
-| **动作层** | `TurnManager.spend_action_point()` 没有调用方；`has_moved` / `has_attacked` 全仓库从未被置为 `true` | 规则函数是一套库而不是流程：实测同一单位一回合可无限次攻击且不消耗行动点。这一层同时就是联网动作协议、对局回放、AI 决策的共同载体，必须最先做 |
+| **动作层** | `TurnManager.spend_action_point()` 没有调用方；`has_moved` / `has_attacked` 全仓库从未被置为 `true` | 规则函数是一套库而不是流程：实测同一单位一回合可无限次攻击且不消耗行动点。这一层同时就是联网动作协议、对局回放、AI 决策的共同载体，必须最先做。**契约见 [action-layer.md](action-layer.md)** |
 | **状态序列化** | 无 `to_dict` / `from_dict` | README 的「初始状态 + 动作序列唯一确定对局」无从落地；断线重连、回放、确定性校验都缺抓手 |
 | **胜负接线** | `BattleState.loser()` 只有测试在调用 | 主将阵亡后 `TurnManager._advance_player()` 照常换人，对局不会结束 |
 | **表现层** | `scenes/main.gd` 仍是 M0 灰盒（91 格 + 点选高亮） | 无单位、无 UI、无部署界面；等动作层定了再做，否则会长在错误的接口上 |
@@ -25,13 +25,13 @@
 | P5 | 技能目标非法时仍扣充能、仍占用本回合技能名额 |
 | P6 | 引燃绕过伤害管线（无视玄武力场 / 荒野形态、不触发受伤钩子） |
 | P7 | 部署不校验种族；人数与选卡数量的对应关系缺失 |
+| P8 | `reset_action_flags()` 每次 `begin_turn` 重置**所有玩家**的标记，`damage_reduced_this_turn` 被对手回合清掉，「守护光环每回合首次 -1」退化成每半轮一次。改为只重置当前玩家（`owner` 参数，-1 = 全量） |
 
-回归测试：`tests/test_fixes.gd`（73 项断言）。相关裁定已写入 [rules.md](rules.md) 第五节。
+回归测试：`tests/test_fixes.gd`（84 项断言）。相关裁定已写入 [rules.md](rules.md) 第五节。
 
 ## 三、已知不一致（未修，优先级低于上面两项）
 
-1. `BattleState.reset_action_flags()` 在每次 `begin_turn` 重置**所有玩家**单位的标记；`damage_reduced_this_turn` 也被对手回合清掉，于是「守护光环每回合首次 -1」实际是每半轮一次。
-2. 圣武士的 ○ 在减伤瞬间就加（`rules.gd`），卡面写的是「当回合结束时获得」。
-3. `Rules.attack_range` 里用 `unit.unit_id == "wood_elf_ranger"` 硬编码精准抛射。「不屈龙魂」要求运行时动态获得他人技能，这种写法撑不住。
-4. 风神翼龙「贯穿光束」是 △，普通攻击就该贯穿；目前只有 ★双管齐下 调用 `line_attack`。
-5. 游侠隐匿的「优势：命中骰掷 2 次取最大」未实现，隐匿目前只有隐身效果。
+1. 圣武士的 ○ 在减伤瞬间就加（`rules.gd`），卡面写的是「当回合结束时获得」。
+2. `Rules.attack_range` 里用 `unit.unit_id == "wood_elf_ranger"` 硬编码精准抛射。「不屈龙魂」要求运行时动态获得他人技能，这种写法撑不住。
+3. 风神翼龙「贯穿光束」是 △，普通攻击就该贯穿；目前只有 ★双管齐下 调用 `line_attack`。
+4. 游侠隐匿的「优势：命中骰掷 2 次取最大」未实现，隐匿目前只有隐身效果。

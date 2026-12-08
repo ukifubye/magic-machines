@@ -26,6 +26,7 @@ func _initialize() -> void:
 	_p5_failed_skill_costs_nothing()
 	_p6_ignite_uses_damage_pipeline()
 	_p7_deployment_checks_race_and_count()
+	_p8_action_flags_are_per_player()
 	_edge_inputs()
 	_report()
 
@@ -366,6 +367,70 @@ func _p7_deployment_checks_race_and_count() -> void:
 		for id in six:
 			colors[UnitData.UNITS[id]["color"]] = true
 		_eq(colors.size(), 4, "%s 6 选恰好含红黄蓝绿四色" % race)
+
+
+# ---------------------------------------------------------------- P8 行动标记作用域
+
+## 回合流转只该重置「当前玩家」的标记。全量重置会把守护光环的
+## 「每回合首伤 -1」变成「每半轮一次」——守护光环护的己方单位常在对手回合挨打。
+func _p8_action_flags_are_per_player() -> void:
+	_section = "p8_flag_scope"
+
+	var st := _mk()
+	var mine: UnitInstance = st.units[st.spawn_unit("golden_treant", 0, Vector2i(0, 0))]
+	var theirs: UnitInstance = st.units[st.spawn_unit("golden_treant", 1, Vector2i(1, 0))]
+
+	# 全量重置（owner=-1）：两者都清空
+	_set_all_flags(mine)
+	_set_all_flags(theirs)
+	st.reset_action_flags()
+	_ok(not _any_flag_set(mine), "全量重置清空 P0 标记")
+	_ok(not _any_flag_set(theirs), "全量重置清空 P1 标记")
+
+	# 定向重置：只清 owner=0
+	_set_all_flags(mine)
+	_set_all_flags(theirs)
+	st.reset_action_flags(0)
+	_ok(not _any_flag_set(mine), "定向重置清空 owner=0 的四个标记")
+	_ok(_any_flag_set(theirs), "定向重置不动 owner=1 的标记")
+
+	# 回合流转：advance 到下家时，上家的标记必须保留
+	var tm := TurnManager.new(st)
+	tm.begin_turn()                      # current_player = 0，清 P0
+	_set_all_flags(mine)
+	_set_all_flags(theirs)
+	tm.end_action()                      # 推进到 P1，只清 P1
+	_eq(st.current_player, 1, "回合推进到玩家 1")
+	_ok(_any_flag_set(mine), "推进回合后 P0 的攻击标记仍在")
+	_ok(not _any_flag_set(theirs), "推进回合后 P1 的标记被清")
+
+	# 守护光环实景：P1 回合打 P0 单位，减伤只生效一次
+	var st2 := _mk()
+	var paladin: UnitInstance = st2.units[st2.spawn_unit("dark_elf_paladin", 0, Vector2i(0, 0))]
+	var ally: UnitInstance = st2.units[st2.spawn_unit("golden_treant", 0, Vector2i(1, 0))]
+	var foe: UnitInstance = st2.units[st2.spawn_unit("vibranium_t_rex", 1, Vector2i(1, 1))]
+	var tm2 := TurnManager.new(st2)
+	tm2.begin_turn()                     # P0 回合
+	tm2.end_action()                     # → P1 回合
+	ally.damage_reduced_this_turn = false
+	var hp0: int = ally.hp
+	Rules.deal_damage(st2, ally, 1, 1)
+	_eq(ally.hp, hp0, "P1 回合首次受伤被守护光环减为 0")
+	_ok(ally.damage_reduced_this_turn, "减伤标记已置脏")
+	Rules.deal_damage(st2, ally, 1, 1)
+	_eq(ally.hp, hp0 - 1, "同回合第二次受伤不再减伤")
+	_ok(foe != null, "攻击者存在")
+
+
+func _set_all_flags(inst: UnitInstance) -> void:
+	inst.has_moved = true
+	inst.has_attacked = true
+	inst.has_used_skill = true
+	inst.damage_reduced_this_turn = true
+
+
+func _any_flag_set(inst: UnitInstance) -> bool:
+	return inst.has_moved or inst.has_attacked or inst.has_used_skill or inst.damage_reduced_this_turn
 
 
 ## args 最终来自网络动作序列，字段缺失或类型不对必须被拒绝，不能抛脚本错误。

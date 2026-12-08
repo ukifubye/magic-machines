@@ -1,0 +1,182 @@
+# 动作层契约（R4）
+
+> 状态：**设计已定，待实现**（2026-12-08）
+> 这份文档是「规则库」变成「一局游戏」的那一层定义。它同时是
+> **联网动作协议、对局回放格式、AI 决策输出**的同一份契约——三者是同一个东西，
+> 所以先定格式再写代码，改接口的代价落在这三处之外。
+
+## 一、问题
+
+当前 `src/core/` 是一套**规则库**，不是一个**流程**：
+
+- `TurnManager.spend_action_point()`（`turn_manager.gd:60`）全仓无调用方
+- `has_moved` / `has_attacked` 从未被置为 `true`（只有初始化和重置）
+- 所以实测**同一单位一回合能无限次攻击、且不扣行动点**
+- 主将阵亡后 `_advance_player()` 照常换人，对局不结束
+
+规则依据在 [rules-reference.md](rules-reference.md#行动)：
+
+| 规则 | 含义 |
+|---|---|
+| 每玩家每回合 **3 个行动点** | `BattleState.MAX_ACTION_POINTS` |
+| 每个行动点使**任一己方单位**执行 移动 / 攻击 / ★技能 之一 | AP 是玩家级资源，不是单位级 |
+| 行动点可**放弃** | 需要一个「放弃 1 AP」动作，不等于结束回合 |
+| **同一单位每回合每种行动只能 1 次** | 移动 1、攻击 1、技能 1，与 AP 是两套独立约束 |
+| △ 特性自动结算，不耗 AP | 不进动作层 |
+| 共享行动点：多单位共享时只花 **1 AP** | 见第六节，第一阶段留钩子不实现 |
+
+> 魔王模式的 AP 规则（讨伐方 2、魔王方 2N）不在本阶段范围内。
+
+## 二、动作的数据格式
+
+一个动作就是一个 **JSON 可序列化的 Dictionary**。用 Dictionary 不用自定类型，
+是因为它要直接过 WebSocket、落回放日志、喂给 AI，`Vector2i` 这类类型过不了线。
+
+```gdscript
+{
+	"seq": 12,               # 自增序号，从 1 开始；对局内唯一，用于去重与补发
+	"player": 0,             # 提交方（服务端校验用，客户端不可信）
+	"type": "move",          # move | attack | skill | pass | end_turn
+	"actor": 7,              # 行动单位 instance_id
+	"to": [2, -1],           # 仅 move：目标格 axial，用数组而非 Vector2i
+	"target": 9,             # 仅 attack/skill 需要指向单位时：目标 instance_id
+	"skill": "trex_bite",    # 仅 skill：Skills.SKILLS 的 key
+	"args": {},              # 技能变量 X / 方向 / 选择集，一律放进 args
+}
+```
+
+`args` 承载各技能的变量参数，具体 keys 由各技能的 `_apply` 约定（践踏要 `dest`、
+生产要 `x`、双管齐下要 `dirs`）。**不要把技能专属字段提到顶层**——否则每加一个技能就动一次协议。
+
+## 三、唯一入口
+
+```gdscript
+# src/core/action_layer.gd（新建）
+class_name ActionLayer
+
+static func apply_action(state: BattleState, tm: TurnManager, action: Dictionary) -> Dictionary
+```
+
+返回：
+
+```gdscript
+{
+	"ok": true,
+	"error": "",             # 失败时是错误码，见第五节
+	"events": [ {…}, … ],    # 表现层要播的东西；由推演派生，不是权威数据
+}
+```
+
+三条硬性约定：
+
+1. **`apply_action` 是唯一会改动 `BattleState` 的公共入口。**
+   `Rules.*` / `Skills.*` 保持纯函数或局部效果，不再被外部直接调用。
+2. **校验全部前置。** 任何一步校验失败都在**改动任何状态、消耗任何随机数之前**返回。
+   这是 P5 的教训（技能目标非法时仍扣充能），动作层必须从结构上杜绝。
+3. **失败不消耗 RNG。** 否则回放与断线重连时骰序错位，确定性直接崩。
+
+## 四、执行管线
+
+```
+① 序号检查       seq == state.next_seq（防重放/乱序）
+② 阶段检查       state.phase == ACTION（game_over 时一律拒绝）
+③ 归属检查       action.player == state.current_player
+④ 单位检查       actor 存在、存活、owner == player、未被 STUN
+⑤ 类型分派校验   见第五节；含 AP 余额与「本回合已做」标记
+─────────── 以上全部只读，以下开始改状态 ───────────
+⑥ 扣费           spend_action_point()；技能另扣 ○（Skills.use_skill 内部）
+⑦ 应用效果       移动 / 攻击 / 技能
+⑧ 打标记         has_moved / has_attacked / has_used_skill
+⑨ 收尾           胜负判定 → 事件生成 → seq++
+```
+
+第 ⑨ 步的胜负判定每次动作后都跑：`state.loser() != -1` 时置 `state.winner`、
+`state.game_over = true`，此后 ② 一律拒绝。**这是「主将死了还在换人」的修法。**
+
+## 五、动作类型
+
+| type | 校验 | 效果 | 扣费 | 打标记 |
+|---|---|---|---|---|
+| `move` | `to` ∈ `Rules.move_range(actor, state)`；`not actor.has_moved` | `state.move_unit()` | 1 AP | `has_moved` |
+| `attack` | `target.position` ∈ `Rules.attack_range(actor, state)`；`not actor.has_attacked` | `Rules.resolve_attack()` | 1 AP | `has_attacked` |
+| `skill` | `Skills.can_use(actor, skill)`；`not actor.has_used_skill`；技能自身校验 | `Skills.use_skill()` | `meta.ap_cost` | `has_used_skill` |
+| `pass` | 仅 ①–④ | 无 | 1 AP | 无 |
+| `end_turn` | 仅 ①–④ | `tm.end_action()` → 充能 → 结算 → 下一位 | 剩余全部放弃 | — |
+
+补充三条：
+
+- **`attack` 的「本回合已攻击」和 AP 是两套独立闸门**：3 AP 可以让三个不同单位各打一次，
+  但同一单位只能打一次。判 `has_attacked` 在判 AP 之前，错误码要能区分。
+- **`skill` 的 AP 费来自元数据**（`SKILLS[id].ap_cost`），目前全是 1，但别写死。
+- **`end_turn` 不校验 AP**——行动点可以放弃，也可以带着剩余点数结束行动阶段。
+
+## 六、共享行动点（第一阶段只留钩子）
+
+「联合作战 / 群狼共舞 / 幻象分身 / 引导激光 / 火力覆盖」这五个剩余技能的共同点是
+**多个单位吃同一个行动点**。第一阶段不实现，但格式要留得下：
+
+- 动作里已有 `actor`（单个单位），共享时它是发起者；
+- 共享成员放进 `args.members: [id…]`；
+- `apply_action` 校验时若有 `members`，要求每个成员都通过 ④ 与「本回合未做该行动」。
+
+这样后续实现只是给 ⑤ 加一条分支，不需要动协议。
+
+## 七、事件（events）
+
+表现层**只读 events，不读状态**，也不参与规则判定。事件同时就是回放时的字幕。
+
+```
+{type: "moved",      actor: 7, from: [0,0], to: [2,-1]}
+{type: "dice",       dice: [1,3,5], hits: 2, charges: 1}
+{type: "damaged",    target: 9, amount: 2, blocked: 0}
+{type: "died",       target: 9, killer_owner: 0}
+{type: "charged",    unit: 5, amount: 1}
+{type: "status",     unit: 9, status: "stun", turns: 1}
+{type: "game_over",  winner: 0, loser: 0}
+```
+
+events 由推演派生，**不参与序列化**——对局状态只存「初始状态 + 动作序列」，
+事件随时可以重放出来。这是无状态同步的前提。
+
+## 八、错误码
+
+失败时 `error` 取下列之一（中文串，直接可显示；需要稳定标识再加数字前缀）：
+
+| 码 | 触发 |
+|---|---|
+| `seq_out_of_order` | 序号不符 |
+| `not_action_phase` | 阶段不对 / 对局已结束 |
+| `not_your_turn` | 非当前玩家 |
+| `no_such_unit` / `unit_dead` / `not_your_unit` / `unit_stunned` | ④ 失败 |
+| `no_action_points` | AP 耗尽 |
+| `already_moved` / `already_attacked` / `already_used_skill` | 标记拦截 |
+| `invalid_target` / `unreachable` / `bad_args` | ⑤ 目标或参数非法 |
+
+## 九、与序列化 / 联网 / 回放
+
+动作层定死后，剩下两件紧跟着：
+
+1. **`BattleState.to_dict()` / `from_dict()`**：初始状态（种子、玩家、部署结果）序列化，
+   之后只追加动作。重放 = `from_dict(initial)` 后逐条 `apply_action`，末尾状态必须逐字节一致。
+2. **联网**：服务端只做「校验 + 广播 + 存序列」，不做推演也行——双方本地推。
+   房间消息体就是 `{room, seat, action}`，`seq` 是天然的去重键。
+
+## 十、实现顺序（每步独立可测）
+
+| 步 | 内容 | 验收 |
+|---|---|---|
+| R4.1 | `ActionLayer.apply_action` 骨架 + `move` + `pass` + `end_turn` | 一回合内同单位移两次被拒；不同单位各移一次消耗 2 AP |
+| R4.2 | `attack` 接入 + `already_attacked` | 同单位二次攻击被拒；第三单位攻击时 AP 耗尽被拒 |
+| R4.3 | `skill` 接入 + 三套闸门 | 技能非法参数不扣 AP/○/名额（P5 回归进新路径） |
+| R4.4 | 胜负接线 + `state.game_over` | 主将阵亡后任何动作被拒；`winner` 正确 |
+| R4.5 | `to_dict` / `from_dict` + 重放一致性测试 | 同一动作序列重放两次，状态深比较相等 |
+
+同时收口：`rules-reference.md` 第 162 行「动作层未接线」、`engine-gaps.md` 第一节第一行，
+每完成一步就划掉一条。
+
+## 十一、待拍板（需要用户裁定，不自行发明）
+
+1. **充能阶段是否也要动作？** 目前 `end_turn` 直接跑完充能与结算，没有中间交互。
+2. **放置/召唤类技能产出的单位能否当回合行动？**（`生产` / `野兽召唤`）——若不，动作层需要一个 `spawned_this_turn` 标记。
+3. **`end_turn` 时剩余 AP 是否转化为任何收益？** 规则只说"可放弃"。
+4. **魔王模式**是否要在 R4 一起做，还是留到联网之后。

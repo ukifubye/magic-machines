@@ -35,8 +35,8 @@
 | test_r1（回合/部署/部署位） | 65 |
 | test_r2（移动/攻击） | 19 |
 | test_r3（技能） | 116 |
-| test_fixes（P1–P7 缺陷回归） | 73 |
-| **合计** | **360** |
+| test_fixes（P1–P8 缺陷回归） | 84 |
+| **合计** | **371** |
 
 运行：`godot --headless --path . --script res://tests/<file>.gd`
 
