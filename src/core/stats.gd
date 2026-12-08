@@ -14,8 +14,8 @@ static func effective_move(unit: UnitInstance, state: BattleState) -> int:
 	if unit.has_status(UnitInstance.STATUS_BEAST):
 		return 3  # 荒野形态：熊
 	var m := unit.effective_move()
-	# 加速领域：2 格内己方传送门 → 生命单位移速 +1
-	if unit.is_living() and _has_friendly(state, unit, "space_portal", 2):
+	# 加速领域：2 格内己方传送门（或吸收该特性的单位）→ 生命单位移速 +1
+	if unit.is_living() and _has_friendly_trait(state, unit, UnitData.TRAIT_HASTE_AURA, 2):
 		m += 1
 	return maxi(m, 0)
 
@@ -49,24 +49,23 @@ static func damage_reduction(state: BattleState, target: UnitInstance) -> Dictio
 	var aura_paladin: UnitInstance = null
 	if target.has_status(UnitInstance.STATUS_GUARD):
 		red += 1
-	# 守护光环：2 格内友方圣武士，本回合首次受伤 -1
+	# 守护光环：2 格内友方圣武士（或吸收该特性的单位），本回合首次受伤 -1
 	if not target.damage_reduced_this_turn:
-		var p := _find_friendly(state, target, "dark_elf_paladin", 2)
+		var p := _find_friendly_trait(state, target, UnitData.TRAIT_GUARD_AURA, 2)
 		if p != null:
 			red += 1
 			aura_paladin = p
 	return {"red": red, "aura_paladin": aura_paladin}
 
 
-## 目标单位在 radius 格内的己方 source_id 单位（返回实例或 null）。
-static func _find_friendly(state: BattleState, unit: UnitInstance, source_id: String, radius: int) -> UnitInstance:
+## 目标单位在 radius 格内的己方「拥有某 trait」的单位（返回实例或 null）。
+static func _find_friendly_trait(state: BattleState, unit: UnitInstance, trait_id: String, radius: int) -> UnitInstance:
 	for other in state.units.values():
-		if other.id != unit.id and other.owner == unit.owner and other.unit_id == source_id:
+		if other.id != unit.id and other.owner == unit.owner and other.has_trait(trait_id):
 			if HexGrid.distance(unit.position, other.position) <= radius:
 				return other
 	return null
 
 
-## 目标单位在 radius 格内是否有己方的 source_id 单位。
-static func _has_friendly(state: BattleState, unit: UnitInstance, source_id: String, radius: int) -> bool:
-	return _find_friendly(state, unit, source_id, radius) != null
+static func _has_friendly_trait(state: BattleState, unit: UnitInstance, trait_id: String, radius: int) -> bool:
+	return _find_friendly_trait(state, unit, trait_id, radius) != null

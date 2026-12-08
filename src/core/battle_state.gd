@@ -76,6 +76,18 @@ func remove_unit(inst_id: int) -> void:
 	units.erase(inst_id)
 
 
+## 同时移动一组单位（相同位移）。调用方负责校验落点。
+## 必须「先全部离场、再全部落位」：否则成员间的目标格会互相覆盖占用表。
+func shift_units(ids: Array, delta: Vector2i) -> void:
+	for id in ids:
+		occupancy.erase(units[id].position)
+	for id in ids:
+		var u: UnitInstance = units[id]
+		u.position += delta
+	for id in ids:
+		occupancy[units[id].position] = id
+
+
 ## 交换两个单位的位置。
 func swap_positions(a_id: int, b_id: int) -> void:
 	var a: UnitInstance = units[a_id]
@@ -120,6 +132,11 @@ func reset_action_flags(owner: int = -1) -> void:
 		inst.has_attacked = false
 		inst.has_used_skill = false
 		inst.damage_reduced_this_turn = false
+		inst.attacks_this_turn = 0
+		inst.attacked_targets = []
+		inst.straight_move_dist = 0
+		inst.straight_move_dir = Vector2i.ZERO
+		inst.damage_taken_this_turn = 0
 
 
 ## 主将是否还活着（未部署返回 false）。

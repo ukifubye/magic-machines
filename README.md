@@ -37,7 +37,7 @@ src/
   core/          规则引擎（纯逻辑层，可无头测试）
   render/        表现层（棋盘布局）
 scenes/          场景（当前为 M0 灰盒）
-tests/           无头测试（6 套，共 530 项断言）
+tests/           无头测试（6 套，共 604 项断言）
 docs/            项目文档（见 docs/README.md 索引）
 ```
 

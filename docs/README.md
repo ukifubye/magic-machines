@@ -55,6 +55,6 @@
 | `test_all.gd` | core（几何/战斗/数据）87 |
 | `test_r1.gd` | 回合/部署/部署位 65 |
 | `test_r2.gd` | 移动/攻击 19 |
-| `test_r3.gd` | 技能 119 |
+| `test_r3.gd` | 技能 193 |
 | `test_fixes.gd` | P1–P15 缺陷回归 111 |
 | `test_r4.gd` | 动作层（R4.1–R4.4）129 |

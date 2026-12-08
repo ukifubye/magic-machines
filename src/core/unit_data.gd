@@ -27,6 +27,54 @@ const ATTACK_RANGED := "ranged"
 ## 远程攻击最大射程（格）
 const RANGED_MAX_RANGE := 3
 
+# ---------------------------------------------------------------- △特性（trait）
+#
+# 被动效果一律按 trait 判定，不再按 unit_id 硬编码。
+# 原因：「不屈龙魂」要让机械龙王动态「获得」己方阵亡生命单位的 △，
+# 只有把 trait 做成可叠加到实例上的数据，吸收才有意义
+# （engine-gaps.md §三 第 2 条就是这条硬编码留下的坑）。
+
+const TRAIT_IGNITE := "ignite"              # 引燃（自爆迅龙）
+const TRAIT_NATURAL_FORCE := "natural_force"  # 自然之力（德鲁伊开局 2○）
+const TRAIT_HASTE_AURA := "haste_aura"        # 加速领域（空间传送门）
+const TRAIT_PRECISE_SHOT := "precise_shot"    # 精准抛射（游侠无视视线）
+const TRAIT_STORE := "store"                  # 蓄能（热能工厂）
+const TRAIT_ORB := "orb"                      # 魔力法球（法师）
+const TRAIT_QUEEN_RAGE := "queen_rage"        # 女王之怒
+const TRAIT_BATTLE_LUST := "battle_lust"      # 战意汹涌
+const TRAIT_GUARD_AURA := "guard_aura"        # 守护光环
+const TRAIT_PIERCE_LASER := "pierce_laser"    # 贯穿光束（翼龙普攻走直线）
+const TRAIT_UNSTOPPABLE := "unstoppable"      # 势不可挡（剑甲龙）
+const TRAIT_SUPPRESSIVE := "suppressive"      # 火力覆盖（机炮雷龙 1AP 两攻）
+const TRAIT_RAPID_FIRE := "rapid_fire"        # 连续速射（游侠）
+const TRAIT_BLOODLUST := "bloodlust"          # 狂暴嗜血（狼灵）
+const TRAIT_UNYIELDING := "unyielding"        # 不屈龙魂（机械龙王）
+
+## unit_id -> 该单位的△特性列表
+const TRAITS := {
+	"mechanical_dragon_lord": [TRAIT_UNYIELDING],
+	"self_destruct_raptor": [TRAIT_IGNITE],
+	"space_portal": [TRAIT_HASTE_AURA],
+	"druid": [TRAIT_NATURAL_FORCE],
+	"wood_elf_ranger": [TRAIT_PRECISE_SHOT, TRAIT_RAPID_FIRE],
+	"heat_factory": [TRAIT_STORE],
+	"high_elf_mage": [TRAIT_ORB],
+	"elf_queen": [TRAIT_QUEEN_RAGE],
+	"elf_prince": [TRAIT_BATTLE_LUST],
+	"dark_elf_paladin": [TRAIT_GUARD_AURA],
+	"wind_pterosaur": [TRAIT_PIERCE_LASER],
+	"sword_armor_dragon": [TRAIT_UNSTOPPABLE],
+	"gatling_thunder_dragon": [TRAIT_SUPPRESSIVE],
+	"wolf_spirit": [TRAIT_BLOODLUST],
+}
+
+## 共享行动点的分组（同组单位同一动作只花 1 AP）
+const SHARE_AP := {
+	"self_destruct_raptor": "raptor",   # 联合作战
+	"wolf_spirit": "wolf",              # 群狼共舞
+	"elf_prince": "prince",             # 幻象分身与本体共享
+}
+
 const UNITS := {
 	# ---------------------------------------------------------- 机械龙族
 	"mechanical_dragon_lord": {
@@ -214,3 +262,16 @@ static func is_vehicle(_id: String) -> bool:
 ## 生命单位 = 非建筑、非载具。
 static func is_living(id: String) -> bool:
 	return not is_building(id) and not is_vehicle(id)
+
+
+static func traits_of(unit_id: String) -> Array:
+	return TRAITS.get(unit_id, [])
+
+
+static func has_trait(unit_id: String, trait_id: String) -> bool:
+	return traits_of(unit_id).has(trait_id)
+
+
+## 共享行动点分组；空串 = 独享。
+static func share_group(unit_id: String) -> String:
+	return SHARE_AP.get(unit_id, "")

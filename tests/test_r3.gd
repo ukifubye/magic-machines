@@ -10,6 +10,8 @@ const HexGrid = preload("res://src/core/hex_grid.gd")
 const Rules = preload("res://src/core/rules.gd")
 const Stats = preload("res://src/core/stats.gd")
 const Triggers = preload("res://src/core/triggers.gd")
+const TurnManager = preload("res://src/core/turn_manager.gd")
+const ActionLayer = preload("res://src/core/action_layer.gd")
 
 var _pass := 0
 var _fail := 0
@@ -47,6 +49,16 @@ func _initialize() -> void:
 	_test_paladin_aura()
 	_test_mage_surge()
 	_test_druid_beast()
+	_test_pierce_normal_attack()
+	_test_suppressive_fire()
+	_test_rapid_fire()
+	_test_unstoppable()
+	_test_bloodlust()
+	_test_shared_ap()
+	_test_raptor_squad()
+	_test_prince_mirror()
+	_test_lord_laser()
+	_test_unyielding()
 	_report()
 
 
@@ -76,7 +88,7 @@ func _mk_state() -> BattleState:
 func _test_framework() -> void:
 	_section = "framework"
 	_eq(Skills.skills_of("space_portal").size(), 2, "空间传送门有 2 个技能")
-	_eq(Skills.skills_of("mechanical_dragon_lord").size(), 1, "机械龙王有 1 个技能（巨龙咆哮）")
+	_eq(Skills.skills_of("mechanical_dragon_lord").size(), 2, "机械龙王有 2 个技能（巨龙咆哮 + 引导激光）")
 	_ok(Skills.can_use(UnitInstance.new(1, "space_portal", 0, Vector2i.ZERO), "portal_swap"), "无充能也能用空间跃迁")
 
 	var unit := UnitInstance.new(1, "golden_treant", 0, Vector2i.ZERO)
@@ -684,6 +696,351 @@ func _test_druid_beast() -> void:
 	Rules.deal_damage(st, druid, 2, 1)
 	_eq(druid.charges, 0, "○耗尽")
 	_ok(not druid.has_status(UnitInstance.STATUS_BEAST), "○耗尽解除荒野形态")
+
+
+# ---------------------------------------------------------------- 贯穿光束（普攻）
+
+## △贯穿光束：普攻改成「选方向」，直线上所有单位（不分敌我）用同一组骰面结算。
+func _test_pierce_normal_attack() -> void:
+	_section = "pierce_attack"
+	var st := _mk_state()
+	var ptero: UnitInstance = st.units[st.spawn_unit("wind_pterosaur", 0, Vector2i(0, 0))]
+	var e1: int = st.spawn_unit("elf_prince", 1, Vector2i(1, 0))
+	var e2: int = st.spawn_unit("elf_prince", 1, Vector2i(2, 0))
+	var ally: int = st.spawn_unit("sword_armor_dragon", 0, Vector2i(3, 0))
+	var tm := TurnManager.new(st)
+	tm.begin_turn()
+	var r: Dictionary = ActionLayer.apply_action(st, tm, {"seq": st.next_seq, "player": 0,
+		"type": "attack", "actor": ptero.id, "args": {"dir": [1, 0]}})
+	_ok(r["ok"], "贯穿普攻成功（错误：%s）" % r["error"])
+	_eq(tm.current_action_points(), 2, "贯穿普攻消耗 1 AP")
+	_ok(ptero.has_attacked, "贯穿普攻打 has_attacked")
+	var damaged := 0
+	for ev in r["events"]:
+		if ev["type"] == "damaged":
+			damaged += 1
+	_eq(damaged, 3, "直线上敌我双方都被结算（不分敌我）")
+	_ok(st.units.has(e1) and st.units.has(e2) and st.units.has(ally), "三方都还在场")
+	var r2: Dictionary = ActionLayer.apply_action(st, tm, {"seq": st.next_seq, "player": 0,
+		"type": "attack", "actor": ptero.id, "args": {"dir": [1, 0]}})
+	_eq(r2["error"], "already_attacked", "同回合第二次贯穿攻击被拒")
+
+	var st2 := _mk_state()
+	var p2: UnitInstance = st2.units[st2.spawn_unit("wind_pterosaur", 0, Vector2i(0, 0))]
+	var tm2 := TurnManager.new(st2)
+	tm2.begin_turn()
+	_eq(_attack(st2, tm2, p2.id, {"dir": [1, 0]})["error"], "invalid_target", "空直线不算合法目标")
+	_eq(_attack(st2, tm2, p2.id, {"dir": [2, 0]})["error"], "bad_args", "非法方向被拒")
+
+
+# ---------------------------------------------------------------- 火力覆盖
+
+## △火力覆盖：1 AP 连打两次，第二击不额外扣 AP。
+func _test_suppressive_fire() -> void:
+	_section = "suppressive_fire"
+	var st := _mk_state()
+	var g: UnitInstance = st.units[st.spawn_unit("gatling_thunder_dragon", 0, Vector2i(0, 0))]
+	var t1: int = st.spawn_unit("elf_prince", 1, Vector2i(1, 0))
+	var t2: int = st.spawn_unit("elf_prince", 1, Vector2i(0, 2))
+	var tm := TurnManager.new(st)
+	tm.begin_turn()
+	var r1: Dictionary = _attack(st, tm, g.id, {}, t1)
+	_ok(r1["ok"], "第一击成功")
+	_eq(tm.current_action_points(), 2, "第一击消耗 1 AP")
+	var r2: Dictionary = _attack(st, tm, g.id, {}, t2)
+	_ok(r2["ok"], "火力覆盖：第二击成功（错误：%s）" % r2["error"])
+	_eq(tm.current_action_points(), 2, "第二击不额外消耗 AP")
+	_eq(g.attacks_this_turn, 2, "本回合已宣告 2 次攻击")
+	_eq(_attack(st, tm, g.id, {}, t1)["error"], "already_attacked", "同一 AP 内最多两击")
+
+
+# ---------------------------------------------------------------- 连续速射
+
+## △连续速射：攻击距离 -1、攻击力 +1，掷骰前把骰数分配给不同目标。
+func _test_rapid_fire() -> void:
+	_section = "rapid_fire"
+	var st := _mk_state()
+	var ranger: UnitInstance = st.units[st.spawn_unit("wood_elf_ranger", 0, Vector2i(0, 0))]
+	var t1: int = st.spawn_unit("elf_prince", 1, Vector2i(1, 0))
+	var t2: int = st.spawn_unit("elf_prince", 1, Vector2i(2, 0))
+	var tm := TurnManager.new(st)
+	tm.begin_turn()
+	var split := [{"target": t1, "dice": 2}, {"target": t2, "dice": 1}]
+	var r: Dictionary = _attack(st, tm, ranger.id, {"mode": "rapid", "split": split})
+	_ok(r["ok"], "速射成功（错误：%s）" % r["error"])
+	_eq(tm.current_action_points(), 2, "速射消耗 1 AP")
+	_ok(ranger.has_attacked, "速射打攻击标记")
+	var damaged := 0
+	for ev in r["events"]:
+		if ev["type"] == "damaged":
+			damaged += 1
+	_eq(damaged, 2, "两个目标各自结算")
+
+	# 骰数总和不等于 攻击力+1（游侠攻击 2 → 共 3 颗）→ bad_args
+	var st2 := _mk_state()
+	var r2: UnitInstance = st2.units[st2.spawn_unit("wood_elf_ranger", 0, Vector2i(0, 0))]
+	var u1: int = st2.spawn_unit("elf_prince", 1, Vector2i(1, 0))
+	var tm2 := TurnManager.new(st2)
+	tm2.begin_turn()
+	_eq(_attack(st2, tm2, r2.id, {"mode": "rapid", "split": [{"target": u1, "dice": 2}]})["error"],
+		"bad_args", "骰数总和不符被拒")
+	# 速射射程 = 3-1 = 2 格
+	var u3: int = st2.spawn_unit("elf_prince", 1, Vector2i(3, 0))
+	_eq(_attack(st2, tm2, r2.id, {"mode": "rapid", "split": [{"target": u3, "dice": 3}]})["error"],
+		"invalid_target", "3 格目标超出速射射程")
+
+
+# ---------------------------------------------------------------- 势不可挡
+
+## △势不可挡：本回合直线移动了 X 格 → 正前方目标攻击 +X；命中可推开一格。
+func _test_unstoppable() -> void:
+	_section = "unstoppable"
+	var st := _mk_state()
+	var sword: UnitInstance = st.units[st.spawn_unit("sword_armor_dragon", 0, Vector2i(0, 0))]
+	var front_id: int = st.spawn_unit("elf_prince", 1, Vector2i(0, -3))
+	var side_id: int = st.spawn_unit("elf_prince", 1, Vector2i(1, -1))
+	var tm := TurnManager.new(st)
+	tm.begin_turn()
+	_ok(ActionLayer.apply_action(st, tm, {"seq": st.next_seq, "player": 0,
+		"type": "move", "actor": sword.id, "to": [0, -2]})["ok"], "直线移动 2 格")
+	_eq(sword.straight_move_dist, 2, "记录直线移动距离")
+	_eq(Rules.unstoppable_bonus(sword, st.units[front_id]), 2, "正前方目标 +2 攻击")
+	_eq(Rules.unstoppable_bonus(sword, st.units[side_id]), 0, "不在正前方不加成")
+
+	# 命中后推目标：找一组能命中的骰子
+	var pushed := false
+	for seed_value in range(1, 120):
+		var st2 := _mk_state()
+		st2.rng.seed = seed_value
+		var sw: UnitInstance = st2.units[st2.spawn_unit("sword_armor_dragon", 0, Vector2i(0, 0))]
+		var target: int = st2.spawn_unit("elf_prince", 1, Vector2i(0, -3))
+		var tm2 := TurnManager.new(st2)
+		tm2.begin_turn()
+		ActionLayer.apply_action(st2, tm2, {"seq": st2.next_seq, "player": 0,
+			"type": "move", "actor": sw.id, "to": [0, -2]})
+		var r: Dictionary = _attack(st2, tm2, sw.id, {"push_dir": [0, -1]}, target)
+		if not r["ok"]:
+			continue
+		var hits := 0
+		for ev in r["events"]:
+			if ev["type"] == "dice":
+				hits = ev["hits"]
+		if hits <= 0:
+			continue
+		_eq(st2.units[target].position, Vector2i(0, -4), "命中后推开一格")
+		pushed = true
+		break
+	_ok(pushed, "找到命中种子验证击退")
+
+
+# ---------------------------------------------------------------- 狂暴嗜血
+
+## △狂暴嗜血：多只狼灵攻击同一目标时，每有一只已攻击的狼 +1 攻击。
+func _test_bloodlust() -> void:
+	_section = "bloodlust"
+	var st := _mk_state()
+	var w1: UnitInstance = st.units[st.spawn_unit("wolf_spirit", 0, Vector2i(0, 0))]
+	var w2: UnitInstance = st.units[st.spawn_unit("wolf_spirit", 0, Vector2i(0, 1))]
+	var target: UnitInstance = st.units[st.spawn_unit("elf_prince", 1, Vector2i(1, 0))]
+	_eq(Rules.bloodlust_bonus(w2, target, st), 0, "第一只狼没有加成")
+	Rules.mark_attacked(w1, target)
+	_eq(Rules.bloodlust_bonus(w2, target, st), 1, "第二只狼 +1 攻击")
+	var r: Dictionary = Rules.resolve_attack(w2, target, st)
+	_eq(r["dice"].size(), 2, "加攻后掷 2 颗骰（攻击 1 + 1）")
+
+
+# ---------------------------------------------------------------- 共享行动点
+
+## △群狼共舞 / 联合作战：同组单位同一动作只花 1 AP（同位移移动 / 同目标攻击）。
+func _test_shared_ap() -> void:
+	_section = "shared_ap"
+	var st := _mk_state()
+	var w1: UnitInstance = st.units[st.spawn_unit("wolf_spirit", 0, Vector2i(0, 0))]
+	var w2: UnitInstance = st.units[st.spawn_unit("wolf_spirit", 0, Vector2i(0, 1))]
+	var tm := TurnManager.new(st)
+	tm.begin_turn()
+	var r: Dictionary = ActionLayer.apply_action(st, tm, {"seq": st.next_seq, "player": 0,
+		"type": "move", "actor": w1.id, "to": [1, 0], "args": {"group": [w2.id]}})
+	_ok(r["ok"], "两只狼同时移动（错误：%s）" % r["error"])
+	_eq(tm.current_action_points(), 2, "同组同时移动只消耗 1 AP")
+	_eq(w1.position, Vector2i(1, 0), "本体位移")
+	_eq(w2.position, Vector2i(1, 1), "同伴同位移")
+	_ok(w1.has_moved and w2.has_moved, "两者都打移动标记")
+
+	var target: int = st.spawn_unit("elf_prince", 1, Vector2i(2, 0))
+	var ra: Dictionary = ActionLayer.apply_action(st, tm, {"seq": st.next_seq, "player": 0,
+		"type": "attack", "actor": w1.id, "target": target, "args": {"group": [w2.id]}})
+	_ok(ra["ok"], "两只狼同时攻击（错误：%s）" % ra["error"])
+	_eq(tm.current_action_points(), 1, "同组同时攻击只消耗 1 AP")
+	_ok(w1.has_attacked and w2.has_attacked, "两者都打攻击标记")
+
+	# 不同组不能拼队
+	var st2 := _mk_state()
+	var w: UnitInstance = st2.units[st2.spawn_unit("wolf_spirit", 0, Vector2i(0, 0))]
+	var sw: UnitInstance = st2.units[st2.spawn_unit("sword_armor_dragon", 0, Vector2i(0, 1))]
+	var tm2 := TurnManager.new(st2)
+	tm2.begin_turn()
+	_eq(ActionLayer.apply_action(st2, tm2, {"seq": st2.next_seq, "player": 0, "type": "move",
+		"actor": w.id, "to": [1, 0], "args": {"group": [sw.id]}})["error"],
+		"invalid_group", "跨组拼队被拒")
+
+
+## △联合作战：多只自爆迅龙用 1 AP 同时自爆。
+func _test_raptor_squad() -> void:
+	_section = "raptor_squad"
+	var st := _mk_state()
+	var r1: UnitInstance = st.units[st.spawn_unit("self_destruct_raptor", 0, Vector2i(0, 0))]
+	var r2: UnitInstance = st.units[st.spawn_unit("self_destruct_raptor", 0, Vector2i(0, 1))]
+	var enemy: int = st.spawn_unit("elf_prince", 1, Vector2i(1, 0))
+	var hp0: int = st.units[enemy].hp
+	var tm := TurnManager.new(st)
+	tm.begin_turn()
+	var r: Dictionary = ActionLayer.apply_action(st, tm, {"seq": st.next_seq, "player": 0,
+		"type": "skill", "actor": r1.id, "skill": "raptor_explode", "args": {"group": [r2.id]}})
+	_ok(r["ok"], "两龙同时自爆（错误：%s）" % r["error"])
+	_eq(tm.current_action_points(), 2, "同组同时发动技能只消耗 1 AP")
+	_ok(not st.units.has(r1.id) and not st.units.has(r2.id), "两只迅龙都离场")
+	_eq(st.units[enemy].hp, hp0 - 2, "两次引燃各造成 1 点伤害")
+
+
+# ---------------------------------------------------------------- 幻象分身
+
+## ★幻象分身：2○ 造一个 ❤1 的幻象（场上最多 1 个），与本共享行动点，本体亡则消散。
+func _test_prince_mirror() -> void:
+	_section = "prince_mirror"
+	var st := _mk_state()
+	var prince: UnitInstance = st.units[st.spawn_unit("elf_prince", 0, Vector2i(0, 0))]
+	prince.charges = 2
+	var tm := TurnManager.new(st)
+	tm.begin_turn()
+	var r: Dictionary = ActionLayer.apply_action(st, tm, {"seq": st.next_seq, "player": 0,
+		"type": "skill", "actor": prince.id, "skill": "prince_mirror"})
+	_ok(r["ok"], "幻象分身成功（错误：%s）" % r["error"])
+	_eq(tm.current_action_points(), 2, "分身消耗 1 AP")
+	_eq(prince.charges, 0, "分身消耗 2○")
+	var ill: UnitInstance = null
+	for u in st.units.values():
+		if u.is_illusion:
+			ill = u
+	_ok(ill != null, "幻象已生成")
+	if ill != null:
+		_eq(ill.hp, 1, "幻象 ❤1")
+		_eq(ill.base_attack(), prince.base_attack(), "幻象攻击力与本体相同")
+		_eq(ill.base_move(), prince.base_move(), "幻象移速与本体相同")
+	# 场上最多 1 个
+	var prince2: UnitInstance = st.units[st.spawn_unit("elf_prince", 0, Vector2i(3, 0))]
+	prince2.charges = 2
+	_ok(not Skills.use_skill(prince2, "prince_mirror", st, {})["ok"], "场上最多 1 个幻象")
+	# 本体阵亡 → 幻象消散
+	Rules.on_unit_death(st, prince.id, 1)
+	_ok(not st.units.has(ill.id), "本体阵亡后幻象消散")
+
+	# 本体与幻象共享行动点
+	var st2 := _mk_state()
+	var p2: UnitInstance = st2.units[st2.spawn_unit("elf_prince", 0, Vector2i(0, 0))]
+	p2.charges = 2
+	var tm2 := TurnManager.new(st2)
+	tm2.begin_turn()
+	_ok(Skills.use_skill(p2, "prince_mirror", st2, {})["ok"], "第二个幻象生成")
+	var ill2: UnitInstance = null
+	for u in st2.units.values():
+		if u.is_illusion:
+			ill2 = u
+	var tgt: int = st2.spawn_unit("elf_prince", 1, Vector2i(1, -1))
+	tm2.state = st2
+	var ra: Dictionary = ActionLayer.apply_action(st2, tm2, {"seq": st2.next_seq, "player": 0,
+		"type": "attack", "actor": p2.id, "target": tgt, "args": {"group": [ill2.id]}})
+	_ok(ra["ok"], "本体与幻象同时攻击（错误：%s）" % ra["error"])
+	_eq(tm2.current_action_points(), 2, "同组同时攻击只消耗 1 AP")
+
+
+# ---------------------------------------------------------------- 引导激光
+
+## ★引导激光：锁定视线 3 格内目标，所有能攻击它的己方单位 1 AP 同时开火。
+func _test_lord_laser() -> void:
+	_section = "lord_laser"
+	var st := _mk_bare()
+	var lord: UnitInstance = st.units[st.spawn_unit("mechanical_dragon_lord", 0, Vector2i(0, 0))]
+	st.spawn_unit("elf_queen", 1, Vector2i(0, -5))
+	var enemy: int = st.spawn_unit("elf_prince", 1, Vector2i(1, 0))
+	var sword: int = st.spawn_unit("sword_armor_dragon", 0, Vector2i(2, 0))
+	var tm := TurnManager.new(st)
+	tm.begin_turn()
+	var r: Dictionary = ActionLayer.apply_action(st, tm, {"seq": st.next_seq, "player": 0,
+		"type": "skill", "actor": lord.id, "skill": "lord_laser", "args": {"target": enemy}})
+	_ok(r["ok"], "引导激光成功（错误：%s）" % r["error"])
+	_eq(tm.current_action_points(), 2, "引导激光消耗 1 AP")
+	_ok(lord.has_used_skill, "本回合技能名额已用")
+	_ok(lord.has_attacked and st.units[sword].has_attacked, "参战单位都消耗了攻击行动")
+
+	# 没有能攻击目标的己方单位 → 失败、不计费
+	var st2 := _mk_bare()
+	var lord2: UnitInstance = st2.units[st2.spawn_unit("mechanical_dragon_lord", 0, Vector2i(0, 0))]
+	st2.spawn_unit("elf_queen", 1, Vector2i(0, -5))
+	var far: int = st2.spawn_unit("elf_prince", 1, Vector2i(3, 0))
+	var tm2 := TurnManager.new(st2)
+	tm2.begin_turn()
+	var r2: Dictionary = ActionLayer.apply_action(st2, tm2, {"seq": st2.next_seq, "player": 0,
+		"type": "skill", "actor": lord2.id, "skill": "lord_laser", "args": {"target": far}})
+	_eq(r2["error"], "skill_failed", "没有参战单位时失败")
+	_eq(tm2.current_action_points(), 3, "失败不扣 AP")
+	_ok(not lord2.has_used_skill, "失败不占技能名额")
+
+
+# ---------------------------------------------------------------- 不屈龙魂
+
+## △不屈龙魂：❤<3 进入不屈（每回合最多受 1 点伤害）并 +2○；
+## 己方阵亡的生命单位的 △/★ 永久吸收。
+func _test_unyielding() -> void:
+	_section = "unyielding"
+	var st := _mk_bare()
+	var lord: UnitInstance = st.units[st.spawn_unit("mechanical_dragon_lord", 0, Vector2i(0, 0))]
+	st.spawn_unit("elf_queen", 1, Vector2i(0, -5))
+	_eq(lord.hp, 5, "龙王 ❤5")
+	Rules.deal_damage(st, lord, 2, 1)
+	_eq(lord.hp, 3, "❤3 尚未进入不屈")
+	_ok(not lord.has_status(UnitInstance.STATUS_UNYIELDING), "❤3 没有不屈状态")
+	Rules.deal_damage(st, lord, 1, 1)
+	_eq(lord.hp, 2, "❤2 已进入不屈区间")
+	_ok(lord.has_status(UnitInstance.STATUS_UNYIELDING), "❤<3 进入不屈")
+	_eq(lord.charges, 2, "进入不屈立刻 +2○")
+	Rules.deal_damage(st, lord, 5, 1)
+	_eq(lord.hp, 1, "本回合最多再受 1 点伤害")
+	Rules.deal_damage(st, lord, 5, 1)
+	_eq(lord.hp, 1, "同回合后续伤害被完全吸收")
+	st.reset_action_flags(0)
+	lord.hp = 3
+	Rules.deal_damage(st, lord, 5, 1)
+	_eq(lord.hp, 2, "新回合恢复 1 点上限")
+
+	# 吸收阵亡生命单位的 △/★
+	var st2 := _mk_bare()
+	var lord2: UnitInstance = st2.units[st2.spawn_unit("mechanical_dragon_lord", 0, Vector2i(0, 0))]
+	st2.spawn_unit("elf_queen", 1, Vector2i(0, -5))
+	var sword: int = st2.spawn_unit("sword_armor_dragon", 0, Vector2i(1, 0))
+	var portal: int = st2.spawn_unit("space_portal", 0, Vector2i(2, 0))
+	Rules.on_unit_death(st2, sword, 1)
+	_ok(lord2.absorbed_units.has("sword_armor_dragon"), "吸收阵亡的生命单位")
+	_ok(Skills.instance_skills(lord2).has("sword_guard"), "获得其 ★技能")
+	_ok(lord2.has_trait(UnitData.TRAIT_UNSTOPPABLE), "获得其 △特性")
+	Rules.on_unit_death(st2, portal, 1)
+	_ok(not lord2.absorbed_units.has("space_portal"), "建筑不吸收")
+
+
+func _mk_bare() -> BattleState:
+	var st := BattleState.new(7)
+	st.add_player(UnitData.RACE_DRAGON)
+	st.add_player(UnitData.RACE_ELF)
+	return st
+
+
+func _attack(st: BattleState, tm: TurnManager, actor_id: int, args: Dictionary, target_id: int = -1) -> Dictionary:
+	var a := {"seq": st.next_seq, "player": st.current_player, "type": "attack", "actor": actor_id}
+	if target_id >= 0:
+		a["target"] = target_id
+	if not args.is_empty():
+		a["args"] = args
+	return ActionLayer.apply_action(st, tm, a)
 
 
 # ---------------------------------------------------------------- 汇总

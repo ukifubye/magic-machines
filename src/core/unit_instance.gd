@@ -24,6 +24,8 @@ const STATUS_RANGE_UP := "range_up"      # 远程攻击距离 +1
 const STATUS_RANGE_DOWN := "range_down"  # 远程攻击距离 -1
 const STATUS_GUARD := "guard"            # 每次受伤 -1
 const STATUS_BEAST := "beast"            # 荒野形态：熊（移速3 攻击4，○可挡伤）
+const STATUS_UNYIELDING := "unyielding"  # 不屈：每回合最多受 1 点伤害
+const STATUS_ILLUSION := "illusion"      # 幻象分身（借用精灵王子卡面数据，❤1）
 
 var id: int                 # 实例唯一 id
 var unit_id: String         # UnitData.UNITS 的 key
@@ -38,6 +40,15 @@ var has_used_skill: bool    # 本回合是否已发动 ★技能
 var damaged_this_round: bool  # 本回合是否受过伤（蓄能用）
 var damage_reduced_this_turn: bool  # 本回合守护光环是否已减伤（首伤-1）
 var surge: int = 0           # 魔力激荡：下次攻击额外伤害
+var attacks_this_turn: int = 0   # 本回合已宣告攻击次数（火力覆盖允许 2 次）
+var attacked_targets: Array = [] # 本回合攻击过的目标 id（狂暴嗜血判定）
+var straight_move_dist: int = 0  # 本回合直线移动的格数（势不可挡）
+var straight_move_dir: Vector2i = Vector2i.ZERO  # 直线移动方向
+var damage_taken_this_turn: int = 0  # 本回合已受到的伤害（不屈上限 1）
+## 不屈龙魂：吸收的己方阵亡生命单位（存 unit_id，trait/技能在读取时展开）
+var absorbed_units: Array = []
+## 幻象分身标记：借用 elf_prince 的卡面数据，❤1、随本体阵亡
+var is_illusion: bool = false
 
 
 func _init(p_id: int, p_unit_id: String, p_owner: int, p_position: Vector2i) -> void:
@@ -54,6 +65,13 @@ func _init(p_id: int, p_unit_id: String, p_owner: int, p_position: Vector2i) -> 
 	damaged_this_round = false
 	damage_reduced_this_turn = false
 	surge = 0
+	attacks_this_turn = 0
+	attacked_targets = []
+	straight_move_dist = 0
+	straight_move_dir = Vector2i.ZERO
+	damage_taken_this_turn = 0
+	absorbed_units = []
+	is_illusion = false
 
 
 func is_alive() -> bool:
@@ -90,6 +108,16 @@ func race() -> String:
 
 func has_status(name: String) -> bool:
 	return statuses.has(name)
+
+
+## 是否拥有某个 △特性：卡面自带 + 不屈龙魂吸收来的。
+func has_trait(trait_id: String) -> bool:
+	if UnitData.has_trait(unit_id, trait_id):
+		return true
+	for uid in absorbed_units:
+		if UnitData.has_trait(uid, trait_id):
+			return true
+	return false
 
 
 func add_status(name: String, duration: int) -> void:

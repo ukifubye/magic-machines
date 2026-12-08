@@ -16,7 +16,8 @@ const Triggers = preload("res://src/core/triggers.gd")
 
 ## 移动范围：BFS 可达的空位格（不含起点）。
 ## 地面不能穿过单位；飞行可穿过被占格、但落脚点必须是空位。
-static func move_range(unit: UnitInstance, state: BattleState) -> Dictionary:
+## ignore_ids：共享行动点时，同组单位会同时离开原地，不能再互相挡路。
+static func move_range(unit: UnitInstance, state: BattleState, ignore_ids: Dictionary = {}) -> Dictionary:
 	if unit.has_status(UnitInstance.STATUS_STUN):
 		return {}  # 晕眩/震慑/失能：无法行动
 	if unit.has_status(UnitInstance.STATUS_ROOT):
@@ -39,7 +40,8 @@ static func move_range(unit: UnitInstance, state: BattleState) -> Dictionary:
 				continue
 			if visited.has(nb):
 				continue
-			var occupied: bool = state.has_unit_at(nb)
+			var occ_id := int(state.occupancy.get(nb, -1))
+			var occupied: bool = occ_id >= 0 and not ignore_ids.has(occ_id)
 			if occupied and not flying:
 				continue  # 地面不能穿过单位
 			visited[nb] = d + 1
@@ -51,14 +53,15 @@ static func move_range(unit: UnitInstance, state: BattleState) -> Dictionary:
 
 ## 攻击范围：可攻击的敌方单位所在格。近战=相邻；远程=1..3 格且视线内。
 ## 精准抛射（游侠）不受视线限制；隐匿单位不可被选中、也不阻挡视线。
-static func attack_range(unit: UnitInstance, state: BattleState) -> Dictionary:
+## max_override >= 0 时覆盖射程（连续速射：攻击距离 -1）。
+static func attack_range(unit: UnitInstance, state: BattleState, max_override: int = -1) -> Dictionary:
 	if unit.has_status(UnitInstance.STATUS_STUN):
 		return {}  # 晕眩/震慑/失能：无法行动
 	var attack_type: String = UnitData.get_unit(unit.unit_id).get("attack_type", "melee")
 	if unit.has_status(UnitInstance.STATUS_BEAST):
 		attack_type = UnitData.ATTACK_MELEE  # 荒野形态：熊是近战
 	var result := {}
-	var ignore_los: bool = unit.unit_id == "wood_elf_ranger"  # 精准抛射
+	var ignore_los: bool = unit.has_trait(UnitData.TRAIT_PRECISE_SHOT)  # 精准抛射
 	if attack_type == "melee":
 		for nb in HexGrid.neighbours(unit.position):
 			if state.has_unit_at(nb):
@@ -67,6 +70,8 @@ static func attack_range(unit: UnitInstance, state: BattleState) -> Dictionary:
 					result[nb] = true
 	else:
 		var max_range := Stats.effective_range(unit, state)
+		if max_override >= 0:
+			max_range = max_override
 		var blockers := {} if ignore_los else _blockers(state)
 		for c in HexGrid.cells_within(unit.position, max_range):
 			var d: int = HexGrid.distance(unit.position, c)
@@ -96,10 +101,11 @@ static func _blockers(state: BattleState) -> Dictionary:
 
 
 ## 结算一次攻击：掷骰、命中、中毒加成、伤害、击杀、充能、增益扩散。
+## bonus：势不可挡等「本次攻击临时加成」，由调用方算好传进来。
 ## 白色骰 → 攻击者充能；击杀 → 走统一死亡结算（主将+1○ / 引燃）。
-static func resolve_attack(attacker: UnitInstance, defender: UnitInstance, state: BattleState) -> Dictionary:
-	var n := Stats.effective_attack(attacker, state)
-	var dice: Array = Combat.roll(n, state.rng)
+static func resolve_attack(attacker: UnitInstance, defender: UnitInstance, state: BattleState, bonus: int = 0) -> Dictionary:
+	var n := Stats.effective_attack(attacker, state) + bonus + bloodlust_bonus(attacker, defender, state)
+	var dice: Array = Combat.roll(maxi(n, 0), state.rng)
 	var r: Dictionary = Combat.resolve_dice(dice, defender.color())
 	var hits: int = r["hits"]
 	# 中毒与魔力激荡都以「真的命中」为前提：0 命中就是 0 伤害。
@@ -113,6 +119,9 @@ static func resolve_attack(attacker: UnitInstance, defender: UnitInstance, state
 	var killed: bool = dmg["killed"]
 	Triggers.on_dealt_damage(state, attacker, dmg["actual"])
 	attacker.remove_status(UnitInstance.STATUS_INVISIBLE)  # 攻击解除隐匿
+	# 注意：这里不打「本回合已攻击」标记。★技能（撕咬 / 引导激光）也走本函数，
+	# 但「攻击」与「技能」是两种独立行动，各自每回合 1 次（rules.md / 行动表）。
+	# 标记由 ActionLayer 在真正的攻击动作里打。
 	# 充能：白色骰 → 攻击者
 	if r["charges"] > 0:
 		_add_charge(attacker, r["charges"])
@@ -123,6 +132,41 @@ static func resolve_attack(attacker: UnitInstance, defender: UnitInstance, state
 		if attacker.has_status(UnitInstance.STATUS_FROST):
 			_frost_aoe(state, defender, attacker.owner)
 	return {"dice": dice, "hits": hits, "charges": r["charges"], "killed": killed, "defender_id": defender.id}
+
+
+## 记录「本回合攻击过谁」：狂暴嗜血与火力覆盖都要读它。
+static func mark_attacked(unit: UnitInstance, target: UnitInstance) -> void:
+	unit.attacks_this_turn += 1
+	unit.has_attacked = true
+	unit.attacked_targets.append(target.id)
+
+
+## 狂暴嗜血：同族狼灵已经攻击过同一目标时，每有一只已攻击的狼 +1 攻击。
+## 实现口径见 rules.md #24（卡片写法在「同时宣告」下无法预先得知总数）。
+static func bloodlust_bonus(attacker: UnitInstance, defender: UnitInstance, state: BattleState) -> int:
+	if not attacker.has_trait(UnitData.TRAIT_BLOODLUST):
+		return 0
+	var n := 0
+	for u in state.units.values():
+		if u.id != attacker.id and u.owner == attacker.owner \
+				and u.has_trait(UnitData.TRAIT_BLOODLUST) and u.attacked_targets.has(defender.id):
+			n += 1
+	return n
+
+
+## 势不可挡：本回合沿直线移动了 X 格，且目标在移动方向的正前方 → 攻击力 +X。
+static func unstoppable_bonus(attacker: UnitInstance, target: UnitInstance) -> int:
+	if not attacker.has_trait(UnitData.TRAIT_UNSTOPPABLE) or attacker.straight_move_dist <= 0:
+		return 0
+	if attacker.straight_move_dir == Vector2i.ZERO:
+		return 0
+	var delta: Vector2i = target.position - attacker.position
+	if delta.x * attacker.straight_move_dir.y - delta.y * attacker.straight_move_dir.x != 0:
+		return 0  # 不在同一条直线上（叉积）
+	# 必须在正前方：delta 与 dir 同向
+	if delta.x * attacker.straight_move_dir.x + delta.y * attacker.straight_move_dir.y <= 0:
+		return 0
+	return attacker.straight_move_dist
 
 
 ## 造成伤害；击杀则走统一死亡结算。返回是否击杀。
@@ -148,13 +192,29 @@ static func deal_damage_ex(state: BattleState, target: UnitInstance, amount: int
 	if dr["aura_paladin"] != null:
 		target.damage_reduced_this_turn = true
 		_add_charge(dr["aura_paladin"], 1)  # 圣武士 +1○
+	# 不屈：每回合最多受 1 点伤害（超出部分直接吃掉，不扣血）
+	if target.has_status(UnitInstance.STATUS_UNYIELDING):
+		actual = mini(actual, maxi(1 - target.damage_taken_this_turn, 0))
 	target.hp -= actual
+	target.damage_taken_this_turn += actual
 	target.damaged_this_round = true
 	Triggers.on_damaged(state, target)
+	_check_unyielding(target)
 	if not target.is_alive():
 		on_unit_death(state, target.id, owner)
 		return {"actual": actual, "killed": true}
 	return {"actual": actual, "killed": false}
+
+
+## 不屈龙魂：❤<3 时进入不屈状态，立刻获得 2 个○（只触发一次）。
+## 「每回合最多受 1 点伤害」从进入状态那一刻起算：进入时把本回合已记的伤害清零，
+## 否则「掉到 2 血」这一下会把整个回合的额度吃光，变成当回合无敌（见 rules.md #25）。
+static func _check_unyielding(target: UnitInstance) -> void:
+	if target.is_alive() and target.has_trait(UnitData.TRAIT_UNYIELDING) \
+			and not target.has_status(UnitInstance.STATUS_UNYIELDING) and target.hp < 3:
+		target.add_status(UnitInstance.STATUS_UNYIELDING, -1)
+		target.damage_taken_this_turn = 0
+		_add_charge(target, 2)
 
 
 ## 直线贯穿攻击：朝方向 dir，射程内（1..3）所有单位（不分敌我、无视视线）
@@ -189,6 +249,27 @@ static func line_attack(attacker: UnitInstance, dir: Vector2i, state: BattleStat
 	return {"dice": dice, "charges": charges, "results": results}
 
 
+## 一回合允许宣告的攻击次数：火力覆盖让机炮雷龙 1 AP 打两次。
+static func max_attacks(unit: UnitInstance) -> int:
+	return 2 if unit.has_trait(UnitData.TRAIT_SUPPRESSIVE) else 1
+
+
+## 连续速射：把「掷骰前宣告分配」的一组骰面结算到一个目标上。
+## 伤害口径与普通攻击一致（中毒以命中为前提；白色骰给攻击者充能），
+## 但魔力激荡不参与（速射是多次分配结算，激荡只作用于一次普通攻击）。
+static func resolve_assigned(attacker: UnitInstance, defender: UnitInstance, state: BattleState, dice: Array) -> Dictionary:
+	var r: Dictionary = Combat.resolve_dice(dice, defender.color())
+	var hits: int = r["hits"]
+	if hits > 0 and defender.has_status(UnitInstance.STATUS_POISON):
+		hits += 1
+	var dmg: Dictionary = deal_damage_ex(state, defender, hits, attacker.owner)
+	Triggers.on_dealt_damage(state, attacker, dmg["actual"])
+	attacker.remove_status(UnitInstance.STATUS_INVISIBLE)
+	if r["charges"] > 0:
+		_add_charge(attacker, r["charges"])
+	return {"hits": hits, "charges": r["charges"], "killed": dmg["killed"]}
+
+
 ## 统一死亡结算：移除 + 击杀方主将 +1○（敌方才算）+ 引燃连锁。
 ## 引燃走 deal_damage，因此减伤（玄武力场/荒野形态）、受伤钩子（女王之怒）
 ## 和连锁死亡与其他伤害完全同一条管线，不再有绕过。
@@ -200,12 +281,26 @@ static func on_unit_death(state: BattleState, dead_id: int, killer_owner: int) -
 	var dead_owner: int = dead.owner
 	var is_enemy: bool = dead_owner != killer_owner
 	state.remove_unit(dead_id)
+	# 幻象分身：精灵王子本体阵亡 → 同主人的幻象一并消散
+	if dead.unit_id == "elf_prince" and not dead.is_illusion:
+		var illusions: Array = []
+		for u in state.units.values():
+			if u.owner == dead_owner and u.is_illusion:
+				illusions.append(u.id)
+		for iid in illusions:
+			state.remove_unit(iid)
+	# 不屈龙魂：己方生命单位阵亡 → 主将永久吸收其 △ 与 ★（rules.md #11）
+	if dead_owner >= 0 and dead_owner < state.players.size() and not dead.is_boss():
+		var lord: UnitInstance = state.units.get(state.players[dead_owner]["boss_id"])
+		if lord != null and lord.has_trait(UnitData.TRAIT_UNYIELDING) \
+				and UnitData.is_living(dead.unit_id) and not lord.absorbed_units.has(dead.unit_id):
+			lord.absorbed_units.append(dead.unit_id)
 	if is_enemy and killer_owner >= 0 and killer_owner < state.players.size():
 		var boss: UnitInstance = state.units.get(state.players[killer_owner]["boss_id"])
 		if boss != null:
 			_add_charge(boss, 1)
-	# 引燃：自爆迅龙被消灭 → 相邻敌我各受 1 伤害（伤害归于迅龙自身）
-	if dead.unit_id == "self_destruct_raptor":
+	# 引燃：自爆迅龙（或被吸收了该特性的单位）被消灭 → 相邻敌我各受 1 伤害
+	if dead.has_trait(UnitData.TRAIT_IGNITE):
 		var victims: Array = []
 		for nb in HexGrid.neighbours(pos):
 			var t: UnitInstance = state.get_unit_at(nb)

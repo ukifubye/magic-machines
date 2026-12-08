@@ -15,6 +15,10 @@ const TurnManager = preload("res://src/core/turn_manager.gd")
 const UnitInstance = preload("res://src/core/unit_instance.gd")
 const Rules = preload("res://src/core/rules.gd")
 const Skills = preload("res://src/core/skills.gd")
+const UnitData = preload("res://src/core/unit_data.gd")
+const HexGrid = preload("res://src/core/hex_grid.gd")
+const Combat = preload("res://src/core/combat.gd")
+const Stats = preload("res://src/core/stats.gd")
 
 
 ## 执行一条动作。成功返回 {"ok": true, "error": "", "events": [...]}，
@@ -85,7 +89,56 @@ static func _parse_pos(v) -> Variant:
 	return Vector2i(int(a[0]), int(a[1]))
 
 
-# ---------------------------------------------------------------- 各动作
+## 动作的 args 一律当字典读；非字典视作空（技能路径会单独判错）。
+static func _args(action: Dictionary) -> Dictionary:
+	var a = action.get("args", {})
+	if typeof(a) != TYPE_DICTIONARY:
+		return {}
+	return a
+
+
+## 共享行动点：args.group 里的成员 id → 实例。类型不对返回 null。
+static func _parse_group(state: BattleState, action: Dictionary) -> Variant:
+	var raw = _args(action).get("group", [])
+	if raw == null:
+		return []
+	if typeof(raw) != TYPE_ARRAY:
+		return null
+	var out: Array = []
+	for v in raw:
+		if typeof(v) != TYPE_INT and typeof(v) != TYPE_FLOAT:
+			return null
+		var id := int(v)
+		if not state.units.has(id):
+			return null
+		var inst: UnitInstance = state.units[id]
+		if not inst.is_alive():
+			return null
+		out.append(inst)
+	return out
+
+
+## 把 actor 与 args.group 校验成一支共享行动的小队。返回 Array 或 null（非法）。
+static func _group_of(state: BattleState, actor: UnitInstance, action: Dictionary) -> Variant:
+	var members = _parse_group(state, action)
+	if members == null:
+		return null
+	if members.is_empty():
+		return [actor]
+	var g := UnitData.share_group(actor.unit_id)
+	var group: Array = [actor]
+	for m in members:
+		if m.id == actor.id:
+			continue
+		if g.is_empty() or UnitData.share_group(m.unit_id) != g:
+			return null
+		if m.owner != actor.owner or m.has_status(UnitInstance.STATUS_STUN):
+			return null
+		group.append(m)
+	return group
+
+
+# ---------------------------------------------------------------- 移动
 
 static func _do_move(state: BattleState, tm: TurnManager, action: Dictionary, events: Array) -> String:
 	var ar := _resolve_actor(state, action)
@@ -100,59 +153,228 @@ static func _do_move(state: BattleState, tm: TurnManager, action: Dictionary, ev
 	var to = _parse_pos(action.get("to"))
 	if to == null:
 		return "bad_args"
-	if not Rules.move_range(actor, state).has(to):
-		return "unreachable"
+	var group = _group_of(state, actor, action)
+	if group == null:
+		return "invalid_group"
+	for u in group:
+		if u.has_moved:
+			return "already_moved"
+	# 共享行动点：同组单位按相同位移同时移动，落点都必须可达
+	var moving := {}
+	for u in group:
+		moving[u.id] = true
+	var delta: Vector2i = to - actor.position
+	for u in group:
+		var dest: Vector2i = u.position + delta
+		if not HexGrid.is_in_radius(dest):
+			return "unreachable"
+		if not Rules.move_range(u, state, moving).has(dest):
+			return "unreachable"
 
 	# ── 校验全部通过，以下开始改状态 ──
 	tm.spend_action_point()
-	var from: Vector2i = actor.position
-	state.move_unit(actor.id, to)
-	actor.has_moved = true
-	events.append({"type": "moved", "actor": actor.id,
-		"from": [from.x, from.y], "to": [to.x, to.y]})
+	var ids: Array = []
+	for u in group:
+		ids.append(u.id)
+	state.shift_units(ids, delta)
+	for u in group:
+		var from: Vector2i = u.position - delta
+		u.has_moved = true
+		_record_straight_move(u, from, u.position)
+		events.append({"type": "moved", "actor": u.id,
+			"from": [from.x, from.y], "to": [u.position.x, u.position.y]})
 	return ""
 
+
+## 势不可挡：记录本回合是否沿直线移动、移动了几格、朝哪个方向。
+static func _record_straight_move(unit: UnitInstance, from: Vector2i, to: Vector2i) -> void:
+	var dist := HexGrid.distance(from, to)
+	if dist > 0 and HexGrid.same_line(from, to):
+		unit.straight_move_dist = dist
+		unit.straight_move_dir = Vector2i((to.x - from.x) / dist, (to.y - from.y) / dist)
+	else:
+		unit.straight_move_dist = 0
+		unit.straight_move_dir = Vector2i.ZERO
+
+
+# ---------------------------------------------------------------- 攻击
 
 static func _do_attack(state: BattleState, tm: TurnManager, action: Dictionary, events: Array) -> String:
 	var ar := _resolve_actor(state, action)
 	if ar[1] != "":
 		return ar[1]
 	var actor: UnitInstance = ar[0]
-	# 单位级闸门先于玩家级闸门：错误码要能区分「这个单位打过了」与「你没点了」
-	if actor.has_attacked:
+	if actor.attacks_this_turn >= Rules.max_attacks(actor):
 		return "already_attacked"
-	if tm.current_action_points() <= 0:
+	# 火力覆盖：同一行动点内的第二击免费
+	var free_shot: bool = actor.has_trait(UnitData.TRAIT_SUPPRESSIVE) and actor.attacks_this_turn >= 1
+	if not free_shot and tm.current_action_points() <= 0:
 		return "no_action_points"
+
+	# ① 贯穿光束：普攻按方向直线结算（args.dir）
+	if actor.has_trait(UnitData.TRAIT_PIERCE_LASER):
+		return _do_pierce_attack(state, tm, actor, action, events, free_shot)
+	# ② 连续速射：args.mode = "rapid"，args.split 宣告每目标的骰数
+	if actor.has_trait(UnitData.TRAIT_RAPID_FIRE) and str(_args(action).get("mode", "")) == "rapid":
+		return _do_rapid_attack(state, tm, actor, action, events, free_shot)
+
+	# ③ 普通攻击（可带同组单位同时攻击同一目标）
+	var group = _group_of(state, actor, action)
+	if group == null:
+		return "invalid_group"
 	var tid := int(action.get("target", -1))
 	if not state.units.has(tid):
 		return "invalid_target"
 	var target: UnitInstance = state.units[tid]
 	if not target.is_alive():
 		return "invalid_target"
-	# attack_range 已排除友军 / 隐匿 / 视线外 / 晕眩，不要重复实现
-	if not Rules.attack_range(actor, state).has(target.position):
-		return "invalid_target"
+	for u in group:
+		# 发起者已由 max_attacks 计数器把关（火力覆盖允许两击），同伴仍按 has_attacked 判
+		if u.id != actor.id and u.has_attacked:
+			return "already_attacked"
+		# attack_range 已排除友军 / 隐匿 / 视线外 / 晕眩，不要重复实现
+		if not Rules.attack_range(u, state).has(target.position):
+			return "invalid_target"
+	var push = null
+	var raw_push = _args(action).get("push_dir")
+	if raw_push != null:
+		if not actor.has_trait(UnitData.TRAIT_UNSTOPPABLE):
+			return "bad_args"
+		push = _parse_pos(raw_push)
+		if push == null or HexGrid.DIRECTIONS.find(push) == -1:
+			return "bad_args"
 
 	# ── 校验全部通过，以下开始改状态 ──
-	tm.spend_action_point()
-	# 攻击可能连带击杀：燃烧弹/冰冻弹的范围效果、引燃的连锁死亡都发生在
-	# resolve_attack 内部。表现层只读 events，所以用「前后差集」补齐所有阵亡事件，
-	# 不能只看主目标。
+	if not free_shot:
+		tm.spend_action_point()
 	var before: Array = state.units.keys()
-	var r: Dictionary = Rules.resolve_attack(actor, target, state)
-	actor.has_attacked = true
-	# events（只给表现层，不参与规则 / 序列化；格式见 action-layer.md §七）
-	events.append({"type": "dice", "dice": r["dice"], "hits": r["hits"], "charges": r["charges"]})
-	events.append({"type": "damaged", "target": target.id, "amount": r["hits"]})
-	for id in before:
-		if not state.units.has(id):
-			events.append({"type": "died", "target": id, "killer_owner": actor.owner})
-	if r["charges"] > 0:
-		events.append({"type": "charged", "unit": actor.id, "amount": r["charges"]})
+	for u in group:
+		if not target.is_alive():
+			break
+		var bonus := Rules.unstoppable_bonus(u, target)
+		var r: Dictionary = Rules.resolve_attack(u, target, state, bonus)
+		Rules.mark_attacked(u, target)
+		events.append({"type": "dice", "unit": u.id,
+			"dice": r["dice"], "hits": r["hits"], "charges": r["charges"]})
+		events.append({"type": "damaged", "target": target.id, "amount": r["hits"]})
+		if r["charges"] > 0:
+			events.append({"type": "charged", "unit": u.id, "amount": r["charges"]})
+		# 势不可挡：命中后可以把目标推开一格
+		if push != null and r["hits"] > 0 and target.is_alive():
+			_push_target(state, target, push, events)
+	_append_deaths(state, before, actor, events)
 	return ""
 
 
-## 技能：三套闸门（归属 → 名额 → AP → can_use）全部前置，
+## 贯穿光束：方向上的所有单位（不分敌我）用同一组骰面分别结算。
+static func _do_pierce_attack(state: BattleState, tm: TurnManager, actor: UnitInstance,
+		action: Dictionary, events: Array, free_shot: bool) -> String:
+	var dir = _parse_pos(_args(action).get("dir"))
+	if dir == null or HexGrid.DIRECTIONS.find(dir) == -1:
+		return "bad_args"
+	# 直线上至少要有一个单位，否则这刀空挥（攻击必须有目标）
+	var has_target := false
+	for dist in range(1, Stats.effective_range(actor, state) + 1):
+		var c: Vector2i = actor.position + dir * dist
+		if not HexGrid.is_in_radius(c):
+			break
+		if state.has_unit_at(c):
+			has_target = true
+			break
+	if not has_target:
+		return "invalid_target"
+
+	# ── 校验通过 ──
+	if not free_shot:
+		tm.spend_action_point()
+	var before: Array = state.units.keys()
+	var r: Dictionary = Rules.line_attack(actor, dir, state)
+	actor.attacks_this_turn += 1
+	actor.has_attacked = true
+	events.append({"type": "dice", "unit": actor.id, "dice": r["dice"],
+		"hits": -1, "charges": r["charges"]})
+	for item in r["results"]:
+		events.append({"type": "damaged", "target": item["target_id"], "amount": item["hits"]})
+	_append_deaths(state, before, actor, events)
+	return ""
+
+
+## 连续速射：攻击距离 -1、攻击力 +1，掷骰前把总骰数分配给不同目标。
+## args.split = [{"target": id, "dice": n}, ...]，骰数之和必须等于 攻击力+1。
+static func _do_rapid_attack(state: BattleState, tm: TurnManager, actor: UnitInstance,
+		action: Dictionary, events: Array, free_shot: bool) -> String:
+	var raw = _args(action).get("split")
+	if typeof(raw) != TYPE_ARRAY or raw.is_empty():
+		return "bad_args"
+	var max_range := Stats.effective_range(actor, state) - 1   # 速射：攻击距离 -1
+	if max_range < 1:
+		return "invalid_target"
+	var total := Stats.effective_attack(actor, state) + 1      # 速射：攻击力 +1
+	var entries: Array = []
+	var sum := 0
+	for item in raw:
+		if typeof(item) != TYPE_DICTIONARY:
+			return "bad_args"
+		var tid := int(item.get("target", -1))
+		var n := int(item.get("dice", 0))
+		if n <= 0:
+			return "bad_args"
+		if not state.units.has(tid):
+			return "invalid_target"
+		var t: UnitInstance = state.units[tid]
+		if not t.is_alive() or t.owner == actor.owner:
+			return "invalid_target"
+		if not Rules.attack_range(actor, state, max_range).has(t.position):
+			return "invalid_target"
+		entries.append([t, n])
+		sum += n
+	if sum != total:
+		return "bad_args"
+
+	# ── 校验通过 ──
+	if not free_shot:
+		tm.spend_action_point()
+	var before: Array = state.units.keys()
+	var dice: Array = Combat.roll(total, state.rng)
+	actor.attacks_this_turn += 1
+	actor.has_attacked = true
+	var idx := 0
+	for pair in entries:
+		var t: UnitInstance = pair[0]
+		var n: int = pair[1]
+		var slice: Array = dice.slice(idx, idx + n)
+		idx += n
+		if not t.is_alive():
+			continue
+		actor.attacked_targets.append(t.id)
+		var r: Dictionary = Rules.resolve_assigned(actor, t, state, slice)
+		events.append({"type": "dice", "unit": actor.id, "dice": slice,
+			"hits": r["hits"], "charges": r["charges"]})
+		events.append({"type": "damaged", "target": t.id, "amount": r["hits"]})
+	_append_deaths(state, before, actor, events)
+	return ""
+
+
+static func _push_target(state: BattleState, target: UnitInstance, dir: Vector2i, events: Array) -> void:
+	var to: Vector2i = target.position + dir
+	if not HexGrid.is_in_radius(to) or state.has_unit_at(to):
+		return
+	var from: Vector2i = target.position
+	state.move_unit(target.id, to)
+	events.append({"type": "pushed", "unit": target.id,
+		"from": [from.x, from.y], "to": [to.x, to.y]})
+
+
+## 任何动作造成的阵亡都补 died 事件（燃烧弹 / 引燃 / 连锁都在规则层内部结算）。
+static func _append_deaths(state: BattleState, before: Array, actor: UnitInstance, events: Array) -> void:
+	for id in before:
+		if not state.units.has(id):
+			events.append({"type": "died", "target": id, "killer_owner": actor.owner})
+
+
+# ---------------------------------------------------------------- 技能
+
+## 技能：四套闸门（归属 → 名额 → AP → can_use）全部前置，
 ## 技能自身的参数校验由 Skills._apply 在改动状态前完成。
 static func _do_skill(state: BattleState, tm: TurnManager, action: Dictionary, events: Array) -> String:
 	var ar := _resolve_actor(state, action)
@@ -160,17 +382,24 @@ static func _do_skill(state: BattleState, tm: TurnManager, action: Dictionary, e
 		return ar[1]
 	var actor: UnitInstance = ar[0]
 	var skill_id := str(action.get("skill", ""))
-	# 技能必须是这个单位自己的——can_use 只查元数据，不查归属
-	if not Skills.skills_of(actor.unit_id).has(skill_id):
-		return "invalid_skill"
-	if actor.has_used_skill:
-		return "already_used_skill"
+	var group = _group_of(state, actor, action)
+	if group == null:
+		return "invalid_group"
+	# 现阶段只有自爆迅龙的「自爆」安全支持全组同时发动（无目标、无失败分支）
+	if group.size() > 1 and skill_id != "raptor_explode":
+		return "invalid_group"
+	for u in group:
+		if not Skills.instance_skills(u).has(skill_id):
+			return "invalid_skill"
+		if u.has_used_skill:
+			return "already_used_skill"
 	var meta: Dictionary = Skills.skill_meta(skill_id)
 	var cost: int = int(meta.get("ap_cost", 1))
 	if tm.current_action_points() < cost:
 		return "no_action_points"
-	if not Skills.can_use(actor, skill_id):
-		return "cannot_use_skill"   # 充能不足等（晕眩已在 _resolve_actor 拦掉）
+	for u in group:
+		if not Skills.can_use(u, skill_id):
+			return "cannot_use_skill"   # 充能不足等（晕眩已在 _resolve_actor 拦掉）
 	var args = _parse_skill_args(state, action.get("args", {}))
 	if args == null:
 		return "bad_args"
@@ -179,23 +408,22 @@ static func _do_skill(state: BattleState, tm: TurnManager, action: Dictionary, e
 	# 先执行、成功后再扣 AP：use_skill 内部保证「未生效不计费」（○ 退还、不占名额），
 	# 所以失败路径连 AP 都不会动，不需要回滚。
 	var before: Array = state.units.keys()
-	var res: Dictionary = Skills.use_skill(actor, skill_id, state, args)
-	if not res.get("ok", false):
-		return "skill_failed"
+	for u in group:
+		var res: Dictionary = Skills.use_skill(u, skill_id, state, args)
+		if not res.get("ok", false):
+			return "skill_failed"
+		events.append({"type": "skill", "unit": u.id, "skill": skill_id, "result": res})
 	tm.spend_action_points(cost)
-	events.append({"type": "skill", "unit": actor.id, "skill": skill_id, "result": res})
-	for id in before:
-		if not state.units.has(id):
-			events.append({"type": "died", "target": id, "killer_owner": actor.owner})
+	_append_deaths(state, before, actor, events)
 	return ""
 
 
 ## 把线上 args 还原成技能内部用的类型：
 ##   - target / from / to：instance_id（int）→ 存活单位实例
+##   - members：instance_id 数组 → 单位实例数组（引导激光的参战单位）
 ##   - dest / dir / dir1 / dir2：axial 数组 [q, r] → Vector2i
 ##   - amount：数字 → int
-## 其余键原样透传（vehicles/未来扩展用）。任何类型不对都返回 null，
-## 由调用方回 bad_args——绝不把线上来的野类型塞进 _apply。
+## 其余键原样透传。任何类型不对都返回 null，由调用方回 bad_args。
 static func _parse_skill_args(state: BattleState, raw) -> Variant:
 	if raw == null:
 		return {}
@@ -216,6 +444,21 @@ static func _parse_skill_args(state: BattleState, raw) -> Variant:
 				if not inst.is_alive():
 					return null
 				out[key] = inst
+			"members":
+				if typeof(v) != TYPE_ARRAY:
+					return null
+				var arr: Array = []
+				for item in v:
+					if typeof(item) != TYPE_INT and typeof(item) != TYPE_FLOAT:
+						return null
+					var mid := int(item)
+					if not state.units.has(mid):
+						return null
+					var mi: UnitInstance = state.units[mid]
+					if not mi.is_alive():
+						return null
+					arr.append(mi)
+				out[key] = arr
 			"dest", "dir", "dir1", "dir2":
 				var pos = _parse_pos(v)
 				if pos == null:

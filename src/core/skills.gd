@@ -37,6 +37,8 @@ const SKILLS := {
 	"ranger_invisible": {"unit": "wood_elf_ranger", "name": "隐匿", "kind": "active", "ap_cost": 1, "charge_cost": 1},
 	"mage_surge": {"unit": "high_elf_mage", "name": "魔力激荡", "kind": "active", "ap_cost": 1, "charge_cost": 0},
 	"druid_beast": {"unit": "druid", "name": "荒野形态", "kind": "active", "ap_cost": 1, "charge_cost": 1},
+	"prince_mirror": {"unit": "elf_prince", "name": "幻象分身", "kind": "active", "ap_cost": 1, "charge_cost": 2},
+	"lord_laser": {"unit": "mechanical_dragon_lord", "name": "引导激光", "kind": "active", "ap_cost": 1, "charge_cost": 0},
 }
 
 # 单位 -> 其技能列表
@@ -48,12 +50,13 @@ const UNIT_SKILLS := {
 	"dark_elf_paladin": ["paladin_heal"],
 	"vibranium_t_rex": ["trex_bite", "trex_trample"],
 	"gatling_thunder_dragon": ["gatling_incendiary", "gatling_frost"],
-	"mechanical_dragon_lord": ["lord_roar"],
+	"mechanical_dragon_lord": ["lord_roar", "lord_laser"],
 	"wind_pterosaur": ["pterosaur_double"],
 	"heat_factory": ["factory_produce"],
 	"druid": ["druid_summon", "druid_beast"],
 	"sword_armor_dragon": ["sword_guard"],
 	"elf_queen": ["queen_guard_song", "queen_inspire_song"],
+	"elf_prince": ["prince_mirror"],
 	"wood_elf_ranger": ["ranger_invisible"],
 	"high_elf_mage": ["mage_surge"],
 }
@@ -63,14 +66,26 @@ static func skills_of(unit_id: String) -> Array:
 	return UNIT_SKILLS.get(unit_id, [])
 
 
+## 该实例可用的技能：本卡自带 + 不屈龙魂吸收来的阵亡单位技能。
+static func instance_skills(unit: UnitInstance) -> Array:
+	var out: Array = skills_of(unit.unit_id).duplicate()
+	for uid in unit.absorbed_units:
+		for sid in skills_of(uid):
+			if not out.has(sid):
+				out.append(sid)
+	return out
+
+
 static func skill_meta(skill_id: String) -> Dictionary:
 	return SKILLS.get(skill_id, {})
 
 
-## 前置检查：技能存在、未晕眩、本回合未用过技能、充能足够。
+## 前置检查：技能存在且属于该实例、未晕眩、本回合未用过技能、充能足够。
 static func can_use(unit: UnitInstance, skill_id: String) -> bool:
 	var meta: Dictionary = SKILLS.get(skill_id, {})
 	if meta.is_empty():
+		return false
+	if not instance_skills(unit).has(skill_id):
 		return false
 	if unit.has_status(UnitInstance.STATUS_STUN):
 		return false  # 晕眩/震慑/失能：无法行动
@@ -128,6 +143,8 @@ static func _apply(unit: UnitInstance, skill_id: String, state: BattleState, arg
 		"ranger_invisible": return _ranger_invisible(unit, state, args)
 		"mage_surge": return _mage_surge(unit, state, args)
 		"druid_beast": return _druid_beast(unit, state, args)
+		"prince_mirror": return _prince_mirror(unit, state, args)
+		"lord_laser": return _lord_laser(unit, state, args)
 	return {"ok": false, "error": "技能未实现"}
 
 
@@ -430,6 +447,76 @@ static func _druid_beast(unit: UnitInstance, state: BattleState, args: Dictionar
 	unit.add_status(UnitInstance.STATUS_BEAST, -1)
 	unit.charges = mini(unit.charges + 2, BattleState.MAX_CHARGES)
 	return {"ok": true}
+
+
+## 幻象分身：消耗 2○，在相邻空位造一个移速/攻击相同、❤1 的幻象（场上最多 1 个）。
+## 幻象与本体共享行动点（`UnitData.SHARE_AP` 的 prince 组），本体阵亡随之消散。
+static func _prince_mirror(unit: UnitInstance, state: BattleState, args: Dictionary) -> Dictionary:
+	if unit.is_illusion:
+		return {"ok": false, "error": "幻象不能再分身"}
+	for u in state.units.values():
+		if u.owner == unit.owner and u.is_illusion:
+			return {"ok": false, "error": "场上已有幻象分身"}
+	var pos = null
+	for nb in HexGrid.neighbours(unit.position):
+		if HexGrid.is_in_radius(nb) and not state.has_unit_at(nb):
+			pos = nb
+			break
+	if pos == null:
+		return {"ok": false, "error": "相邻没有空位"}
+	var id: int = state.spawn_unit("elf_prince", unit.owner, pos)
+	var ill: UnitInstance = state.units[id]
+	ill.is_illusion = true
+	ill.hp = 1
+	ill.add_status(UnitInstance.STATUS_ILLUSION, -1)
+	return {"ok": true, "illusion": id}
+
+
+## 引导激光：锁定视线内 3 格的一个敌方单位，本回合所有能攻击它的己方单位
+## 用这 1 个行动点同时开火，每个攻击独立结算。
+## args.target 必须是敌方单位；args.members 可显式指定参战单位，
+## 省略时自动取「所有能攻击该目标且本回合还没攻击过」的己方单位。
+static func _lord_laser(unit: UnitInstance, state: BattleState, args: Dictionary) -> Dictionary:
+	var target: UnitInstance = args.get("target")
+	if target == null or target.owner == unit.owner or not target.is_alive():
+		return {"ok": false, "error": "目标无效"}
+	var d: int = HexGrid.distance(unit.position, target.position)
+	if d < 1 or d > 3:
+		return {"ok": false, "error": "目标须在 3 格内"}
+	if not HexGrid.has_line_of_sight(unit.position, target.position, state.occupancy):
+		return {"ok": false, "error": "目标不在视线内"}
+	var members: Array = []
+	var raw = args.get("members")
+	if raw != null:
+		if typeof(raw) != TYPE_ARRAY:
+			return {"ok": false, "error": "参战单位列表无效"}
+		for m in raw:
+			var inst: UnitInstance = m
+			if inst == null or inst.owner != unit.owner or not inst.is_alive():
+				return {"ok": false, "error": "参战单位无效"}
+			if inst.has_attacked or inst.attacks_this_turn > 0:
+				return {"ok": false, "error": "参战单位本回合已攻击过"}
+			if not Rules.attack_range(inst, state).has(target.position):
+				return {"ok": false, "error": "参战单位打不到目标"}
+			members.append(inst)
+	else:
+		for u in state.units.values():
+			if u.owner == unit.owner and u.is_alive() and not u.has_attacked \
+					and not u.has_status(UnitInstance.STATUS_STUN) \
+					and Rules.attack_range(u, state).has(target.position):
+				members.append(u)
+	if members.is_empty():
+		return {"ok": false, "error": "没有能攻击该目标的己方单位"}
+	# 参战顺序决定骰序，必须按 id 固定，不能依赖字典遍历顺序
+	members.sort_custom(func(a, b): return a.id < b.id)
+	var shots: Array = []
+	for m in members:
+		if not target.is_alive() or not state.units.has(target.id):
+			break
+		var r: Dictionary = Rules.resolve_attack(m, target, state)
+		Rules.mark_attacked(m, target)   # 参战即消耗该单位本回合的攻击行动
+		shots.append({"unit": m.id, "hits": r["hits"], "killed": r["killed"]})
+	return {"ok": true, "shots": shots}
 
 
 # ---------------------------------------------------------------- 公共工具

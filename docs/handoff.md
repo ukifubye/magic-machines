@@ -1,6 +1,6 @@
 # 交接：下次从这里继续
 
-> 更新于 2026-12-09。分支 `main`，**530 项断言全绿**（R4.3 skill 完成）。
+> 更新于 2026-12-09。分支 `main`，**604 项断言全绿**（R3 技能全部完成）。
 > 这份文档只回答一个问题：**下次打开项目，从哪一行接着写。**
 
 ## 一、一分钟恢复上下文
@@ -21,15 +21,17 @@ for t in test_all test_r1 test_r2 test_r3 test_fixes test_r4; do
 done
 ```
 
-期望：87 / 65 / 19 / 119 / 111 / 129。
+期望：87 / 65 / 19 / 193 / 111 / 129。
 
 ## 二、停在哪
 
-**R4 动作层只剩序列化**：
+**R3 技能全部完成**（24 主动 + 17 被动），**R4 动作层只剩序列化**：
 
 - `src/core/action_layer.gd` —— `ActionLayer.apply_action()` 是唯一改动 `BattleState` 的公共入口
 - 已接入 `move` / `attack` / `skill` / `pass` / `end_turn`（R4.1–R4.4 全部落地）
 - 胜负接线完成：`state.game_over` / `state.winner` / `BattleState.all_bosses_deployed()`
+- 本批把被动从「按 unit_id 硬编码」改成了 **trait 表**（`UnitData.TRAITS`），
+  不屈龙魂才能动态获得阵亡单位的 △ / ★
 
 `skill` 的闸门顺序（`_do_skill`）：归属 `invalid_skill` → `already_used_skill`
 → AP（`meta.ap_cost`）→ `Skills.can_use` → `_parse_skill_args` → 执行。
@@ -81,9 +83,9 @@ D → from_dict → 快照 dict D2
 | 2 | ~~R4.2 attack~~ ✅ | `action-layer.md` §十 | 94 项 |
 | 3 | ~~R4.3 skill~~ ✅ | `action-layer.md` §十 | 129 项（含技能闸门 / args 过线 / 事件） |
 | 4 | R4.5 序列化 | `action-layer.md` §九 | 上面 §三 就是实现清单 |
-| 5 | R3 剩余 10 技能 | `r3-progress.md` §三 | 其中 5 个依赖共享行动点（`args.members` 钩子已留），建议排在 R4 之后 |
-| 6 | 开局装配层（新） | `engine-gaps.md` §四 | 目前**没有任何代码**从部署阶段走到 `begin_turn`，一盘游戏跑不起来 |
-| 7 | R5 表现层 | `roadmap.md` | `scenes/main.gd` 仍是 M0 灰盒，等 R4 接口稳定 |
+| 5 | ~~R3 剩余 10 技能~~ ✅ | `r3-progress.md` §三 | 全部完成（193 项，含共享行动点 / trait 化 / 不屈龙魂） |
+| 6 | 开局装配层（新） | `todo.md` T2 | 目前**没有任何代码**从部署阶段走到 `begin_turn`，一盘游戏跑不起来 |
+| 7 | R5 表现层 | `todo.md` T3 | `scenes/main.gd` 仍是 M0 灰盒，等 R4 接口稳定 |
 | 8 | R6 联网 | `roadmap.md` | WebSocket；动作层已定，协议可直接复用 |
 
 `engine-gaps.md` §三 还有 4 条已知不一致，优先级低于上面。
@@ -101,6 +103,11 @@ D → from_dict → 快照 dict D2
    `_do_skill` 里先按 `Skills.skills_of(actor.unit_id)` 过滤，否则任意单位都能放任意技能。
 8. **改 `deal_damage` 返回值要顺手改全部调用方**：`deal_damage()` 仍返回 bool，
    「实际伤害」走 `deal_damage_ex()["actual"]`——战意汹涌按它记 ○。
+9. **`trait` 是 GDScript 关键字**，不能当参数名用（会报 Expected parameter name）。用 `trait_id`。
+10. **共享行动点用 `args.group`，技能自己的单位列表用 `args.members`**，两者不要混用。
+11. **`resolve_attack` 不打「已攻击」标记**：★撕咬 / 引导激光也走这条管线，
+    但「攻击」和「技能」是两种独立行动。标记只在 `_do_attack` 里打。
+12. **新增被动一律走 `UnitData.TRAITS`**，别再写 `unit_id ==`；否则不屈龙魂吸收不到。
 
 ## 六、提交约定
 
