@@ -104,6 +104,7 @@ func reset_action_flags() -> void:
 		inst.has_moved = false
 		inst.has_attacked = false
 		inst.has_used_skill = false
+		inst.damage_reduced_this_turn = false
 
 
 ## 主将是否还活着（未部署返回 false）。

@@ -99,6 +99,9 @@ static func resolve_attack(attacker: UnitInstance, defender: UnitInstance, state
 	# 中毒：每次受到伤害时伤害额外 +1
 	if defender.has_status(UnitInstance.STATUS_POISON):
 		hits += 1
+	# 魔力激荡：额外伤害
+	hits += attacker.surge
+	attacker.surge = 0
 	var killed := deal_damage(state, defender, hits, attacker.owner)
 	Triggers.on_dealt_damage(state, attacker, hits)
 	attacker.remove_status(UnitInstance.STATUS_INVISIBLE)  # 攻击解除隐匿
@@ -116,7 +119,20 @@ static func resolve_attack(attacker: UnitInstance, defender: UnitInstance, state
 
 ## 造成伤害；击杀则走统一死亡结算。返回是否击杀。
 static func deal_damage(state: BattleState, target: UnitInstance, amount: int, owner: int) -> bool:
-	var actual := maxi(amount - Stats.damage_reduction(state, target), 0)
+	var actual := amount
+	# 荒野形态：每个○抵消 1 点伤害；○耗尽自动解除形态
+	if target.has_status(UnitInstance.STATUS_BEAST):
+		var blocked := mini(target.charges, actual)
+		actual -= blocked
+		target.charges -= blocked
+		if target.charges <= 0:
+			target.remove_status(UnitInstance.STATUS_BEAST)
+	# 常规减伤（guard + 守护光环首伤-1）
+	var dr := Stats.damage_reduction(state, target)
+	actual = maxi(actual - dr["red"], 0)
+	if dr["aura_paladin"] != null:
+		target.damage_reduced_this_turn = true
+		_add_charge(dr["aura_paladin"], 1)  # 圣武士 +1○
 	target.hp -= actual
 	target.damaged_this_round = true
 	Triggers.on_damaged(state, target)

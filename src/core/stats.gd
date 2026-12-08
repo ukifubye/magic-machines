@@ -11,6 +11,8 @@ const HexGrid = preload("res://src/core/hex_grid.gd")
 
 ## 有效移速 = 基础 + 状态（中毒/移速±）+ 光环（加速领域）。
 static func effective_move(unit: UnitInstance, state: BattleState) -> int:
+	if unit.has_status(UnitInstance.STATUS_BEAST):
+		return 3  # 荒野形态：熊
 	var m := unit.effective_move()
 	# 加速领域：2 格内己方传送门 → 生命单位移速 +1
 	if unit.is_living() and _has_friendly(state, unit, "space_portal", 2):
@@ -20,6 +22,8 @@ static func effective_move(unit: UnitInstance, state: BattleState) -> int:
 
 ## 有效攻击力 = 基础 + 状态（攻击±）。
 static func effective_attack(unit: UnitInstance, state: BattleState) -> int:
+	if unit.has_status(UnitInstance.STATUS_BEAST):
+		return 4  # 荒野形态：熊
 	var a := unit.base_attack()
 	if unit.has_status(UnitInstance.STATUS_ATK_DOWN):
 		a -= 1
@@ -38,18 +42,31 @@ static func effective_range(unit: UnitInstance, state: BattleState) -> int:
 	return maxi(r, 1)
 
 
-## 伤害减免（玄武力场的 guard；守护光环的「首次受伤-1」待实现）。
-static func damage_reduction(state: BattleState, target: UnitInstance) -> int:
+## 伤害减免（玄武力场的 guard + 守护光环的「首伤-1」）。
+## 返回 {red: 减伤量, aura_paladin: 触发光环的圣武士实例或 null}。
+static func damage_reduction(state: BattleState, target: UnitInstance) -> Dictionary:
 	var red := 0
+	var aura_paladin: UnitInstance = null
 	if target.has_status(UnitInstance.STATUS_GUARD):
 		red += 1
-	return red
+	# 守护光环：2 格内友方圣武士，本回合首次受伤 -1
+	if not target.damage_reduced_this_turn:
+		var p := _find_friendly(state, target, "dark_elf_paladin", 2)
+		if p != null:
+			red += 1
+			aura_paladin = p
+	return {"red": red, "aura_paladin": aura_paladin}
+
+
+## 目标单位在 radius 格内的己方 source_id 单位（返回实例或 null）。
+static func _find_friendly(state: BattleState, unit: UnitInstance, source_id: String, radius: int) -> UnitInstance:
+	for other in state.units.values():
+		if other.id != unit.id and other.owner == unit.owner and other.unit_id == source_id:
+			if HexGrid.distance(unit.position, other.position) <= radius:
+				return other
+	return null
 
 
 ## 目标单位在 radius 格内是否有己方的 source_id 单位。
 static func _has_friendly(state: BattleState, unit: UnitInstance, source_id: String, radius: int) -> bool:
-	for other in state.units.values():
-		if other.id != unit.id and other.owner == unit.owner and other.unit_id == source_id:
-			if HexGrid.distance(unit.position, other.position) <= radius:
-				return true
-	return false
+	return _find_friendly(state, unit, source_id, radius) != null

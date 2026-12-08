@@ -44,6 +44,9 @@ func _initialize() -> void:
 	_test_turn_triggers()
 	_test_invisible()
 	_test_precision_shot()
+	_test_paladin_aura()
+	_test_mage_surge()
+	_test_druid_beast()
 	_report()
 
 
@@ -592,6 +595,78 @@ func _test_precision_shot() -> void:
 	st.spawn_unit("elf_prince", 1, Vector2i(2, 0))      # 敌人
 	var atk: Dictionary = Rules.attack_range(ranger, st)
 	_ok(atk.has(Vector2i(2, 0)), "精准抛射：无视视线可攻击")
+
+
+# ---------------------------------------------------------------- 守护光环
+
+func _test_paladin_aura() -> void:
+	_section = "paladin_aura"
+	var st := BattleState.new(7)
+	st.add_player(UnitData.RACE_ELF)
+	st.add_player(UnitData.RACE_DRAGON)
+	st.spawn_unit("elf_queen", 0, Vector2i(0, 5))
+	st.spawn_unit("mechanical_dragon_lord", 1, Vector2i(0, -5))
+	var pal_id := st.spawn_unit("dark_elf_paladin", 0, Vector2i(1, 0))
+	var pal: UnitInstance = st.units[pal_id]
+	var ally_id := st.spawn_unit("wood_elf_ranger", 0, Vector2i(0, 1))
+	var ally: UnitInstance = st.units[ally_id]
+	var ally_hp := ally.hp
+	Rules.deal_damage(st, ally, 1, 1)
+	_eq(ally.hp, ally_hp, "守护光环：首伤 1 点被抵消")
+	_eq(pal.charges, 1, "圣武士触发光环 +1○")
+	Rules.deal_damage(st, ally, 1, 1)
+	_eq(ally.hp, ally_hp - 1, "第二次受伤不减")
+
+
+# ---------------------------------------------------------------- 魔力激荡
+
+func _test_mage_surge() -> void:
+	_section = "mage_surge"
+	var st := BattleState.new(7)
+	st.add_player(UnitData.RACE_ELF)
+	st.add_player(UnitData.RACE_DRAGON)
+	st.spawn_unit("elf_queen", 0, Vector2i(0, 5))
+	st.spawn_unit("mechanical_dragon_lord", 1, Vector2i(0, -5))
+	var mage_id := st.spawn_unit("high_elf_mage", 0, Vector2i(1, 1))
+	var mage: UnitInstance = st.units[mage_id]
+	mage.charges = 2
+	var r: Dictionary = Skills.use_skill(mage, "mage_surge", st, {"amount": 2})
+	_ok(r["ok"], "魔力激荡成功")
+	_eq(mage.charges, 0, "消耗 2○")
+	_eq(mage.surge, 2, "surge = 2")
+	var enemy_id := st.spawn_unit("scavenger_wyrm", 1, Vector2i(2, 1))
+	var enemy: UnitInstance = st.units[enemy_id]
+	var enemy_hp := enemy.hp
+	var res: Dictionary = Rules.resolve_attack(mage, enemy, st)
+	_eq(mage.surge, 0, "surge 已消耗")
+	_eq(enemy.hp, enemy_hp - res["hits"], "伤害含 surge")
+
+
+# ---------------------------------------------------------------- 荒野形态
+
+func _test_druid_beast() -> void:
+	_section = "druid_beast"
+	var st := BattleState.new(7)
+	st.add_player(UnitData.RACE_ELF)
+	st.add_player(UnitData.RACE_DRAGON)
+	st.spawn_unit("elf_queen", 0, Vector2i(0, 5))
+	st.spawn_unit("mechanical_dragon_lord", 1, Vector2i(0, -5))
+	var druid_id := st.spawn_unit("druid", 0, Vector2i(1, 1))
+	var druid: UnitInstance = st.units[druid_id]
+	_eq(druid.charges, 2, "自然之力：开局 2○")
+	var r: Dictionary = Skills.use_skill(druid, "druid_beast", st, {})
+	_ok(r["ok"], "荒野形态成功")
+	_ok(druid.has_status(UnitInstance.STATUS_BEAST), "进入熊形态")
+	_eq(Stats.effective_move(druid, st), 3, "熊移速 3")
+	_eq(Stats.effective_attack(druid, st), 4, "熊攻击 4")
+	_eq(druid.charges, 3, "变身净 +1○（2-1+2=3）")
+	var hp := druid.hp
+	Rules.deal_damage(st, druid, 2, 1)
+	_eq(druid.hp, hp, "○盾抵消 2 伤害")
+	_eq(druid.charges, 1, "消耗 2○（3→1）")
+	Rules.deal_damage(st, druid, 2, 1)
+	_eq(druid.charges, 0, "○耗尽")
+	_ok(not druid.has_status(UnitInstance.STATUS_BEAST), "○耗尽解除荒野形态")
 
 
 # ---------------------------------------------------------------- 汇总

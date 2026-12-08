@@ -35,6 +35,8 @@ const SKILLS := {
 	"queen_guard_song": {"unit": "elf_queen", "name": "守御之歌", "kind": "active", "ap_cost": 1, "charge_cost": 1},
 	"queen_inspire_song": {"unit": "elf_queen", "name": "鼓舞之歌", "kind": "active", "ap_cost": 1, "charge_cost": 1},
 	"ranger_invisible": {"unit": "wood_elf_ranger", "name": "隐匿", "kind": "active", "ap_cost": 1, "charge_cost": 1},
+	"mage_surge": {"unit": "high_elf_mage", "name": "魔力激荡", "kind": "active", "ap_cost": 1, "charge_cost": 0},
+	"druid_beast": {"unit": "druid", "name": "荒野形态", "kind": "active", "ap_cost": 1, "charge_cost": 1},
 }
 
 # 单位 -> 其技能列表
@@ -49,10 +51,11 @@ const UNIT_SKILLS := {
 	"mechanical_dragon_lord": ["lord_roar"],
 	"wind_pterosaur": ["pterosaur_double"],
 	"heat_factory": ["factory_produce"],
-	"druid": ["druid_summon"],
+	"druid": ["druid_summon", "druid_beast"],
 	"sword_armor_dragon": ["sword_guard"],
 	"elf_queen": ["queen_guard_song", "queen_inspire_song"],
 	"wood_elf_ranger": ["ranger_invisible"],
+	"high_elf_mage": ["mage_surge"],
 }
 
 
@@ -104,6 +107,8 @@ static func use_skill(unit: UnitInstance, skill_id: String, state: BattleState, 
 		"queen_guard_song": return _queen_guard_song(unit, state, args)
 		"queen_inspire_song": return _queen_inspire_song(unit, state, args)
 		"ranger_invisible": return _ranger_invisible(unit, state, args)
+		"mage_surge": return _mage_surge(unit, state, args)
+		"druid_beast": return _druid_beast(unit, state, args)
 	return {"ok": false, "error": "技能未实现"}
 
 
@@ -355,6 +360,27 @@ static func _queen_inspire_song(unit: UnitInstance, state: BattleState, args: Di
 ## 隐匿：进入隐匿状态（不可被选中、不挡视线），直到下次攻击。
 static func _ranger_invisible(unit: UnitInstance, state: BattleState, args: Dictionary) -> Dictionary:
 	unit.add_status(UnitInstance.STATUS_INVISIBLE, -1)
+	return {"ok": true}
+
+
+## 魔力激荡：消耗 X○，使下次攻击额外造成 X 点伤害。
+static func _mage_surge(unit: UnitInstance, state: BattleState, args: Dictionary) -> Dictionary:
+	var x: int = args.get("amount", 0)
+	if x <= 0:
+		return {"ok": false, "error": "数量无效"}
+	if x > unit.charges:
+		return {"ok": false, "error": "充能不足"}
+	unit.charges -= x
+	unit.surge = x
+	return {"ok": true}
+
+
+## 荒野形态：变成熊（移速3 攻击4），立刻获得 2○；○可挡伤，耗尽自动解除。
+static func _druid_beast(unit: UnitInstance, state: BattleState, args: Dictionary) -> Dictionary:
+	if unit.has_status(UnitInstance.STATUS_BEAST):
+		return {"ok": false, "error": "已在荒野形态"}
+	unit.add_status(UnitInstance.STATUS_BEAST, -1)
+	unit.charges = mini(unit.charges + 2, BattleState.MAX_CHARGES)
 	return {"ok": true}
 
 

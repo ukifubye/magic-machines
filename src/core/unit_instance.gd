@@ -23,6 +23,7 @@ const STATUS_MOVE_DOWN := "move_down"    # 移速 -1
 const STATUS_RANGE_UP := "range_up"      # 远程攻击距离 +1
 const STATUS_RANGE_DOWN := "range_down"  # 远程攻击距离 -1
 const STATUS_GUARD := "guard"            # 每次受伤 -1
+const STATUS_BEAST := "beast"            # 荒野形态：熊（移速3 攻击4，○可挡伤）
 
 var id: int                 # 实例唯一 id
 var unit_id: String         # UnitData.UNITS 的 key
@@ -35,6 +36,8 @@ var has_moved: bool         # 本回合是否已移动
 var has_attacked: bool      # 本回合是否已攻击
 var has_used_skill: bool    # 本回合是否已发动 ★技能
 var damaged_this_round: bool  # 本回合是否受过伤（蓄能用）
+var damage_reduced_this_turn: bool  # 本回合守护光环是否已减伤（首伤-1）
+var surge: int = 0           # 魔力激荡：下次攻击额外伤害
 
 
 func _init(p_id: int, p_unit_id: String, p_owner: int, p_position: Vector2i) -> void:
@@ -49,6 +52,8 @@ func _init(p_id: int, p_unit_id: String, p_owner: int, p_position: Vector2i) -> 
 	has_attacked = false
 	has_used_skill = false
 	damaged_this_round = false
+	damage_reduced_this_turn = false
+	surge = 0
 
 
 func is_alive() -> bool:
