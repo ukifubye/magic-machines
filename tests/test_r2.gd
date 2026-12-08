@@ -99,14 +99,13 @@ func _test_attack_range() -> void:
 	_ok(rr.has(Vector2i(4, 1)), "远程射程内直线可见可攻击")
 	_ok(not rr.has(Vector2i(5, 1)), "远程不能超射程")
 
-	# 视线被阻挡：在 (2,1) 放单位（前面 sword 已占 (1,1) 是友军？）
-	# 换个干净场景测视线：游侠在 (0,0)，敌方 (3,0)，中间 (1,0) 有单位
+	# 视线被阻挡：机炮雷龙（远程，无精准抛射）在 (0,0)，敌方 (3,0)，中间 (1,0) 有单位
 	var st2 := _mk_state()
-	var ranger2_id := st2.spawn_unit("wood_elf_ranger", 0, Vector2i(0, 0))
-	var ranger2: UnitInstance = st2.units[ranger2_id]
+	var gun2_id := st2.spawn_unit("gatling_thunder_dragon", 0, Vector2i(0, 0))
+	var gun2: UnitInstance = st2.units[gun2_id]
 	st2.spawn_unit("scavenger_wyrm", 0, Vector2i(1, 0))  # 阻挡
 	var target2_id := st2.spawn_unit("high_elf_mage", 1, Vector2i(3, 0))
-	var rr2: Dictionary = Rules.attack_range(ranger2, st2)
+	var rr2: Dictionary = Rules.attack_range(gun2, st2)
 	_ok(not rr2.has(Vector2i(3, 0)), "视线被阻挡不可攻击")
 
 

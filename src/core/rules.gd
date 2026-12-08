@@ -48,17 +48,20 @@ static func move_range(unit: UnitInstance, state: BattleState) -> Dictionary:
 
 
 ## 攻击范围：可攻击的敌方单位所在格。近战=相邻；远程=1..3 格且视线内。
+## 精准抛射（游侠）不受视线限制；隐匿单位不可被选中、也不阻挡视线。
 static func attack_range(unit: UnitInstance, state: BattleState) -> Dictionary:
 	var attack_type: String = UnitData.get_unit(unit.unit_id).get("attack_type", "melee")
 	var result := {}
+	var ignore_los: bool = unit.unit_id == "wood_elf_ranger"  # 精准抛射
 	if attack_type == "melee":
 		for nb in HexGrid.neighbours(unit.position):
 			if state.has_unit_at(nb):
 				var t: UnitInstance = state.get_unit_at(nb)
-				if t.owner != unit.owner:
+				if t.owner != unit.owner and not t.has_status(UnitInstance.STATUS_INVISIBLE):
 					result[nb] = true
 	else:
 		var max_range := Stats.effective_range(unit, state)
+		var blockers := {} if ignore_los else _blockers(state)
 		for c in HexGrid.cells_within(unit.position, max_range):
 			var d: int = HexGrid.distance(unit.position, c)
 			if d < 1 or d > max_range:
@@ -68,10 +71,22 @@ static func attack_range(unit: UnitInstance, state: BattleState) -> Dictionary:
 			var t: UnitInstance = state.get_unit_at(c)
 			if t.owner == unit.owner:
 				continue
-			if not HexGrid.has_line_of_sight(unit.position, c, state.occupancy):
+			if t.has_status(UnitInstance.STATUS_INVISIBLE):
+				continue  # 隐匿不可被选中
+			if not ignore_los and not HexGrid.has_line_of_sight(unit.position, c, blockers):
 				continue
 			result[c] = true
 	return result
+
+
+## 不阻挡视线的占位表（排除隐匿单位）。
+static func _blockers(state: BattleState) -> Dictionary:
+	var b := {}
+	for pos in state.occupancy.keys():
+		var u: UnitInstance = state.get_unit_at(pos)
+		if u != null and not u.has_status(UnitInstance.STATUS_INVISIBLE):
+			b[pos] = true
+	return b
 
 
 ## 结算一次攻击：掷骰、命中、中毒加成、伤害、击杀、充能、增益扩散。
@@ -86,6 +101,7 @@ static func resolve_attack(attacker: UnitInstance, defender: UnitInstance, state
 		hits += 1
 	var killed := deal_damage(state, defender, hits, attacker.owner)
 	Triggers.on_dealt_damage(state, attacker, hits)
+	attacker.remove_status(UnitInstance.STATUS_INVISIBLE)  # 攻击解除隐匿
 	# 充能：白色骰 → 攻击者
 	if r["charges"] > 0:
 		_add_charge(attacker, r["charges"])
@@ -137,6 +153,7 @@ static func line_attack(attacker: UnitInstance, dir: Vector2i, state: BattleStat
 		var killed := deal_damage(state, t, hits, attacker.owner)
 		Triggers.on_dealt_damage(state, attacker, hits)
 		results.append({"target_id": t.id, "hits": hits, "killed": killed})
+	attacker.remove_status(UnitInstance.STATUS_INVISIBLE)  # 攻击解除隐匿
 	return {"dice": dice, "charges": charges, "results": results}
 
 

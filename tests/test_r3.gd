@@ -42,6 +42,8 @@ func _initialize() -> void:
 	_test_queen_songs()
 	_test_damage_triggers()
 	_test_turn_triggers()
+	_test_invisible()
+	_test_precision_shot()
 	_report()
 
 
@@ -556,6 +558,40 @@ func _test_turn_triggers() -> void:
 	_eq(factory.charges, 1, "蓄能：受伤则不 +1○")
 	Triggers.on_turn_end(st, 1)
 	_eq(mage.charges, 1, "魔力法球：未攻击 → +1○")
+
+
+# ---------------------------------------------------------------- 隐匿
+
+func _test_invisible() -> void:
+	_section = "invisible"
+	var st := _mk_state()
+	var ranger_id := st.spawn_unit("wood_elf_ranger", 0, Vector2i(1, 1))
+	var ranger: UnitInstance = st.units[ranger_id]
+	ranger.charges = 3
+	var enemy_id := st.spawn_unit("scavenger_wyrm", 1, Vector2i(2, 1))
+	var enemy: UnitInstance = st.units[enemy_id]
+	var r: Dictionary = Skills.use_skill(ranger, "ranger_invisible", st, {})
+	_ok(r["ok"], "隐匿成功")
+	_ok(ranger.has_status(UnitInstance.STATUS_INVISIBLE), "进入隐匿状态")
+	# 敌方无法选中隐匿单位
+	var atk: Dictionary = Rules.attack_range(enemy, st)
+	_ok(not atk.has(Vector2i(1, 1)), "隐匿单位不可被选中")
+	# 攻击解除隐匿
+	var res: Dictionary = Rules.resolve_attack(ranger, enemy, st)
+	_ok(not ranger.has_status(UnitInstance.STATUS_INVISIBLE), "攻击后解除隐匿")
+
+
+# ---------------------------------------------------------------- 精准抛射
+
+func _test_precision_shot() -> void:
+	_section = "precision_shot"
+	var st := _mk_state()
+	var ranger_id := st.spawn_unit("wood_elf_ranger", 0, Vector2i(0, 0))
+	var ranger: UnitInstance = st.units[ranger_id]
+	st.spawn_unit("scavenger_wyrm", 0, Vector2i(1, 0))  # 友军阻挡视线
+	st.spawn_unit("elf_prince", 1, Vector2i(2, 0))      # 敌人
+	var atk: Dictionary = Rules.attack_range(ranger, st)
+	_ok(atk.has(Vector2i(2, 0)), "精准抛射：无视视线可攻击")
 
 
 # ---------------------------------------------------------------- 汇总

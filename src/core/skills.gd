@@ -34,6 +34,7 @@ const SKILLS := {
 	"sword_guard": {"unit": "sword_armor_dragon", "name": "玄武力场", "kind": "active", "ap_cost": 1, "charge_cost": 1},
 	"queen_guard_song": {"unit": "elf_queen", "name": "守御之歌", "kind": "active", "ap_cost": 1, "charge_cost": 1},
 	"queen_inspire_song": {"unit": "elf_queen", "name": "鼓舞之歌", "kind": "active", "ap_cost": 1, "charge_cost": 1},
+	"ranger_invisible": {"unit": "wood_elf_ranger", "name": "隐匿", "kind": "active", "ap_cost": 1, "charge_cost": 1},
 }
 
 # 单位 -> 其技能列表
@@ -51,6 +52,7 @@ const UNIT_SKILLS := {
 	"druid": ["druid_summon"],
 	"sword_armor_dragon": ["sword_guard"],
 	"elf_queen": ["queen_guard_song", "queen_inspire_song"],
+	"wood_elf_ranger": ["ranger_invisible"],
 }
 
 
@@ -101,6 +103,7 @@ static func use_skill(unit: UnitInstance, skill_id: String, state: BattleState, 
 		"sword_guard": return _sword_guard(unit, state, args)
 		"queen_guard_song": return _queen_guard_song(unit, state, args)
 		"queen_inspire_song": return _queen_inspire_song(unit, state, args)
+		"ranger_invisible": return _ranger_invisible(unit, state, args)
 	return {"ok": false, "error": "技能未实现"}
 
 
@@ -347,6 +350,12 @@ static func _queen_inspire_song(unit: UnitInstance, state: BattleState, args: Di
 			t.add_status(UnitInstance.STATUS_RANGE_UP, 2)
 			hit += 1
 	return {"ok": true, "hit": hit}
+
+
+## 隐匿：进入隐匿状态（不可被选中、不挡视线），直到下次攻击。
+static func _ranger_invisible(unit: UnitInstance, state: BattleState, args: Dictionary) -> Dictionary:
+	unit.add_status(UnitInstance.STATUS_INVISIBLE, -1)
+	return {"ok": true}
 
 
 # ---------------------------------------------------------------- 公共工具
