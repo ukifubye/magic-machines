@@ -98,3 +98,18 @@ static func has_line_of_sight(a: Vector2i, b: Vector2i, occupied: Dictionary) ->
 		if occupied.has(c):
 			return false
 	return true
+
+
+## 锥形：以 origin 为顶点、朝方向 d 的 2 格深锥形。
+## 第一层 2 格 + 第二层 3 格 = 5 格（不含顶点，不保证在棋盘内，调用方过滤）。
+## d 必须是 6 个方向之一。
+static func cone(origin: Vector2i, d: Vector2i) -> Array:
+	var idx := DIRECTIONS.find(d)
+	if idx == -1:
+		return []
+	var d1: Vector2i = DIRECTIONS[idx]
+	var d2: Vector2i = DIRECTIONS[(idx + 1) % 6]
+	return [
+		origin + d1, origin + d2,
+		origin + d1 + d1, origin + d1 + d2, origin + d2 + d2,
+	]

@@ -106,6 +106,38 @@ static func deal_damage(state: BattleState, target: UnitInstance, amount: int, o
 	return false
 
 
+## 直线贯穿攻击：朝方向 dir，射程内（1..3）所有单位（不分敌我、无视视线）
+## 用同一组骰面分别结算；白色骰充能只给攻击者一次。
+static func line_attack(attacker: UnitInstance, dir: Vector2i, state: BattleState) -> Dictionary:
+	var dice: Array = Combat.roll(attacker.base_attack(), state.rng)
+	var charges := 0
+	for d in dice:
+		if d == UnitData.DieColor.WHITE:
+			charges += 1
+	if charges > 0:
+		_add_charge(attacker, charges)
+	var results: Array = []
+	for dist in range(1, UnitData.RANGED_MAX_RANGE + 1):
+		var c: Vector2i = attacker.position + dir * dist
+		if not HexGrid.is_in_radius(c):
+			break
+		var t: UnitInstance = state.get_unit_at(c)
+		if t == null:
+			continue
+		var hits := 0
+		for d in dice:
+			if d == UnitData.DieColor.BLACK or d == t.color():
+				hits += 1
+		if t.has_status(UnitInstance.STATUS_POISON):
+			hits += 1
+		t.hp -= hits
+		var killed := not t.is_alive()
+		if killed:
+			on_unit_death(state, t.id, attacker.owner)
+		results.append({"target_id": t.id, "hits": hits, "killed": killed})
+	return {"dice": dice, "charges": charges, "results": results}
+
+
 ## 统一死亡结算：移除 + 击杀方主将 +1○（敌方才算）+ 引燃连锁。
 ## 引燃（自爆迅龙）伤害归于「迅龙自身」，连锁死亡各自记到对应主将。
 static func on_unit_death(state: BattleState, dead_id: int, killer_owner: int) -> void:
@@ -142,7 +174,7 @@ static func _fire_aoe(state: BattleState, defender: UnitInstance, owner: int) ->
 		deal_damage(state, defender, 1, owner)
 	for nb in HexGrid.neighbours(defender.position):
 		var u: UnitInstance = state.get_unit_at(nb)
-		if u != null and u.owner != owner:
+		if u != null:
 			deal_damage(state, u, 1, owner)
 
 
@@ -151,7 +183,7 @@ static func _frost_aoe(state: BattleState, defender: UnitInstance, owner: int) -
 		defender.add_status(UnitInstance.STATUS_ROOT, 1)
 	for nb in HexGrid.neighbours(defender.position):
 		var u: UnitInstance = state.get_unit_at(nb)
-		if u != null and u.owner != owner:
+		if u != null:
 			u.add_status(UnitInstance.STATUS_ROOT, 1)
 
 

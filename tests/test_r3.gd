@@ -28,6 +28,10 @@ func _initialize() -> void:
 	_test_gatling_buffs()
 	_test_ignite()
 	_test_death_removal()
+	_test_lord_roar()
+	_test_line_attack()
+	_test_pterosaur_double()
+	_test_fire_aoe()
 	_report()
 
 
@@ -57,7 +61,7 @@ func _mk_state() -> BattleState:
 func _test_framework() -> void:
 	_section = "framework"
 	_eq(Skills.skills_of("space_portal").size(), 2, "空间传送门有 2 个技能")
-	_eq(Skills.skills_of("mechanical_dragon_lord").size(), 0, "机械龙王技能未实现（暂 0）")
+	_eq(Skills.skills_of("mechanical_dragon_lord").size(), 1, "机械龙王有 1 个技能（巨龙咆哮）")
 	_ok(Skills.can_use(UnitInstance.new(1, "space_portal", 0, Vector2i.ZERO), "portal_swap"), "无充能也能用空间跃迁")
 
 	var unit := UnitInstance.new(1, "golden_treant", 0, Vector2i.ZERO)
@@ -296,6 +300,89 @@ func _test_death_removal() -> void:
 	_ok(not st.units.has(enemy_id), "死亡单位被移除")
 	_ok(not st.has_unit_at(Vector2i(1, 1)), "占位清除")
 	_eq(boss.charges, 1, "击杀敌方 → 主将 +1○")
+
+
+# ---------------------------------------------------------------- 巨龙咆哮
+
+func _test_lord_roar() -> void:
+	_section = "lord_roar"
+	var st := BattleState.new(7)
+	st.add_player(UnitData.RACE_DRAGON)
+	st.add_player(UnitData.RACE_ELF)
+	var lord_id := st.spawn_unit("mechanical_dragon_lord", 0, Vector2i(1, 1))
+	var lord: UnitInstance = st.units[lord_id]
+	lord.charges = 3
+	st.spawn_unit("elf_queen", 1, Vector2i(0, -5))
+	var e_id := st.spawn_unit("elf_prince", 1, Vector2i(1, 0))
+	var e: UnitInstance = st.units[e_id]
+	var f_id := st.spawn_unit("scavenger_wyrm", 0, Vector2i(0, 1))
+	var f: UnitInstance = st.units[f_id]
+	var r: Dictionary = Skills.use_skill(lord, "lord_roar", st, {"dir": Vector2i(0, -1)})
+	_ok(r["ok"], "巨龙咆哮成功")
+	_eq(lord.charges, 1, "消耗 2○（3→1）")
+	_ok(e.has_status(UnitInstance.STATUS_STUN), "锥形内敌方被震慑")
+	_ok(not f.has_status(UnitInstance.STATUS_STUN), "锥形内友军不被震慑（只打敌方）")
+
+
+# ---------------------------------------------------------------- 贯穿攻击
+
+func _test_line_attack() -> void:
+	_section = "line_attack"
+	var st := BattleState.new(7)
+	st.add_player(UnitData.RACE_DRAGON)
+	st.add_player(UnitData.RACE_ELF)
+	st.spawn_unit("mechanical_dragon_lord", 0, Vector2i(0, 5))
+	st.spawn_unit("elf_queen", 1, Vector2i(0, -5))
+	var attacker_id := st.spawn_unit("wind_pterosaur", 0, Vector2i(0, 0))
+	var attacker: UnitInstance = st.units[attacker_id]
+	st.spawn_unit("scavenger_wyrm", 0, Vector2i(1, 0))  # 友军在直线中间
+	st.spawn_unit("elf_prince", 1, Vector2i(2, 0))      # 敌人在友军后方
+	var res: Dictionary = Rules.line_attack(attacker, Vector2i(1, 0), st)
+	_eq(res["results"].size(), 2, "贯穿命中 2 个单位（不分敌我、无视视线）")
+
+
+# ---------------------------------------------------------------- 双管齐下
+
+func _test_pterosaur_double() -> void:
+	_section = "pterosaur_double"
+	var st := BattleState.new(7)
+	st.add_player(UnitData.RACE_DRAGON)
+	st.add_player(UnitData.RACE_ELF)
+	st.spawn_unit("mechanical_dragon_lord", 0, Vector2i(0, 5))
+	st.spawn_unit("elf_queen", 1, Vector2i(0, -5))
+	var pter_id := st.spawn_unit("wind_pterosaur", 0, Vector2i(1, 1))
+	var pter: UnitInstance = st.units[pter_id]
+	pter.charges = 3
+	var r: Dictionary = Skills.use_skill(pter, "pterosaur_double", st, {"dir1": Vector2i(1, 0), "dir2": Vector2i(0, 1)})
+	_ok(r["ok"], "双管齐下成功")
+	pter.has_used_skill = false
+	pter.charges = 3
+	var bad: Dictionary = Skills.use_skill(pter, "pterosaur_double", st, {"dir1": Vector2i(1, 0), "dir2": Vector2i(1, 0)})
+	_ok(not bad["ok"], "两个方向相同应失败")
+
+
+# ---------------------------------------------------------------- 燃烧弹 AOE
+
+func _test_fire_aoe() -> void:
+	_section = "fire_aoe"
+	var st := BattleState.new(7)
+	st.add_player(UnitData.RACE_DRAGON)
+	st.add_player(UnitData.RACE_ELF)
+	st.spawn_unit("mechanical_dragon_lord", 0, Vector2i(0, 5))
+	st.spawn_unit("elf_queen", 1, Vector2i(0, -5))
+	var defender_id := st.spawn_unit("elf_prince", 1, Vector2i(2, 1))
+	var defender: UnitInstance = st.units[defender_id]
+	var friend_id := st.spawn_unit("scavenger_wyrm", 0, Vector2i(2, 0))
+	var friend: UnitInstance = st.units[friend_id]
+	var enemy_id := st.spawn_unit("high_elf_mage", 1, Vector2i(3, 1))
+	var enemy: UnitInstance = st.units[enemy_id]
+	var d_hp := defender.hp
+	var f_hp := friend.hp
+	var e_hp := enemy.hp
+	Rules._fire_aoe(st, defender, 0)
+	_eq(defender.hp, d_hp - 1, "目标受 1 火伤")
+	_eq(friend.hp, f_hp - 1, "相邻友军也受 1 火伤（不分敌我）")
+	_eq(enemy.hp, e_hp - 1, "相邻敌军受 1 火伤")
 
 
 # ---------------------------------------------------------------- 汇总

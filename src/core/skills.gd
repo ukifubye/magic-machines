@@ -25,6 +25,8 @@ const SKILLS := {
 	"trex_trample": {"unit": "vibranium_t_rex", "name": "践踏", "kind": "active", "ap_cost": 1, "charge_cost": 1},
 	"gatling_incendiary": {"unit": "gatling_thunder_dragon", "name": "燃烧弹", "kind": "active", "ap_cost": 1, "charge_cost": 1},
 	"gatling_frost": {"unit": "gatling_thunder_dragon", "name": "冰冻弹", "kind": "active", "ap_cost": 1, "charge_cost": 1},
+	"lord_roar": {"unit": "mechanical_dragon_lord", "name": "巨龙咆哮", "kind": "active", "ap_cost": 1, "charge_cost": 2},
+	"pterosaur_double": {"unit": "wind_pterosaur", "name": "双管齐下", "kind": "active", "ap_cost": 1, "charge_cost": 1},
 }
 
 # 单位 -> 其技能列表
@@ -36,6 +38,8 @@ const UNIT_SKILLS := {
 	"dark_elf_paladin": ["paladin_heal"],
 	"vibranium_t_rex": ["trex_bite", "trex_trample"],
 	"gatling_thunder_dragon": ["gatling_incendiary", "gatling_frost"],
+	"mechanical_dragon_lord": ["lord_roar"],
+	"wind_pterosaur": ["pterosaur_double"],
 }
 
 
@@ -78,6 +82,8 @@ static func use_skill(unit: UnitInstance, skill_id: String, state: BattleState, 
 		"trex_trample": return _trex_trample(unit, state, args)
 		"gatling_incendiary": return _gatling_incendiary(unit, state, args)
 		"gatling_frost": return _gatling_frost(unit, state, args)
+		"lord_roar": return _lord_roar(unit, state, args)
+		"pterosaur_double": return _pterosaur_double(unit, state, args)
 	return {"ok": false, "error": "技能未实现"}
 
 
@@ -207,6 +213,36 @@ static func _gatling_incendiary(unit: UnitInstance, state: BattleState, args: Di
 ## 冰冻弹：本回合攻击命中目标及相邻敌方禁足 1 回合（自我增益）。
 static func _gatling_frost(unit: UnitInstance, state: BattleState, args: Dictionary) -> Dictionary:
 	unit.add_status(UnitInstance.STATUS_FROST, 1)
+	return {"ok": true}
+
+
+## 巨龙咆哮：消耗2○，锥形（5格）范围内敌方单位震慑1回合。
+static func _lord_roar(unit: UnitInstance, state: BattleState, args: Dictionary) -> Dictionary:
+	var d: Vector2i = args.get("dir")
+	var cells: Array = HexGrid.cone(unit.position, d)
+	if cells.is_empty():
+		return {"ok": false, "error": "方向无效"}
+	var hit := 0
+	for c in cells:
+		if not HexGrid.is_in_radius(c):
+			continue
+		var t: UnitInstance = state.get_unit_at(c)
+		if t != null and t.owner != unit.owner:
+			t.add_status(UnitInstance.STATUS_STUN, 1)
+			hit += 1
+	return {"ok": true, "hit": hit}
+
+
+## 双管齐下：同时对两个直线方向贯穿攻击（各掷一次）。
+static func _pterosaur_double(unit: UnitInstance, state: BattleState, args: Dictionary) -> Dictionary:
+	var dir1: Vector2i = args.get("dir1")
+	var dir2: Vector2i = args.get("dir2")
+	if dir1 == dir2:
+		return {"ok": false, "error": "两个方向必须不同"}
+	if HexGrid.DIRECTIONS.find(dir1) == -1 or HexGrid.DIRECTIONS.find(dir2) == -1:
+		return {"ok": false, "error": "方向无效"}
+	Rules.line_attack(unit, dir1, state)
+	Rules.line_attack(unit, dir2, state)
 	return {"ok": true}
 
 
