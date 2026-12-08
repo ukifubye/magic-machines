@@ -1,6 +1,8 @@
 # 项目目标与开发计划
 
 > 机械魔法战棋电子化 · Godot 4.7.2 / GDScript · GitHub: ukifubye/magic-machines（私有）
+>
+> **当前停点与下一步做法见 [handoff.md](handoff.md)。**
 
 ## 目标
 

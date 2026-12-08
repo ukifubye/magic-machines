@@ -1,0 +1,37 @@
+# CLAUDE.md
+
+GDScript 项目（Godot 4.7）。Hex 战棋桌游的电子化版：`src/core/` 是纯逻辑规则引擎，
+必须能脱离场景树无头运行；`scenes/` 是表现层。
+
+## 当前进度
+
+**暂停于 2026-12-08，R4.1 完成。下一步：R4.2 攻击接入。**
+
+恢复上下文只需读 `docs/handoff.md`（停点、下一步的具体实现顺序、已知陷阱都在里面）。
+任务队列见 `docs/action-layer.md` §十。
+
+## 基线
+
+```bash
+for t in test_all test_r1 test_r2 test_r3 test_fixes test_r4; do
+  printf "%-12s " "$t"
+  godot --headless --path . --script res://tests/$t.gd 2>&1 | grep -E "通过|失败" | tail -1
+done
+```
+
+期望 87 / 65 / 19 / 116 / 84 / 68，合计 **439**。
+
+## 不可违反的约束
+
+1. **确定性**：随机数只走 `state.rng`（对局种子）。规则层禁止 `randf()` / `randi()`。
+   遍历顺序不得依赖 `Dictionary` 插入序。
+2. **`ActionLayer.apply_action()` 是唯一改 `BattleState` 的公共入口。**
+   校验全部前置；失败时不改状态、不消耗 RNG、不推进 `state.next_seq`。
+3. **`src/core/` 不 import 任何场景/节点。** 表现层只读 `events`，不参与规则判定。
+4. **坐标过线一律用数组 `[q, r]`**，不要用 `Vector2i`（JSON 序列化不了自定类型）。
+5. **胜负判定先过 `BattleState.all_bosses_deployed()`**：未部署时 `loser()` 会误判阵亡。
+
+## 提交
+
+测试先行；提交信息用中文；结尾固定 `Co-Authored-By: Claude <noreply@anthropic.com>`。
+改动后同步文档里的断言数（`README.md`、`docs/roadmap.md`、`docs/r3-progress.md`、`docs/README.md`）。
