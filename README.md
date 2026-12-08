@@ -33,9 +33,16 @@
 addons/          引擎插件（提交入库，保证 clone 即用）
   godot_mcp/     编辑器 MCP —— 让 AI 直接操作 Godot 编辑器
   tripo_bridge/  Tripo3D 模型生成桥接
+src/
+  core/          规则引擎（纯逻辑层，可无头测试）
+  render/        表现层（棋盘布局）
+scenes/          场景（当前为 M0 灰盒）
+tests/           无头测试（5 套，共 339 项断言）
+docs/            项目文档（见 docs/README.md 索引）
 ```
 
-规则引擎、场景、资源目录待骨架确定后补上。
+规则设计决定见 `docs/rules.md`；开发计划见 `docs/roadmap.md`；单位/素材速查见
+`docs/units.md` 与 `docs/assets.md`。
 
 ## 本地开发
 
