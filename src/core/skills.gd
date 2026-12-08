@@ -11,6 +11,7 @@ const UnitInstance = preload("res://src/core/unit_instance.gd")
 const BattleState = preload("res://src/core/battle_state.gd")
 const HexGrid = preload("res://src/core/hex_grid.gd")
 const Rules = preload("res://src/core/rules.gd")
+const Stats = preload("res://src/core/stats.gd")
 
 # 技能元数据：id -> {unit, name, kind(active/passive), ap_cost, charge_cost}
 const SKILLS := {
@@ -30,6 +31,9 @@ const SKILLS := {
 	"factory_produce": {"unit": "heat_factory", "name": "生产", "kind": "active", "ap_cost": 1, "charge_cost": 0},
 	"druid_summon": {"unit": "druid", "name": "野兽召唤", "kind": "active", "ap_cost": 1, "charge_cost": 0},
 	"treant_grow": {"unit": "golden_treant", "name": "野蛮生长", "kind": "active", "ap_cost": 1, "charge_cost": 0},
+	"sword_guard": {"unit": "sword_armor_dragon", "name": "玄武力场", "kind": "active", "ap_cost": 1, "charge_cost": 1},
+	"queen_guard_song": {"unit": "elf_queen", "name": "守御之歌", "kind": "active", "ap_cost": 1, "charge_cost": 1},
+	"queen_inspire_song": {"unit": "elf_queen", "name": "鼓舞之歌", "kind": "active", "ap_cost": 1, "charge_cost": 1},
 }
 
 # 单位 -> 其技能列表
@@ -45,6 +49,8 @@ const UNIT_SKILLS := {
 	"wind_pterosaur": ["pterosaur_double"],
 	"heat_factory": ["factory_produce"],
 	"druid": ["druid_summon"],
+	"sword_armor_dragon": ["sword_guard"],
+	"elf_queen": ["queen_guard_song", "queen_inspire_song"],
 }
 
 
@@ -92,6 +98,9 @@ static func use_skill(unit: UnitInstance, skill_id: String, state: BattleState, 
 		"factory_produce": return _factory_produce(unit, state, args)
 		"druid_summon": return _druid_summon(unit, state, args)
 		"treant_grow": return _treant_grow(unit, state, args)
+		"sword_guard": return _sword_guard(unit, state, args)
+		"queen_guard_song": return _queen_guard_song(unit, state, args)
+		"queen_inspire_song": return _queen_inspire_song(unit, state, args)
 	return {"ok": false, "error": "技能未实现"}
 
 
@@ -200,7 +209,7 @@ static func _trex_trample(unit: UnitInstance, state: BattleState, args: Dictiona
 	if not HexGrid.same_line(unit.position, dest):
 		return {"ok": false, "error": "必须直线移动"}
 	var d: int = HexGrid.distance(unit.position, dest)
-	if d <= 0 or d > unit.effective_move():
+	if d <= 0 or d > Stats.effective_move(unit, state):
 		return {"ok": false, "error": "距离超出移速"}
 	if state.has_unit_at(dest):
 		return {"ok": false, "error": "终点被占"}
@@ -301,6 +310,43 @@ static func _treant_grow(unit: UnitInstance, state: BattleState, args: Dictionar
 	unit.charges -= x
 	unit.heal(x)
 	return {"ok": true}
+
+
+## 玄武力场：1 格内友方单位获得 guard（每次受伤-1，持续到下回合）。
+static func _sword_guard(unit: UnitInstance, state: BattleState, args: Dictionary) -> Dictionary:
+	var guarded := 0
+	for nb in HexGrid.neighbours(unit.position):
+		var t: UnitInstance = state.get_unit_at(nb)
+		if t != null and t.owner == unit.owner:
+			t.add_status(UnitInstance.STATUS_GUARD, 2)
+			guarded += 1
+	return {"ok": true, "guarded": guarded}
+
+
+## 守御之歌：3 格内敌方单位下回合移速-1、攻击力-1、远程距离-1。
+static func _queen_guard_song(unit: UnitInstance, state: BattleState, args: Dictionary) -> Dictionary:
+	var hit := 0
+	for c in HexGrid.cells_within(unit.position, 3):
+		var t: UnitInstance = state.get_unit_at(c)
+		if t != null and t.owner != unit.owner:
+			t.add_status(UnitInstance.STATUS_MOVE_DOWN, 1)
+			t.add_status(UnitInstance.STATUS_ATK_DOWN, 1)
+			t.add_status(UnitInstance.STATUS_RANGE_DOWN, 1)
+			hit += 1
+	return {"ok": true, "hit": hit}
+
+
+## 鼓舞之歌：3 格内友方单位移速+1、攻击力+1、远程距离+1（持续到下回合）。
+static func _queen_inspire_song(unit: UnitInstance, state: BattleState, args: Dictionary) -> Dictionary:
+	var hit := 0
+	for c in HexGrid.cells_within(unit.position, 3):
+		var t: UnitInstance = state.get_unit_at(c)
+		if t != null and t.owner == unit.owner:
+			t.add_status(UnitInstance.STATUS_MOVE_UP, 2)
+			t.add_status(UnitInstance.STATUS_ATK_UP, 2)
+			t.add_status(UnitInstance.STATUS_RANGE_UP, 2)
+			hit += 1
+	return {"ok": true, "hit": hit}
 
 
 # ---------------------------------------------------------------- 公共工具

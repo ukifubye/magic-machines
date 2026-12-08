@@ -8,6 +8,7 @@ const Skills = preload("res://src/core/skills.gd")
 const UnitData = preload("res://src/core/unit_data.gd")
 const HexGrid = preload("res://src/core/hex_grid.gd")
 const Rules = preload("res://src/core/rules.gd")
+const Stats = preload("res://src/core/stats.gd")
 
 var _pass := 0
 var _fail := 0
@@ -35,6 +36,9 @@ func _initialize() -> void:
 	_test_factory_produce()
 	_test_druid_summon()
 	_test_treant_grow()
+	_test_stats()
+	_test_sword_guard()
+	_test_queen_songs()
 	_report()
 
 
@@ -441,6 +445,73 @@ func _test_treant_grow() -> void:
 	var r2: Dictionary = Skills.use_skill(treant, "treant_grow", st, {"amount": 3})
 	_ok(r2["ok"], "再次野蛮生长成功")
 	_eq(treant.hp, treant.max_hp(), "回复不超上限")
+
+
+# ---------------------------------------------------------------- 有效数值
+
+func _test_stats() -> void:
+	_section = "stats"
+	var st := _mk_state()
+	# 加速领域：传送门 2 格内友方生命单位移速 +1
+	var portal_id := st.spawn_unit("space_portal", 0, Vector2i(1, 0))
+	var sword_id := st.spawn_unit("sword_armor_dragon", 0, Vector2i(0, 1))
+	var sword: UnitInstance = st.units[sword_id]
+	_eq(Stats.effective_move(sword, st), 3, "加速领域：2 格内移速 +1（2→3）")
+	var far_id := st.spawn_unit("sword_armor_dragon", 0, Vector2i(0, 3))
+	var far: UnitInstance = st.units[far_id]
+	_eq(Stats.effective_move(far, st), 2, "距离外不受加速领域影响")
+	# 攻击力加减
+	var e_id := st.spawn_unit("elf_prince", 1, Vector2i(2, 0))
+	var e: UnitInstance = st.units[e_id]
+	_eq(Stats.effective_attack(e, st), 3, "攻击力基础值")
+	e.add_status(UnitInstance.STATUS_ATK_UP, 1)
+	_eq(Stats.effective_attack(e, st), 4, "攻击力 +1")
+
+
+# ---------------------------------------------------------------- 玄武力场
+
+func _test_sword_guard() -> void:
+	_section = "sword_guard"
+	var st := _mk_state()
+	var sword_id := st.spawn_unit("sword_armor_dragon", 0, Vector2i(1, 1))
+	var sword: UnitInstance = st.units[sword_id]
+	sword.charges = 3
+	var ally_id := st.spawn_unit("scavenger_wyrm", 0, Vector2i(2, 1))
+	var ally: UnitInstance = st.units[ally_id]
+	var r: Dictionary = Skills.use_skill(sword, "sword_guard", st, {})
+	_ok(r["ok"], "玄武力场成功")
+	_ok(ally.has_status(UnitInstance.STATUS_GUARD), "相邻友方获得护盾")
+	var ahp := ally.hp
+	Rules.deal_damage(st, ally, 2, 1)
+	_eq(ally.hp, ahp - 1, "护盾使受伤 -1（2→1）")
+
+
+# ---------------------------------------------------------------- 女王之歌
+
+func _test_queen_songs() -> void:
+	_section = "queen_songs"
+	var st := BattleState.new(7)
+	st.add_player(UnitData.RACE_ELF)
+	st.add_player(UnitData.RACE_DRAGON)
+	st.spawn_unit("elf_queen", 0, Vector2i(1, 1))
+	st.spawn_unit("mechanical_dragon_lord", 1, Vector2i(0, -5))
+	var queen: UnitInstance = st.get_unit_at(Vector2i(1, 1))
+	queen.charges = 3
+	var ally_id := st.spawn_unit("wood_elf_ranger", 0, Vector2i(2, 1))
+	var ally: UnitInstance = st.units[ally_id]
+	var enemy_id := st.spawn_unit("scavenger_wyrm", 1, Vector2i(1, 0))
+	var enemy: UnitInstance = st.units[enemy_id]
+	var r: Dictionary = Skills.use_skill(queen, "queen_guard_song", st, {})
+	_ok(r["ok"], "守御之歌成功")
+	_ok(enemy.has_status(UnitInstance.STATUS_MOVE_DOWN), "敌方移速 -1")
+	_ok(enemy.has_status(UnitInstance.STATUS_ATK_DOWN), "敌方攻击力 -1")
+	_ok(not ally.has_status(UnitInstance.STATUS_ATK_DOWN), "友方不受守御之歌影响")
+	queen.has_used_skill = false
+	queen.charges = 3
+	var r2: Dictionary = Skills.use_skill(queen, "queen_inspire_song", st, {})
+	_ok(r2["ok"], "鼓舞之歌成功")
+	_ok(ally.has_status(UnitInstance.STATUS_MOVE_UP), "友方移速 +1")
+	_ok(ally.has_status(UnitInstance.STATUS_ATK_UP), "友方攻击力 +1")
 
 
 # ---------------------------------------------------------------- 汇总

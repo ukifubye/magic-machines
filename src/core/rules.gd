@@ -10,6 +10,7 @@ const UnitData = preload("res://src/core/unit_data.gd")
 const UnitInstance = preload("res://src/core/unit_instance.gd")
 const BattleState = preload("res://src/core/battle_state.gd")
 const Combat = preload("res://src/core/combat.gd")
+const Stats = preload("res://src/core/stats.gd")
 
 
 ## 移动范围：BFS 可达的空位格（不含起点）。
@@ -17,7 +18,7 @@ const Combat = preload("res://src/core/combat.gd")
 static func move_range(unit: UnitInstance, state: BattleState) -> Dictionary:
 	if unit.has_status(UnitInstance.STATUS_ROOT):
 		return {}  # 禁足：无法移动
-	var speed := unit.effective_move()
+	var speed := Stats.effective_move(unit, state)
 	var flying: bool = UnitData.get_unit(unit.unit_id).get("move_type", "ground") == "flying"
 	var reachable := {}   # 可落脚空位 -> 步数
 	var visited := {}     # 所有到达格（含飞行穿过被占格）-> 步数
@@ -56,9 +57,10 @@ static func attack_range(unit: UnitInstance, state: BattleState) -> Dictionary:
 				if t.owner != unit.owner:
 					result[nb] = true
 	else:
-		for c in HexGrid.cells_within(unit.position, UnitData.RANGED_MAX_RANGE):
+		var max_range := Stats.effective_range(unit, state)
+		for c in HexGrid.cells_within(unit.position, max_range):
 			var d: int = HexGrid.distance(unit.position, c)
-			if d < 1 or d > UnitData.RANGED_MAX_RANGE:
+			if d < 1 or d > max_range:
 				continue
 			if not state.has_unit_at(c):
 				continue
@@ -74,7 +76,7 @@ static func attack_range(unit: UnitInstance, state: BattleState) -> Dictionary:
 ## 结算一次攻击：掷骰、命中、中毒加成、伤害、击杀、充能、增益扩散。
 ## 白色骰 → 攻击者充能；击杀 → 走统一死亡结算（主将+1○ / 引燃）。
 static func resolve_attack(attacker: UnitInstance, defender: UnitInstance, state: BattleState) -> Dictionary:
-	var n := attacker.base_attack()
+	var n := Stats.effective_attack(attacker, state)
 	var dice: Array = Combat.roll(n, state.rng)
 	var r: Dictionary = Combat.resolve_dice(dice, defender.color())
 	var hits: int = r["hits"]
@@ -99,7 +101,8 @@ static func resolve_attack(attacker: UnitInstance, defender: UnitInstance, state
 
 ## 造成伤害；击杀则走统一死亡结算。返回是否击杀。
 static func deal_damage(state: BattleState, target: UnitInstance, amount: int, owner: int) -> bool:
-	target.hp -= amount
+	var actual := maxi(amount - Stats.damage_reduction(state, target), 0)
+	target.hp -= actual
 	if not target.is_alive():
 		on_unit_death(state, target.id, owner)
 		return true
@@ -109,7 +112,7 @@ static func deal_damage(state: BattleState, target: UnitInstance, amount: int, o
 ## 直线贯穿攻击：朝方向 dir，射程内（1..3）所有单位（不分敌我、无视视线）
 ## 用同一组骰面分别结算；白色骰充能只给攻击者一次。
 static func line_attack(attacker: UnitInstance, dir: Vector2i, state: BattleState) -> Dictionary:
-	var dice: Array = Combat.roll(attacker.base_attack(), state.rng)
+	var dice: Array = Combat.roll(Stats.effective_attack(attacker, state), state.rng)
 	var charges := 0
 	for d in dice:
 		if d == UnitData.DieColor.WHITE:
@@ -180,11 +183,11 @@ static func _fire_aoe(state: BattleState, defender: UnitInstance, owner: int) ->
 
 static func _frost_aoe(state: BattleState, defender: UnitInstance, owner: int) -> void:
 	if defender.is_alive():
-		defender.add_status(UnitInstance.STATUS_ROOT, 1)
+		defender.add_status(UnitInstance.STATUS_MOVE_DOWN, 1)
 	for nb in HexGrid.neighbours(defender.position):
 		var u: UnitInstance = state.get_unit_at(nb)
 		if u != null:
-			u.add_status(UnitInstance.STATUS_ROOT, 1)
+			u.add_status(UnitInstance.STATUS_MOVE_DOWN, 1)
 
 
 static func _add_charge(inst: UnitInstance, amount: int) -> void:

@@ -16,6 +16,13 @@ const STATUS_SLOW := "slow"            # 移速-1（可叠加，栈式）
 const STATUS_INVISIBLE := "invisible"  # 隐匿：不可被选中为目标、不阻挡视线
 const STATUS_INCENDIARY := "incendiary"  # 燃烧弹：本回合攻击命中→目标+相邻敌方额外+1火伤
 const STATUS_FROST := "frost"            # 冰冻弹：本回合攻击命中→目标+相邻敌方禁足1回合
+const STATUS_ATK_UP := "atk_up"          # 攻击力 +1
+const STATUS_ATK_DOWN := "atk_down"      # 攻击力 -1
+const STATUS_MOVE_UP := "move_up"        # 移速 +1
+const STATUS_MOVE_DOWN := "move_down"    # 移速 -1
+const STATUS_RANGE_UP := "range_up"      # 远程攻击距离 +1
+const STATUS_RANGE_DOWN := "range_down"  # 远程攻击距离 -1
+const STATUS_GUARD := "guard"            # 每次受伤 -1
 
 var id: int                 # 实例唯一 id
 var unit_id: String         # UnitData.UNITS 的 key
@@ -96,9 +103,14 @@ func heal(amount: int) -> void:
 	hp = mini(hp + amount, max_hp())
 
 
-## 当前有效移速 = 基础移速 - 中毒(1)。TODO(R3)：减速「移速-1」可叠加。
+## 当前有效移速 = 基础移速 - 中毒(1) - 移速down(1) + 移速up(1)。
+## 光环（加速领域）在 Stats.effective_move 里叠加。
 func effective_move() -> int:
 	var m := base_move()
 	if has_status(STATUS_POISON):
 		m -= 1
+	if has_status(STATUS_MOVE_DOWN):
+		m -= 1
+	if has_status(STATUS_MOVE_UP):
+		m += 1
 	return maxi(m, 0)
