@@ -1,0 +1,216 @@
+extends RefCounted
+class_name UnitData
+## 单位静态数据表 —— 两个种族共 22 张卡。
+##
+## 数据来源：桌面《机械魔法战棋》的 卡牌.pptx 与卡面导出图。
+## 数值读取顺序已按卡面图标核实：❤生命 / 👟移速 / ⚔攻击。
+## （pptx 里文本末尾的数字串顺序相反，是「攻击/移速/生命」，不要照抄。）
+##
+## 约定：
+##   - color 用 DieColor，与命中骰六面一一对应（白/黑/红/黄/蓝/绿）
+##   - 白色不是任何单位的颜色，只是骰面结果（给充能）
+##   - 建筑 = 初始移速 0；载具 = 可搭载他人整体移动；生命单位 = 非建筑非载具
+##   - is_summon 的单位由技能产出，不占初始部署名额
+
+## 骰面 / 单位颜色的统一取值。数值即骰面值（0..5）。
+enum DieColor { WHITE, BLACK, RED, YELLOW, BLUE, GREEN }
+
+const RACE_DRAGON := "dragon"
+const RACE_ELF := "elf"
+
+const MOVE_GROUND := "ground"
+const MOVE_FLYING := "flying"
+
+const ATTACK_MELEE := "melee"
+const ATTACK_RANGED := "ranged"
+
+## 远程攻击最大射程（格）
+const RANGED_MAX_RANGE := 3
+
+const UNITS := {
+	# ---------------------------------------------------------- 机械龙族
+	"mechanical_dragon_lord": {
+		"name": "机械龙王", "race": RACE_DRAGON, "color": DieColor.BLACK,
+		"hp": 5, "move": 2, "attack": 4,
+		"move_type": MOVE_GROUND, "attack_type": ATTACK_MELEE,
+		"is_boss": true, "is_summon": false,
+	},
+	"wind_pterosaur": {
+		"name": "风神翼龙", "race": RACE_DRAGON, "color": DieColor.RED,
+		"hp": 4, "move": 2, "attack": 2,
+		"move_type": MOVE_FLYING, "attack_type": ATTACK_RANGED,
+		"is_boss": false, "is_summon": false,
+	},
+	"sword_armor_dragon": {
+		"name": "剑甲龙", "race": RACE_DRAGON, "color": DieColor.GREEN,
+		"hp": 4, "move": 2, "attack": 3,
+		"move_type": MOVE_GROUND, "attack_type": ATTACK_MELEE,
+		"is_boss": false, "is_summon": false,
+	},
+	"space_portal": {
+		"name": "空间传送门", "race": RACE_DRAGON, "color": DieColor.BLUE,
+		"hp": 6, "move": 0, "attack": 0,
+		"move_type": MOVE_GROUND, "attack_type": ATTACK_MELEE,
+		"is_boss": false, "is_summon": false,
+	},
+	"heat_factory": {
+		"name": "热能工厂", "race": RACE_DRAGON, "color": DieColor.YELLOW,
+		"hp": 6, "move": 0, "attack": 0,
+		"move_type": MOVE_GROUND, "attack_type": ATTACK_MELEE,
+		"is_boss": false, "is_summon": false,
+	},
+	"self_destruct_raptor": {
+		"name": "自爆迅龙", "race": RACE_DRAGON, "color": DieColor.YELLOW,
+		"hp": 2, "move": 2, "attack": 1,
+		"move_type": MOVE_GROUND, "attack_type": ATTACK_MELEE,
+		"is_boss": false, "is_summon": true,
+	},
+	"vibranium_t_rex": {
+		"name": "振金霸王龙", "race": RACE_DRAGON, "color": DieColor.YELLOW,
+		"hp": 4, "move": 2, "attack": 3,
+		"move_type": MOVE_GROUND, "attack_type": ATTACK_MELEE,
+		"is_boss": false, "is_summon": false,
+	},
+	"gatling_thunder_dragon": {
+		"name": "机炮雷龙", "race": RACE_DRAGON, "color": DieColor.BLUE,
+		"hp": 4, "move": 1, "attack": 2,
+		"move_type": MOVE_GROUND, "attack_type": ATTACK_RANGED,
+		"is_boss": false, "is_summon": false,
+	},
+	"fearless_brute_dragon": {
+		"name": "无畏蛮龙", "race": RACE_DRAGON, "color": DieColor.RED,
+		"hp": 4, "move": 2, "attack": 2,
+		"move_type": MOVE_FLYING, "attack_type": ATTACK_RANGED,
+		"is_boss": false, "is_summon": false,
+	},
+	"chrono_dragon": {
+		"name": "超时空机龙", "race": RACE_DRAGON, "color": DieColor.GREEN,
+		"hp": 4, "move": 2, "attack": 3,
+		"move_type": MOVE_FLYING, "attack_type": ATTACK_MELEE,
+		"is_boss": false, "is_summon": false,
+	},
+	"scavenger_wyrm": {
+		"name": "拾荒小龙", "race": RACE_DRAGON, "color": DieColor.YELLOW,
+		"hp": 3, "move": 2, "attack": 1,
+		"move_type": MOVE_GROUND, "attack_type": ATTACK_MELEE,
+		"is_boss": false, "is_summon": false,
+	},
+
+	# ---------------------------------------------------------- 精灵
+	"elf_queen": {
+		"name": "精灵女王", "race": RACE_ELF, "color": DieColor.BLACK,
+		"hp": 4, "move": 1, "attack": 3,
+		"move_type": MOVE_FLYING, "attack_type": ATTACK_RANGED,
+		"is_boss": true, "is_summon": false,
+	},
+	"wood_elf_ranger": {
+		"name": "木精灵游侠", "race": RACE_ELF, "color": DieColor.GREEN,
+		"hp": 3, "move": 2, "attack": 2,
+		"move_type": MOVE_GROUND, "attack_type": ATTACK_RANGED,
+		"is_boss": false, "is_summon": false,
+	},
+	"high_elf_mage": {
+		"name": "高等精灵法师", "race": RACE_ELF, "color": DieColor.BLUE,
+		"hp": 3, "move": 1, "attack": 2,
+		"move_type": MOVE_GROUND, "attack_type": ATTACK_RANGED,
+		"is_boss": false, "is_summon": false,
+	},
+	"golden_treant": {
+		"name": "黄金树人", "race": RACE_ELF, "color": DieColor.YELLOW,
+		"hp": 5, "move": 1, "attack": 3,
+		"move_type": MOVE_GROUND, "attack_type": ATTACK_MELEE,
+		"is_boss": false, "is_summon": false,
+	},
+	"elf_prince": {
+		"name": "精灵王子", "race": RACE_ELF, "color": DieColor.RED,
+		"hp": 4, "move": 2, "attack": 3,
+		"move_type": MOVE_GROUND, "attack_type": ATTACK_MELEE,
+		"is_boss": false, "is_summon": false,
+	},
+	"druid": {
+		"name": "德鲁伊", "race": RACE_ELF, "color": DieColor.GREEN,
+		"hp": 3, "move": 2, "attack": 2,
+		"move_type": MOVE_GROUND, "attack_type": ATTACK_RANGED,
+		"is_boss": false, "is_summon": false,
+	},
+	"dark_elf_paladin": {
+		"name": "暗精灵圣武士", "race": RACE_ELF, "color": DieColor.YELLOW,
+		"hp": 4, "move": 2, "attack": 2,
+		"move_type": MOVE_GROUND, "attack_type": ATTACK_MELEE,
+		"is_boss": false, "is_summon": false,
+	},
+	"wolf_spirit": {
+		"name": "狼灵召唤兽", "race": RACE_ELF, "color": DieColor.YELLOW,
+		"hp": 2, "move": 2, "attack": 1,
+		"move_type": MOVE_GROUND, "attack_type": ATTACK_MELEE,
+		"is_boss": false, "is_summon": true,
+	},
+	"elf_bard": {
+		"name": "精灵吟游诗人", "race": RACE_ELF, "color": DieColor.YELLOW,
+		"hp": 4, "move": 2, "attack": 2,
+		"move_type": MOVE_GROUND, "attack_type": ATTACK_MELEE,
+		"is_boss": false, "is_summon": false,
+	},
+	"necromancer": {
+		"name": "死灵法师", "race": RACE_ELF, "color": DieColor.BLUE,
+		"hp": 3, "move": 1, "attack": 2,
+		"move_type": MOVE_GROUND, "attack_type": ATTACK_RANGED,
+		"is_boss": false, "is_summon": false,
+	},
+	"xenohunter": {
+		"name": "异族追猎者", "race": RACE_ELF, "color": DieColor.RED,
+		"hp": 4, "move": 2, "attack": 3,
+		"move_type": MOVE_GROUND, "attack_type": ATTACK_MELEE,
+		"is_boss": false, "is_summon": false,
+	},
+}
+
+
+static func get_unit(id: String) -> Dictionary:
+	return UNITS.get(id, {})
+
+
+static func all_ids() -> Array:
+	return UNITS.keys()
+
+
+static func units_for_race(race: String) -> Array:
+	var out: Array = []
+	for id in UNITS:
+		if UNITS[id]["race"] == race:
+			out.append(id)
+	return out
+
+
+static func bosses() -> Array:
+	var out: Array = []
+	for id in UNITS:
+		if UNITS[id]["is_boss"]:
+			out.append(id)
+	return out
+
+
+## 可参与「9 选 N」的单位：非主将、非召唤物。
+static func deployable(race: String) -> Array:
+	var out: Array = []
+	for id in UNITS:
+		var u: Dictionary = UNITS[id]
+		if u["race"] == race and not u["is_boss"] and not u["is_summon"]:
+			out.append(id)
+	return out
+
+
+## 建筑单位：初始移速为 0。
+static func is_building(id: String) -> bool:
+	var u: Dictionary = get_unit(id)
+	return not u.is_empty() and u["move"] == 0
+
+
+## 载具单位：可搭载其他单位并视为整体移动。目前卡池中尚无此类单位。
+static func is_vehicle(_id: String) -> bool:
+	return false
+
+
+## 生命单位 = 非建筑、非载具。
+static func is_living(id: String) -> bool:
+	return not is_building(id) and not is_vehicle(id)
