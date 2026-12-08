@@ -238,13 +238,32 @@ static func bosses() -> Array:
 	return out
 
 
-## 可参与「9 选 N」的单位：非主将、非召唤物。
+## 扩展包单位：卡池里有数据（卡面已提取），但**当前阶段不参与对局**。
+## 移出范围后每族可部署单位正好 6 个，「9 选 6」退化为固定阵容。
+## 由设计者确认（2026-12-09）：现阶段不考虑这 6 个单位。
+const EXPANSION_UNITS := [
+	"fearless_brute_dragon",   # 无畏蛮龙
+	"chrono_dragon",           # 超时空机龙
+	"scavenger_wyrm",          # 拾荒小龙
+	"elf_bard",                # 精灵吟游诗人
+	"necromancer",             # 死灵法师
+	"xenohunter",              # 异族追猎者
+]
+
+
+static func is_expansion(id: String) -> bool:
+	return EXPANSION_UNITS.has(id)
+
+
+## 可部署单位：非主将、非召唤物、且不是扩展包单位。
+## 每族恰好 6 个，正好凑满标准局。
 static func deployable(race: String) -> Array:
 	var out: Array = []
 	for id in UNITS:
 		var u: Dictionary = UNITS[id]
-		if u["race"] == race and not u["is_boss"] and not u["is_summon"]:
-			out.append(id)
+		if u["race"] != race or u["is_boss"] or u["is_summon"] or is_expansion(id):
+			continue
+		out.append(id)
 	return out
 
 

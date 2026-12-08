@@ -38,7 +38,7 @@ func _init(p_state: BattleState, p_tm: TurnManager) -> void:
 ##
 ## sides 是两名玩家的部署申报，顺序即座位号：
 ##   [{"race": "dragon",
-##     "picks": ["wind_pterosaur", …],      # 9 选 N 的卡牌 id，顺序对应 slots
+##     "picks": ["wind_pterosaur", …],      # 卡牌 id，顺序对应 slots（标准局即固定阵容）
 ##     "slots": [[q, r], …]},               # 落位格，与 picks 一一对应
 ##    {…}]
 ##

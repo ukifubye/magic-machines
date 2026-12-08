@@ -18,7 +18,6 @@ const ViewModel = preload("res://src/render/view_model.gd")
 
 ## 开局用的固定阵容（部署界面是后续 T3 的最后一步）。
 const START_SEED := 20241209
-const PICK_COUNT := 6
 
 var _game = null
 
@@ -87,13 +86,15 @@ func _load_cjk_font() -> Font:
 # ---------------------------------------------------------------- 开局
 
 func _start_new_game() -> void:
+	# 扩展包单位移出范围后，每族可部署正好 6 个 —— 固定阵容，没有选卡余地，
+	# 只有落位可以调（部署界面留待后续）。
 	var sides: Array = [
 		{"race": UnitData.RACE_DRAGON,
-			"picks": _auto_picks(UnitData.RACE_DRAGON, 0),
-			"slots": _auto_slots(0)},
+			"picks": Deployment.default_lineup(UnitData.RACE_DRAGON),
+			"slots": _auto_slots(0, UnitData.RACE_DRAGON)},
 		{"race": UnitData.RACE_ELF,
-			"picks": _auto_picks(UnitData.RACE_ELF, 1),
-			"slots": _auto_slots(1)},
+			"picks": Deployment.default_lineup(UnitData.RACE_ELF),
+			"slots": _auto_slots(1, UnitData.RACE_ELF)},
 	]
 	var r: Dictionary = Game.start(START_SEED, sides)
 	if not r["ok"]:
@@ -106,29 +107,12 @@ func _start_new_game() -> void:
 	_pending_input = ""
 	_rebuild_pieces()
 	_refresh_hud()
-	_log("新开一局。")
+	_log("新开一局（固定阵容）。")
 
 
-## 自动选一手合法牌：先凑齐红黄蓝绿，再补满。
-func _auto_picks(race: String, _seat: int) -> Array:
+func _auto_slots(seat: int, _race: String) -> Array:
 	var out: Array = []
-	var colors := {}
-	for id in UnitData.deployable(race):
-		var c: int = UnitData.UNITS[id]["color"]
-		if not colors.has(c):
-			colors[c] = true
-			out.append(id)
-	for id in UnitData.deployable(race):
-		if out.size() >= PICK_COUNT:
-			break
-		if not out.has(id):
-			out.append(id)
-	return out.slice(0, PICK_COUNT)
-
-
-func _auto_slots(seat: int) -> Array:
-	var out: Array = []
-	for cell in Deployment.deploy_slots(2, seat).slice(0, PICK_COUNT):
+	for cell in Deployment.deploy_slots(2, seat).slice(0, Deployment.deploy_count(2)):
 		out.append([cell.x, cell.y])
 	return out
 

@@ -1,8 +1,12 @@
 extends RefCounted
 class_name Deployment
-## 部署规则：从 9 个可部署单位中选 N 个，必须包含红黄蓝绿四种颜色。
+## 部署规则：每族 6 个可部署单位，标准局**全部上场**（固定阵容）。
 ##
-## 主将（黑色）与召唤物不参与选择。标准局 N=6，快速模式 N=4。
+## 范围调整（2026-12-09，设计者确认）：6 个扩展包单位不参与对局，
+## 于是每族可部署单位正好 6 个——原来的「9 选 6」退化为「6 选 6」，
+## 没有选卡余地，只需决定**落位**。
+##
+## 主将（黑色）与召唤物不参与部署。快速模式仍是「6 选 4」，保留选择空间。
 
 const UnitData = preload("res://src/core/unit_data.gd")
 
@@ -32,14 +36,14 @@ const DEPLOY_SLOTS_2P := {
 ## 非法坐标哨兵（与 scenes/main.gd 的约定一致）。
 const INVALID_CELL := Vector2i(-999, -999)
 
-## 每人可选部署位数量（docs/rules.md 第 4 条 + 规则确认）。
-## 2/3 人局是「9 选 6」，4 人局（2v2）与快速游戏是「9 选 4」。
+## 每人可选部署位数量。
+## 标准局 6 个（正好放满固定阵容）；快速模式 4 个。
 const SLOTS_2P := 6
 const SLOTS_3P := 6
 const SLOTS_4P := 4
 
 
-## 按对局人数（和是否快速游戏）返回每人应选几个单位。
+## 按对局人数（和是否快速游戏）返回每人应放几个单位。
 static func deploy_count(player_count: int, quick: bool = false) -> int:
 	if quick:
 		return QUICK_DEPLOY
@@ -47,6 +51,14 @@ static func deploy_count(player_count: int, quick: bool = false) -> int:
 		4: return SLOTS_4P
 		3: return SLOTS_3P
 		_: return SLOTS_2P
+
+
+## 该种族的固定阵容：可部署单位按 id 排序后返回（标准局顺序即落位顺序）。
+## 排序而不是依赖字典插入序，是这片代码库的硬约束（见 README「确定性」）。
+static func default_lineup(race: String) -> Array:
+	var out: Array = UnitData.deployable(race)
+	out.sort()
+	return out
 
 
 ## 主将位置。3 人 / 4 人布局尚未还原，返回 INVALID_CELL。
@@ -88,7 +100,7 @@ static func validate_placement(positions: Array, player_count: int, player_index
 
 
 ## 校验一组部署选择。返回 {valid: bool, errors: Array[String]}。
-## race 是选择方所属种族——每个种族只能用自己那 9 个可部署单位。
+## race 是选择方所属种族——每个种族只能用自己那 6 个可部署单位。
 static func validate(selection: Array, race: String, count: int = STANDARD_DEPLOY) -> Dictionary:
 	var errors: Array = []
 	if selection.size() != count:
@@ -108,6 +120,8 @@ static func validate(selection: Array, race: String, count: int = STANDARD_DEPLO
 			errors.append("主将不能参与选择: %s" % id)
 		if u.get("is_summon", false):
 			errors.append("召唤物不能初始部署: %s" % id)
+		if UnitData.is_expansion(id):
+			errors.append("扩展包单位当前不可部署: %s" % id)
 		if not race.is_empty() and u["race"] != race:
 			errors.append("异族单位不能部署: %s（%s ≠ %s）" % [id, u["race"], race])
 		colors[u["color"]] = true

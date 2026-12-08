@@ -8,6 +8,7 @@ extends SceneTree
 const HexGrid = preload("res://src/core/hex_grid.gd")
 const UnitData = preload("res://src/core/unit_data.gd")
 const Combat = preload("res://src/core/combat.gd")
+const Deployment = preload("res://src/core/deployment.gd")
 
 var _pass := 0
 var _fail := 0
@@ -125,19 +126,21 @@ func _test_unit_data() -> void:
 			all_black = false
 	_ok(all_black, "主将必须都是黑色")
 
-	# 每族：1 主将 + 9 可部署 + 若干召唤物
+	# 每族：1 主将 + 6 可部署 + 若干召唤物。
+	# 6 个扩展包单位已移出当前范围，"9 选 6" 退化为固定阵容。
+	_eq(UnitData.EXPANSION_UNITS.size(), 6, "应有 6 个扩展包单位")
 	for race in [UnitData.RACE_DRAGON, UnitData.RACE_ELF]:
 		var deployable: Array = UnitData.deployable(race)
-		_eq(deployable.size(), 9, "%s 可部署单位应为9个" % race)
+		_eq(deployable.size(), 6, "%s 可部署单位应为6个" % race)
 		var colors := {}
 		for id in deployable:
 			var c = UnitData.UNITS[id]["color"]
 			colors[c] = colors.get(c, 0) + 1
-		_eq(colors.get(UnitData.DieColor.RED, 0), 2, "%s 红色单位数" % race)
-		_eq(colors.get(UnitData.DieColor.GREEN, 0), 2, "%s 绿色单位数" % race)
-		_eq(colors.get(UnitData.DieColor.BLUE, 0), 2, "%s 蓝色单位数" % race)
-		_eq(colors.get(UnitData.DieColor.YELLOW, 0), 3, "%s 黄色单位数" % race)
-		_ok(not colors.has(UnitData.DieColor.BLACK), "%s 可部署单位不含黑色" % race)
+			_ok(not UnitData.is_expansion(id), "%s 不该混入扩展包单位：%s" % [race, id])
+		# 固定阵容必须自带红黄蓝绿四色（否则默认开局就非法）
+		for needed in [UnitData.DieColor.RED, UnitData.DieColor.YELLOW,
+				UnitData.DieColor.BLUE, UnitData.DieColor.GREEN]:
+			_ok(colors.has(needed), "%s 可部署单位含 %s" % [race, Deployment._color_name(needed)])
 
 	# 具体数值抽查（以卡面为准）
 	var lord: Dictionary = UnitData.UNITS["mechanical_dragon_lord"]

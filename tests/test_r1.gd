@@ -203,44 +203,52 @@ func _test_turn_manager_duration() -> void:
 func _test_deployment() -> void:
 	_section = "deployment"
 
+	# 范围调整后每族只有 6 个可部署单位，标准局「6 选 6」= 固定阵容
 	var dragon_deployable: Array = UnitData.deployable(UnitData.RACE_DRAGON)
-	_eq(dragon_deployable.size(), 9, "龙族可部署 9 个")
+	_eq(dragon_deployable.size(), 6, "龙族可部署 6 个")
 
-	# 构造一个含四色的 6 选（从 9 个里挑红黄蓝绿各至少 1）
-	# 龙族可部署：红2(fearless_brute_dragon, wind_pterosaur? 查)、绿2、蓝2、黄3
-	# 直接挑已知四色各一个 + 再补 2 个
-	var selection: Array = []
-	var colors := {}
-	for id in dragon_deployable:
-		var c = UnitData.UNITS[id]["color"]
-		if not colors.has(c) and c != UnitData.DieColor.BLACK:
-			colors[c] = id
-	# 现在 colors 有红黄蓝绿各一个
-	for c in colors.values():
-		selection.append(c)
-	# 再补 2 个任意（非黑）到 6 个
-	for id in dragon_deployable:
-		if selection.size() >= 6:
-			break
-		if not selection.has(id):
-			selection.append(id)
-
+	# 固定阵容就是全部可部署单位
+	var selection: Array = Deployment.default_lineup(UnitData.RACE_DRAGON)
+	_eq(selection.size(), 6, "默认阵容 6 个")
 	var r: Dictionary = Deployment.validate(selection, UnitData.RACE_DRAGON)
-	_ok(r["valid"], "含四色的 6 选应合法（错误：%s）" % str(r["errors"]))
+	_ok(r["valid"], "固定阵容应合法（错误：%s）" % str(r["errors"]))
 
-	# 缺色：只挑红黄蓝，缺绿
-	var missing_green := [colors[UnitData.DieColor.RED], colors[UnitData.DieColor.YELLOW], colors[UnitData.DieColor.BLUE]]
+	# 默认阵容自带四色（否则默认开局就非法）
+	var colors := {}
+	for id in selection:
+		colors[UnitData.UNITS[id]["color"]] = true
+	for needed in [UnitData.DieColor.RED, UnitData.DieColor.YELLOW,
+			UnitData.DieColor.BLUE, UnitData.DieColor.GREEN]:
+		_ok(colors.has(needed), "默认阵容含 %s" % Deployment._color_name(needed))
+
+	# 默认阵容按 id 排序，顺序稳定
+	var sorted_copy: Array = selection.duplicate()
+	sorted_copy.sort()
+	_eq(selection, sorted_copy, "默认阵容按 id 排序（确定性）")
+
+	# 缺色：凑 6 个但不含绿
+	var missing_green: Array = []
 	for id in dragon_deployable:
-		if missing_green.size() >= 6:
-			break
-		if UnitData.UNITS[id]["color"] in [UnitData.DieColor.RED, UnitData.DieColor.YELLOW, UnitData.DieColor.BLUE] and not missing_green.has(id):
+		if UnitData.UNITS[id]["color"] != UnitData.DieColor.GREEN:
 			missing_green.append(id)
+	while missing_green.size() < 6:
+		missing_green.append("self_destruct_raptor")
 	var r2: Dictionary = Deployment.validate(missing_green, UnitData.RACE_DRAGON)
 	_ok(not r2["valid"], "缺绿色应不合法")
 
 	# 数量错误
-	var r3: Dictionary = Deployment.validate(selection, UnitData.RACE_DRAGON, 4)
-	_ok(not r3["valid"], "标准 6 选但按快速 4 校验应不合法")
+	var r3: Dictionary = Deployment.validate(selection.slice(0, 4), UnitData.RACE_DRAGON, 6)
+	_ok(not r3["valid"], "只有 4 个却按 6 校验应不合法")
+	# 快速模式仍然要含四色：直接取红绿黄蓝各一个
+	var quick_pick: Array = []
+	var got_colors := {}
+	for id in dragon_deployable:
+		var c: int = UnitData.UNITS[id]["color"]
+		if not got_colors.has(c):
+			got_colors[c] = true
+			quick_pick.append(id)
+	var r3b: Dictionary = Deployment.validate(quick_pick, UnitData.RACE_DRAGON, 4)
+	_ok(r3b["valid"], "四色各一个按快速模式校验合法（错误：%s）" % str(r3b["errors"]))
 
 	# 含召唤物
 	var with_summon := selection.duplicate()
@@ -253,6 +261,12 @@ func _test_deployment() -> void:
 	with_boss[0] = "mechanical_dragon_lord"
 	var r5: Dictionary = Deployment.validate(with_boss, UnitData.RACE_DRAGON)
 	_ok(not r5["valid"], "含主将应不合法")
+
+	# 含扩展包单位
+	var with_exp := selection.duplicate()
+	with_exp[0] = "fearless_brute_dragon"
+	var r6: Dictionary = Deployment.validate(with_exp, UnitData.RACE_DRAGON)
+	_ok(not r6["valid"], "含扩展包单位应不合法")
 
 
 # ---------------------------------------------------------------- 部署位（PPT 第 4 页还原）

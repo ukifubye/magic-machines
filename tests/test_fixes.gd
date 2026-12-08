@@ -360,21 +360,22 @@ func _p7_deployment_checks_race_and_count() -> void:
 	var r4: Dictionary = Deployment.validate(dragon6.slice(0, 4), UnitData.RACE_DRAGON, 4)
 	_ok(r4["valid"], "4 选（4 人局/快速）合法")
 
-	# 4 人局只选 4、3 人局选 6、快速 4
-	_eq(Deployment.deploy_count(2), 6, "2 人局 9 选 6")
-	_eq(Deployment.deploy_count(3), 6, "3 人局 9 选 6")
-	_eq(Deployment.deploy_count(4), 4, "4 人局 9 选 4")
-	_eq(Deployment.deploy_count(2, true), 4, "快速游戏 9 选 4")
+	# 人数 → 数量映射（标准局固定 6，快速 4）
+	_eq(Deployment.deploy_count(2), 6, "2 人局 6 个")
+	_eq(Deployment.deploy_count(3), 6, "3 人局 6 个")
+	_eq(Deployment.deploy_count(4), 4, "4 人局 4 个")
+	_eq(Deployment.deploy_count(2, true), 4, "快速游戏 4 个")
 
-	# 每族都有足够单位凑满 6 选四色
+	# 每族固定阵容都能直接通过校验，且天然含四色
 	for race in [UnitData.RACE_DRAGON, UnitData.RACE_ELF]:
-		var six: Array = _pick_six(race)
+		var six: Array = Deployment.default_lineup(race)
+		_eq(six.size(), 6, "%s 固定阵容 6 个" % race)
 		var rr: Dictionary = Deployment.validate(six, race)
-		_ok(rr["valid"], "%s 9 选 6 合法（错误：%s）" % [race, str(rr["errors"])])
+		_ok(rr["valid"], "%s 固定阵容合法（错误：%s）" % [race, str(rr["errors"])])
 		var colors := {}
 		for id in six:
 			colors[UnitData.UNITS[id]["color"]] = true
-		_eq(colors.size(), 4, "%s 6 选恰好含红黄蓝绿四色" % race)
+		_eq(colors.size(), 4, "%s 固定阵容恰好含红黄蓝绿四色" % race)
 
 
 # ---------------------------------------------------------------- P8 行动标记作用域
