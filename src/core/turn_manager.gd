@@ -8,6 +8,7 @@ class_name TurnManager
 const BattleState = preload("res://src/core/battle_state.gd")
 const HexGrid = preload("res://src/core/hex_grid.gd")
 const UnitInstance = preload("res://src/core/unit_instance.gd")
+const Triggers = preload("res://src/core/triggers.gd")
 
 var state: BattleState
 
@@ -22,6 +23,7 @@ func begin_turn() -> void:
 	state.phase = BattleState.Phase.PREPARE
 	state.players[state.current_player]["action_points"] = BattleState.MAX_ACTION_POINTS
 	state.reset_action_flags()
+	Triggers.on_turn_start(state, state.current_player)
 	_prepare()
 
 
@@ -77,6 +79,7 @@ func _settle() -> void:
 					inst.statuses.erase(status_name)
 				else:
 					inst.statuses[status_name] = dur
+	Triggers.on_turn_end(state, state.current_player)
 	_advance_player()
 
 

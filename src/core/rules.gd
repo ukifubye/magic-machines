@@ -11,6 +11,7 @@ const UnitInstance = preload("res://src/core/unit_instance.gd")
 const BattleState = preload("res://src/core/battle_state.gd")
 const Combat = preload("res://src/core/combat.gd")
 const Stats = preload("res://src/core/stats.gd")
+const Triggers = preload("res://src/core/triggers.gd")
 
 
 ## 移动范围：BFS 可达的空位格（不含起点）。
@@ -83,13 +84,11 @@ static func resolve_attack(attacker: UnitInstance, defender: UnitInstance, state
 	# 中毒：每次受到伤害时伤害额外 +1
 	if defender.has_status(UnitInstance.STATUS_POISON):
 		hits += 1
-	defender.hp -= hits
-	var killed := not defender.is_alive()
+	var killed := deal_damage(state, defender, hits, attacker.owner)
+	Triggers.on_dealt_damage(state, attacker, hits)
 	# 充能：白色骰 → 攻击者
 	if r["charges"] > 0:
 		_add_charge(attacker, r["charges"])
-	if killed:
-		on_unit_death(state, defender.id, attacker.owner)
 	# 燃烧弹 / 冰冻弹：命中时对目标（若存活）+ 相邻敌方生效
 	if hits > 0:
 		if attacker.has_status(UnitInstance.STATUS_INCENDIARY):
@@ -103,6 +102,8 @@ static func resolve_attack(attacker: UnitInstance, defender: UnitInstance, state
 static func deal_damage(state: BattleState, target: UnitInstance, amount: int, owner: int) -> bool:
 	var actual := maxi(amount - Stats.damage_reduction(state, target), 0)
 	target.hp -= actual
+	target.damaged_this_round = true
+	Triggers.on_damaged(state, target)
 	if not target.is_alive():
 		on_unit_death(state, target.id, owner)
 		return true
@@ -133,10 +134,8 @@ static func line_attack(attacker: UnitInstance, dir: Vector2i, state: BattleStat
 				hits += 1
 		if t.has_status(UnitInstance.STATUS_POISON):
 			hits += 1
-		t.hp -= hits
-		var killed := not t.is_alive()
-		if killed:
-			on_unit_death(state, t.id, attacker.owner)
+		var killed := deal_damage(state, t, hits, attacker.owner)
+		Triggers.on_dealt_damage(state, attacker, hits)
 		results.append({"target_id": t.id, "hits": hits, "killed": killed})
 	return {"dice": dice, "charges": charges, "results": results}
 

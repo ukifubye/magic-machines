@@ -34,6 +34,7 @@ var statuses: Dictionary    # 状态名 -> 剩余回合数（>0=持续N回合；
 var has_moved: bool         # 本回合是否已移动
 var has_attacked: bool      # 本回合是否已攻击
 var has_used_skill: bool    # 本回合是否已发动 ★技能
+var damaged_this_round: bool  # 本回合是否受过伤（蓄能用）
 
 
 func _init(p_id: int, p_unit_id: String, p_owner: int, p_position: Vector2i) -> void:
@@ -47,6 +48,7 @@ func _init(p_id: int, p_unit_id: String, p_owner: int, p_position: Vector2i) -> 
 	has_moved = false
 	has_attacked = false
 	has_used_skill = false
+	damaged_this_round = false
 
 
 func is_alive() -> bool:

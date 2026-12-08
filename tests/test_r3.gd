@@ -9,6 +9,7 @@ const UnitData = preload("res://src/core/unit_data.gd")
 const HexGrid = preload("res://src/core/hex_grid.gd")
 const Rules = preload("res://src/core/rules.gd")
 const Stats = preload("res://src/core/stats.gd")
+const Triggers = preload("res://src/core/triggers.gd")
 
 var _pass := 0
 var _fail := 0
@@ -39,6 +40,8 @@ func _initialize() -> void:
 	_test_stats()
 	_test_sword_guard()
 	_test_queen_songs()
+	_test_damage_triggers()
+	_test_turn_triggers()
 	_report()
 
 
@@ -512,6 +515,47 @@ func _test_queen_songs() -> void:
 	_ok(r2["ok"], "鼓舞之歌成功")
 	_ok(ally.has_status(UnitInstance.STATUS_MOVE_UP), "友方移速 +1")
 	_ok(ally.has_status(UnitInstance.STATUS_ATK_UP), "友方攻击力 +1")
+
+
+# ---------------------------------------------------------------- 伤害触发
+
+func _test_damage_triggers() -> void:
+	_section = "damage_triggers"
+	var st := BattleState.new(7)
+	st.add_player(UnitData.RACE_ELF)
+	st.add_player(UnitData.RACE_DRAGON)
+	st.spawn_unit("elf_queen", 0, Vector2i(1, 1))
+	st.spawn_unit("mechanical_dragon_lord", 1, Vector2i(0, -5))
+	var queen: UnitInstance = st.get_unit_at(Vector2i(1, 1))
+	queen.charges = 0
+	Rules.deal_damage(st, queen, 2, 1)
+	_eq(queen.charges, 1, "女王之怒：受伤 +1○")
+	var prince_id := st.spawn_unit("elf_prince", 0, Vector2i(0, 1))
+	var prince: UnitInstance = st.units[prince_id]
+	Triggers.on_dealt_damage(st, prince, 2)
+	_eq(prince.charges, 2, "战意汹涌：造成 2 伤害 → +2○")
+
+
+# ---------------------------------------------------------------- 回合触发
+
+func _test_turn_triggers() -> void:
+	_section = "turn_triggers"
+	var st := BattleState.new(7)
+	st.add_player(UnitData.RACE_DRAGON)
+	st.add_player(UnitData.RACE_ELF)
+	st.spawn_unit("mechanical_dragon_lord", 0, Vector2i(0, 5))
+	st.spawn_unit("elf_queen", 1, Vector2i(0, -5))
+	var factory_id := st.spawn_unit("heat_factory", 0, Vector2i(1, 1))
+	var factory: UnitInstance = st.units[factory_id]
+	var mage_id := st.spawn_unit("high_elf_mage", 1, Vector2i(2, 2))
+	var mage: UnitInstance = st.units[mage_id]
+	Triggers.on_turn_start(st, 0)
+	_eq(factory.charges, 1, "蓄能：未受伤 → +1○")
+	factory.damaged_this_round = true
+	Triggers.on_turn_start(st, 0)
+	_eq(factory.charges, 1, "蓄能：受伤则不 +1○")
+	Triggers.on_turn_end(st, 1)
+	_eq(mage.charges, 1, "魔力法球：未攻击 → +1○")
 
 
 # ---------------------------------------------------------------- 汇总
