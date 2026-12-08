@@ -1,6 +1,6 @@
 # 交接：下次从这里继续
 
-> 更新于 2026-12-08。分支 `main`，HEAD `95018d7`，工作区干净，**439 项断言全绿**。
+> 更新于 2026-12-08。分支 `main`，工作区干净，**465 项断言全绿**（R4.2 attack 完成）。
 > 这份文档只回答一个问题：**下次打开项目，从哪一行接着写。**
 
 ## 一、一分钟恢复上下文
@@ -21,23 +21,27 @@ for t in test_all test_r1 test_r2 test_r3 test_fixes test_r4; do
 done
 ```
 
-期望：87 / 65 / 19 / 116 / 84 / 68。
+期望：87 / 65 / 19 / 116 / 84 / 94。
 
 ## 二、停在哪
 
 R3 技能系统告一段落（主动 22 + 被动 9 已实现，剩 10 个里 5 个依赖共享行动点，见下）。
 
-**R4 动作层做完了 R4.1 和 R4.4**：
+**R4 动作层做完了 R4.1、R4.2 和 R4.4**：
 
 - `src/core/action_layer.gd` —— `ActionLayer.apply_action()` 是唯一改动 `BattleState` 的公共入口
-- 已接入 `move` / `pass` / `end_turn`
+- 已接入 `move` / `attack` / `pass` / `end_turn`
 - 胜负接线完成：`state.game_over` / `state.winner` / `BattleState.all_bosses_deployed()`
-- `attack` / `skill` 仍返回 `not_implemented`
+- `skill` 仍返回 `not_implemented`
 
-**已知半开放状态**：绕过 `ActionLayer` 直接调 `Rules.resolve_attack()` 仍能无限次攻击。
-在 R4.2/R4.3 接完之前，规则库对外仍是敞开的。
+**已知半开放状态**：绕过 `ActionLayer` 直接调 `Rules.resolve_attack()` / `Skills.use_skill()`
+仍能无限次攻击 / 施放技能。在 R4.3 接完之前，规则库对外仍是敞开的。
 
-## 三、下一步：R4.2 攻击接入
+## 三、下一步：R4.3 技能接入
+
+> R4.2（attack）已完成落地（`_do_attack`，验收见 `tests/test_r4.gd`）。
+> 下面 §3.1–3.5 是 R4.2 的实现记录；R4.3 照同一模子实现 `_do_skill()`，
+> 闸门顺序：`already_used_skill` → `no_action_points` → `Skills.can_use`。
 
 ### 3.1 要改的文件
 
@@ -113,7 +117,7 @@ R3 技能系统告一段落（主动 22 + 被动 9 已实现，剩 10 个里 5 �
 
 | 顺序 | 任务 | 文档 | 说明 |
 |---|---|---|---|
-| 1 | **R4.2 attack** | `action-layer.md` §十 | 本文第三节 |
+| 1 | ~~R4.2 attack~~ ✅ | `action-layer.md` §十 | 已完成（`_do_attack`，94 项断言） |
 | 2 | R4.3 skill | `action-layer.md` §十 | 三套闸门：AP / ○ / N 选 1；P5 回归要进新路径 |
 | 3 | R4.5 序列化 | `action-layer.md` §九 | `to_dict` / `from_dict` + 重放一致性 |
 | 4 | R3 剩余 10 技能 | `r3-progress.md` §三 | 其中 5 个依赖共享行动点（`args.members` 钩子已留），建议排在 R4 之后 |

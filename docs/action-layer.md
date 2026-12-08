@@ -165,8 +165,8 @@ events 由推演派生，**不参与序列化**——对局状态只存「初始
 
 | 步 | 内容 | 验收 |
 |---|---|---|
-| R4.1 ✅ | `ActionLayer.apply_action` 骨架 + `move` + `pass` + `end_turn` | ✅ 68 项断言（`tests/test_r4.gd`） |
-| R4.2 | `attack` 接入 + `already_attacked` | 同单位二次攻击被拒；第三单位攻击时 AP 耗尽被拒 |
+| R4.1 ✅ | `ActionLayer.apply_action` 骨架 + `move` + `pass` + `end_turn` | ✅（`tests/test_r4.gd`） |
+| R4.2 ✅ | `attack` 接入 + `already_attacked` | ✅ 攻击闸门 / 击杀主将 / 隐匿解除（`tests/test_r4.gd` 94 项） |
 | R4.3 | `skill` 接入 + 三套闸门 | 技能非法参数不扣 AP/○/名额（P5 回归进新路径） |
 | R4.4 ✅ | 胜负接线 + `state.game_over` / `state.winner` | ✅ 主将阵亡后任何动作被拒；`winner` 正确；部署阶段不误判 |
 | R4.5 | `to_dict` / `from_dict` + 重放一致性测试 | 同一动作序列重放两次，状态深比较相等 |

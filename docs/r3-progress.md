@@ -107,7 +107,7 @@
 
 ## 五、测试状态
 
-- 总计 **439 项断言全绿**：core 87 + R1 65 + R2 19 + R3 116 + 缺陷回归 84（test_fixes.gd）+ 动作层 68（test_r4.gd）
+- 总计 **465 项断言全绿**：core 87 + R1 65 + R2 19 + R3 116 + 缺陷回归 84（test_fixes.gd）+ 动作层 94（test_r4.gd）
 - 无头运行：`godot --headless --path . --script res://tests/test_r3.gd`
 
 ---

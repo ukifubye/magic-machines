@@ -6,7 +6,7 @@
 
 | 文档 | 内容 |
 |---|---|
-| [handoff.md](handoff.md) | **交接文档：下次从这里继续**（停点 / 下一步 R4.2 的具体做法 / 坑） |
+| [handoff.md](handoff.md) | **交接文档：下次从这里继续**（停点 / 下一步 R4.3 的具体做法 / 坑） |
 | [rules-reference.md](rules-reference.md) | **规则手册全文**（v10 PPT 9 页原文提取：目标/回合/战斗/概念/状态/设置/魔王模式） |
 | [rules.md](rules.md) | 规则裁定记录（20 条，优先级最高；冲突时以本文为准） |
 | [roadmap.md](roadmap.md) | 项目目标 + 里程碑进度（M0–R6）+ 测试统计 |
@@ -55,3 +55,4 @@
 | `test_r2.gd` | 移动/攻击 19 |
 | `test_r3.gd` | 技能 116 |
 | `test_fixes.gd` | P1–P8 缺陷回归 84 |
+| `test_r4.gd` | 动作层（R4.1+R4.2）94 |

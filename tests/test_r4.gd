@@ -25,6 +25,11 @@ func _initialize() -> void:
 	_end_turn()
 	_victory()
 	_determinism()
+	_attack_basics()
+	_attack_gates()
+	_attack_zero_hit()
+	_attack_kill()
+	_attack_invisible_break()
 	_report()
 
 
@@ -315,13 +320,126 @@ func _determinism() -> void:
 	_eq(snaps[0], snaps[1], "同一动作序列两次推演结果一致")
 
 
+# ---------------------------------------------------------------- 攻击（R4.2）
+
+func _attack_basics() -> void:
+	_section = "r4_attack"
+	var c := _mk()
+	var st: BattleState = c.st
+	var tm: TurnManager = c.tm
+	var atk: int = st.spawn_unit("vibranium_t_rex", 0, Vector2i(0, 0))
+	var tgt: int = st.spawn_unit("golden_treant", 1, Vector2i(1, 0))
+	var tgt_hp: int = st.units[tgt].hp
+
+	var r := _act(st, tm, "attack", atk, {"target": tgt})
+	_ok(r["ok"], "合法攻击成功（错误：%s）" % r["error"])
+	_eq(tm.current_action_points(), 2, "攻击消耗 1 AP")
+	_ok(st.units[atk].has_attacked, "攻击后打 has_attacked 标记")
+	_eq(st.next_seq, 2, "成功后序号 +1")
+	_eq(r["events"][0]["type"], "dice", "第一条事件是 dice")
+	_eq(r["events"][1]["type"], "damaged", "第二条事件是 damaged")
+	var hits: int = r["events"][0]["hits"]
+	_eq(st.units[tgt].hp, tgt_hp - hits, "目标掉血 = 命中数")
+
+	# 同单位二次攻击被拒
+	var r2 := _act(st, tm, "attack", atk, {"target": tgt})
+	_eq(r2["error"], "already_attacked", "同单位二次攻击被拒")
+	_eq(tm.current_action_points(), 2, "被拒不扣 AP")
+	_eq(st.next_seq, 2, "被拒不推进序号")
+
+
+func _attack_gates() -> void:
+	_section = "r4_attack_gates"
+	# AP 耗尽
+	var c := _mk()
+	var st: BattleState = c.st
+	var tm: TurnManager = c.tm
+	var atk: int = st.spawn_unit("vibranium_t_rex", 0, Vector2i(0, 0))
+	var tgt: int = st.spawn_unit("golden_treant", 1, Vector2i(1, 0))
+	_act(st, tm, "pass", -1)
+	_act(st, tm, "pass", -1)
+	_act(st, tm, "pass", -1)
+	_eq(tm.current_action_points(), 0, "AP 耗尽")
+	var r_ap := _act(st, tm, "attack", atk, {"target": tgt})
+	_eq(r_ap["error"], "no_action_points", "AP 耗尽时攻击被拒")
+	_ok(not st.units[atk].has_attacked, "被拒不打标记")
+
+	# 射程外 / 打友军 / 打隐匿
+	var c2 := _mk()
+	var st2: BattleState = c2.st
+	var tm2: TurnManager = c2.tm
+	var atk2: int = st2.spawn_unit("vibranium_t_rex", 0, Vector2i(0, 0))
+	var far: int = st2.spawn_unit("golden_treant", 1, Vector2i(2, 0))
+	_eq(_act(st2, tm2, "attack", atk2, {"target": far})["error"], "invalid_target", "射程外目标被拒")
+	_eq(tm2.current_action_points(), 3, "射程外不扣 AP")
+	var ally: int = st2.spawn_unit("golden_treant", 0, Vector2i(0, 1))
+	_eq(_act(st2, tm2, "attack", atk2, {"target": ally})["error"], "invalid_target", "打友军被拒")
+	var inv: int = st2.spawn_unit("golden_treant", 1, Vector2i(0, -1))
+	st2.units[inv].add_status(UnitInstance.STATUS_INVISIBLE, -1)
+	_eq(_act(st2, tm2, "attack", atk2, {"target": inv})["error"], "invalid_target", "隐匿单位不可被选中")
+
+
+func _attack_zero_hit() -> void:
+	_section = "r4_attack_zerohit"
+	var c := _mk()
+	var st: BattleState = c.st
+	var tm: TurnManager = c.tm
+	# 建筑攻击力 0 → 0 骰 → 0 命中
+	var atk: int = st.spawn_unit("space_portal", 0, Vector2i(0, 0))
+	var tgt: int = st.spawn_unit("golden_treant", 1, Vector2i(1, 0))
+	var tgt_hp: int = st.units[tgt].hp
+	var r := _act(st, tm, "attack", atk, {"target": tgt})
+	_ok(r["ok"], "攻击力 0 的单位也能发起攻击（错误：%s）" % r["error"])
+	_eq(r["events"][0]["hits"], 0, "0 骰 → 0 命中")
+	_eq(st.units[tgt].hp, tgt_hp, "命中 0 → 目标不掉血")
+
+
+func _attack_kill() -> void:
+	_section = "r4_attack_kill"
+	# 攻击力 3 打 1 血主将：遍历种子直到命中击杀（确定性，无裸随机）
+	for seed in range(80):
+		var c := _mk(seed)
+		var st: BattleState = c.st
+		var tm: TurnManager = c.tm
+		st.units[c.b1].hp = 1
+		var atk: int = st.spawn_unit("vibranium_t_rex", 0, Vector2i(0, -3))
+		var r := _act(st, tm, "attack", atk, {"target": c.b1})
+		if not r["ok"]:
+			continue
+		var died := false
+		for e in r["events"]:
+			if e.get("type") == "died":
+				died = true
+		if died:
+			_ok(true, "击杀产生 died 事件（seed=%d）" % seed)
+			_ok(st.game_over, "击杀主将 → 对局结束")
+			_eq(st.winner, 0, "2 人局胜者玩家 0")
+			var last: Dictionary = r["events"][r["events"].size() - 1]
+			_eq(last["type"], "game_over", "最后一条事件是 game_over")
+			return
+	_ok(false, "80 颗种子内未找到击杀")
+
+
+func _attack_invisible_break() -> void:
+	_section = "r4_attack_invisible"
+	var c := _mk()
+	var st: BattleState = c.st
+	var tm: TurnManager = c.tm
+	var atk: int = st.spawn_unit("vibranium_t_rex", 0, Vector2i(0, 0))
+	var tgt: int = st.spawn_unit("golden_treant", 1, Vector2i(1, 0))
+	st.units[atk].add_status(UnitInstance.STATUS_INVISIBLE, -1)
+	_ok(st.units[atk].has_status(UnitInstance.STATUS_INVISIBLE), "攻击前处于隐匿")
+	_act(st, tm, "attack", atk, {"target": tgt})
+	_ok(not st.units[atk].has_status(UnitInstance.STATUS_INVISIBLE), "攻击后解除隐匿")
+
+
 # ---------------------------------------------------------------- 汇总
 
 func _report() -> void:
 	print("")
 	print("==================================================")
 	if _fail == 0:
-		print("R4.1 全部通过：%d 项断言" % _pass)
+		print("R4 全部通过：%d 项断言" % _pass)
 	else:
 		print("失败 %d / 共 %d 项" % [_fail, _pass + _fail])
 		for f in _failures:

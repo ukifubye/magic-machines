@@ -21,12 +21,12 @@
 | R1 回合/部署 | ✅ 完成 | 回合状态机 + 部署校验 + 流血/时长结算 |
 | R2 移动/攻击 | ✅ 完成 | 移动范围 BFS + 攻击范围 + 命中骰结算 |
 | R3 技能系统 | 🔶 进行中 | 主动 22 + 被动 9 已实现，剩 10 个（详见 r3-progress.md） |
-| R4 动作层 | 🔶 进行中 | R4.1 完成：`ActionLayer` 统一入口 + 前置校验 + move/pass/end_turn + 胜负接线。剩 R4.2 attack / R4.3 skill / R4.5 序列化（详见 action-layer.md） |
+| R4 动作层 | 🔶 进行中 | R4.1+R4.2 完成：`ActionLayer` 统一入口 + 前置校验 + move/attack/pass/end_turn + 胜负接线。剩 R4.3 skill / R4.5 序列化（详见 action-layer.md） |
 | R5 表现层 | ⏳ 待做 | 单位渲染成 3D 棋子（先占位几何体，再 Tripo3D） |
 | R6 联网 | ⏳ 待做 | WebSocket 中转（房间/座位/动作序号/广播/历史补发） |
 
 > ⚠️ R4 仍是当前主线。R4.1 解决的是「流程」的地基（谁校验、谁扣费、何时判负），
-> 但 `attack` / `skill` 目前返回 `not_implemented`——**攻击与技能尚未接进动作层**，
+> 但 `skill` 目前仍返回 `not_implemented`——**技能尚未接进动作层**，
 > 因此"一回合无限次攻击"在动作层路径上已被堵死，绕过动作层直接调 `Rules` 仍会复现。
 > 契约与分步验收见 [action-layer.md](action-layer.md)。
 
@@ -39,8 +39,8 @@
 | test_r2（移动/攻击） | 19 |
 | test_r3（技能） | 116 |
 | test_fixes（P1–P8 缺陷回归） | 84 |
-| test_r4（动作层） | 68 |
-| **合计** | **439** |
+| test_r4（动作层） | 94 |
+| **合计** | **465** |
 
 运行：`godot --headless --path . --script res://tests/<file>.gd`
 

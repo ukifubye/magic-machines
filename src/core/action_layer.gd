@@ -30,8 +30,10 @@ static func apply_action(state: BattleState, tm: TurnManager, action: Dictionary
 				err = _do_pass(tm)
 			"end_turn":
 				err = _do_end_turn(state, tm, events)
-			"attack", "skill":
-				err = "not_implemented"      # R4.2 / R4.3
+			"attack":
+				err = _do_attack(state, tm, action, events)
+			"skill":
+				err = "not_implemented"      # R4.3
 			_:
 				err = "bad_args"
 		if err == "":
@@ -108,6 +110,40 @@ static func _do_move(state: BattleState, tm: TurnManager, action: Dictionary, ev
 	actor.has_moved = true
 	events.append({"type": "moved", "actor": actor.id,
 		"from": [from.x, from.y], "to": [to.x, to.y]})
+	return ""
+
+
+static func _do_attack(state: BattleState, tm: TurnManager, action: Dictionary, events: Array) -> String:
+	var ar := _resolve_actor(state, action)
+	if ar[1] != "":
+		return ar[1]
+	var actor: UnitInstance = ar[0]
+	# 单位级闸门先于玩家级闸门：错误码要能区分「这个单位打过了」与「你没点了」
+	if actor.has_attacked:
+		return "already_attacked"
+	if tm.current_action_points() <= 0:
+		return "no_action_points"
+	var tid := int(action.get("target", -1))
+	if not state.units.has(tid):
+		return "invalid_target"
+	var target: UnitInstance = state.units[tid]
+	if not target.is_alive():
+		return "invalid_target"
+	# attack_range 已排除友军 / 隐匿 / 视线外 / 晕眩，不要重复实现
+	if not Rules.attack_range(actor, state).has(target.position):
+		return "invalid_target"
+
+	# ── 校验全部通过，以下开始改状态 ──
+	tm.spend_action_point()
+	var r: Dictionary = Rules.resolve_attack(actor, target, state)
+	actor.has_attacked = true
+	# events（只给表现层，不参与规则 / 序列化；格式见 action-layer.md §七）
+	events.append({"type": "dice", "dice": r["dice"], "hits": r["hits"], "charges": r["charges"]})
+	events.append({"type": "damaged", "target": target.id, "amount": r["hits"]})
+	if r["killed"]:
+		events.append({"type": "died", "target": r["defender_id"], "killer_owner": actor.owner})
+	if r["charges"] > 0:
+		events.append({"type": "charged", "unit": actor.id, "amount": r["charges"]})
 	return ""
 
 
