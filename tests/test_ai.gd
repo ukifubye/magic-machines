@@ -25,6 +25,8 @@ func _run() -> void:
 	_determinism()
 	_kill_preference()
 	_attack_over_move()
+	_skills()
+	_skills_in_self_play()
 	_play_until_game_over()
 	_report()
 
@@ -115,6 +117,64 @@ func _attack_over_move() -> void:
 		_ok(str(BattleAI.next_action(g)["type"]) == "attack", "有攻击机会时不移动")
 
 
+## 技能策略：治疗要落在残血的人身上，召唤 / 鼓舞要真的给出动作。
+func _skills() -> void:
+	# ① 治疗：圣武士残血时优先治自己
+	var g = _mk(17)
+	_end_turn(g, 0)
+	var st: BattleState = g.state
+	var paladin = _find_unit(st, 1, "dark_elf_paladin")
+	_ok(paladin != null, "找到暗精灵圣武士")
+	if paladin != null:
+		paladin.charges = 3
+		paladin.hp = 1
+		# 全局竞价里「变熊」等技能可能分更高，所以这里验证治疗策略本身
+		var heal: Dictionary = BattleAI._skill_candidate(st, paladin, "paladin_heal")
+		_ok(not heal.is_empty(), "残血时圣光疗愈可用")
+		if not heal.is_empty():
+			_ok(int(heal["action"]["args"]["target"]) == paladin.id, "治疗目标选残血的自己")
+		var a: Dictionary = BattleAI.next_action(g)
+		_ok(str(a.get("type", "")) == "skill", "有技能可放时优先用技能（实际 %s）" % str(a))
+
+	# ② 召唤：德鲁伊有充能且身边有空位
+	g = _mk(19)
+	_end_turn(g, 0)
+	st = g.state
+	var druid = _find_unit(st, 1, "druid")
+	_ok(druid != null, "找到德鲁伊")
+	if druid != null:
+		druid.charges = 3
+		var cand: Dictionary = BattleAI._skill_candidate(st, druid, "druid_summon")
+		_ok(not cand.is_empty(), "德鲁伊能召唤")
+		if not cand.is_empty():
+			_ok(int(cand["action"]["args"]["amount"]) == 1, "召唤数量取 1")
+
+	# ③ 鼓舞之歌：女王 3 格内友军够多时可用
+	var queen = _find_unit(st, 1, "elf_queen")
+	_ok(queen != null, "找到精灵女王")
+	if queen != null:
+		queen.charges = 3
+		var cand2: Dictionary = BattleAI._skill_candidate(st, queen, "queen_inspire_song")
+		_ok(not cand2.is_empty(), "女王周围友军 ≥2 时可用鼓舞之歌")
+		if not cand2.is_empty():
+			_ok(str(cand2["action"]["skill"]) == "queen_inspire_song", "技能 id 正确")
+			_ok(float(cand2["score"]) > 0.0, "技能有正分")
+
+
+## 真实自博弈里确实会用到技能（不是只有单测能触发）。
+func _skills_in_self_play() -> void:
+	var used := 0
+	for seed_value in [3, 5, 9, 11]:
+		var g = _mk(seed_value)
+		var plies := 0
+		while not g.state.game_over and plies < 40:
+			plies += 1
+			for a in BattleAI.play_turn(g):
+				if str(a["type"]) == "skill":
+					used += 1
+	_ok(used > 0, "自博弈中确实用到了技能（%d 次）" % used)
+
+
 ## 连打 60 个回合：每一步都必须合法，且不能卡死（不会连续空转）。
 func _play_until_game_over() -> void:
 	for seed_value in [3, 5, 9]:
@@ -167,6 +227,22 @@ func _slots(seat: int) -> Array:
 	for cell in Deployment.deploy_slots(2, seat):
 		out.append([cell.x, cell.y])
 	return out
+
+
+## 让指定玩家结束回合（AI 用例里用它把回合交到玩家 1 手上）。
+func _end_turn(g, player: int) -> void:
+	var r: Dictionary = g.apply({"seq": g.state.next_seq, "player": player, "type": "end_turn"})
+	_ok(r["ok"], "结束玩家 %d 的回合" % player)
+
+
+func _find_unit(st, owner: int, unit_id: String):
+	var ids: Array = st.units.keys()
+	ids.sort()
+	for id in ids:
+		var u = st.units[id]
+		if u.owner == owner and u.unit_id == unit_id:
+			return u
+	return null
 
 
 func _deep_eq(a, b) -> bool:

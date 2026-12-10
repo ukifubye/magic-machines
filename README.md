@@ -38,7 +38,7 @@ src/
   render/        表现层（棋盘布局 / 视图模型）
   ai/            AI 对手（贪心 v1）
 scenes/          场景（当前为 M0 灰盒）
-tests/           无头测试（11 套，共 999 项断言）
+tests/           无头测试（11 套，共 1013 项断言）
 docs/            项目文档（见 docs/README.md 索引）
 ```
 
