@@ -15,6 +15,7 @@ const Game = preload("res://src/core/game.gd")
 const UnitData = preload("res://src/core/unit_data.gd")
 const Deployment = preload("res://src/core/deployment.gd")
 const ViewModel = preload("res://src/render/view_model.gd")
+const BattleAI = preload("res://src/ai/battle_ai.gd")
 
 ## 开局用的固定阵容。布阵阶段由玩家决定落位（T3 最后一步）。
 const START_SEED := 20241209
@@ -26,8 +27,17 @@ const PHASE_BATTLE := "battle"
 const MY_RACE := UnitData.RACE_DRAGON
 const ENEMY_RACE := UnitData.RACE_ELF
 
+## 玩家 1 由 `BattleAI` 托管。每步之间留间隔，否则一回合瞬间打完看不清。
+const AI_PLAYER := 1
+const AI_STEP_DELAY := 0.45
+
 var _phase := PHASE_DEPLOY
 var _game = null
+
+## AI 托管开关与运行标记（测试里关掉 / 把延迟设 0 就能同步跑）。
+var _ai_enabled := true
+var _ai_running := false
+var _ai_step_delay := AI_STEP_DELAY
 
 # 布阵（玩家 0）
 var _deploy_picks: Array = []        # 固定阵容：6 个 unit_id
@@ -662,7 +672,7 @@ func _on_cell(cell: Vector2i) -> void:
 	if _phase == PHASE_DEPLOY:
 		_on_deploy_cell(cell)
 		return
-	if _game == null:
+	if _game == null or _ai_running:
 		return
 	if _game.state.game_over:
 		_log("对局已结束，点「重开一局」。")
@@ -937,7 +947,7 @@ func _after_action() -> void:
 
 
 func _on_end_turn() -> void:
-	if _game == null or _phase != PHASE_BATTLE:
+	if _game == null or _phase != PHASE_BATTLE or _ai_running:
 		return
 	_pending_skill = ""
 	_pending_input = ""
@@ -947,3 +957,51 @@ func _on_end_turn() -> void:
 	_clear_highlights()
 	_clear_skill_buttons()
 	_refresh_hud()
+	_maybe_run_ai()
+
+
+# ---------------------------------------------------------------- AI 托管
+
+## 结束回合后若轮到 AI，就让它把这一回合打完。
+func _maybe_run_ai() -> void:
+	if not _ai_enabled or _ai_running:
+		return
+	if _game == null or _game.state.game_over:
+		return
+	if _game.state.current_player != AI_PLAYER:
+		return
+	await _run_ai_turn()
+
+
+## 逐条出招。动作仍然只经 `Game.apply()`；这里没有任何规则判定，
+## 合法性全部由 AI 通过 `available_for()` 枚举、由动作层把关。
+func _run_ai_turn() -> void:
+	_ai_running = true
+	var guard := 0
+	while guard < BattleAI.MAX_ACTIONS_PER_TURN:
+		guard += 1
+		if _game == null or _game.state.game_over:
+			break
+		if _game.state.current_player != AI_PLAYER:
+			break
+		var a: Dictionary = BattleAI.next_action(_game)
+		if a.is_empty():
+			break
+		a["seq"] = _game.state.next_seq
+		a["player"] = AI_PLAYER
+		var r: Dictionary = _game.apply(a)
+		if not r["ok"]:
+			# AI 与动作层口径不一致是缺陷，不重试，直接把回合交还
+			_log("AI 动作被拒：%s" % _error_text(str(r["error"])))
+			break
+		_log("AI：" + _describe(r["events"]))
+		_after_action()
+		var done: bool = str(a["type"]) == "end_turn" or _game.state.game_over
+		if done:
+			break
+		if _ai_step_delay > 0.0:
+			await get_tree().create_timer(_ai_step_delay).timeout
+		else:
+			await get_tree().process_frame
+	_ai_running = false
+	_after_action()

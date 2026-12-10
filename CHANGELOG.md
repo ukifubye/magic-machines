@@ -3,6 +3,17 @@
 > 机械魔法战棋电子化 · Godot 4.7.2 / GDScript
 > 按**里程碑批次**记录可玩的进展；契约细节见 `docs/`，待办见 `docs/todo.md`。
 
+## AI 对手 v1（贪心）
+
+- 新增 `src/ai/battle_ai.gd`：`BattleAI.next_action(game)` 一次给出一条动作，
+  `BattleAI.play_turn(game)` 打完整个回合；只走 `available_for()` / `apply()`，不判规则
+- 决策：一击必杀 > 打主将 > 伤害高 > 残血；打不到则严格靠近最近敌人；否则结束回合
+- 场景：结束回合后玩家 1 由 AI 托管，逐条出招（0.45s 间隔），回合期间锁点击
+- 实测 30 局 AI 对 AI：龙族 16 : 精灵 14，全部分出胜负，平均 21 回合
+- v1 不用技能（留待进阶）
+
+**测试** 933 → **999** 项断言全绿（新增 `test_ai` 20 项，`test_main_scene` 40→46）。
+
 ## 布阵界面 · T3 收尾
 
 - `scenes/main.gd` 改为两阶段状态机：`PHASE_DEPLOY`（布阵）→ `PHASE_BATTLE`（战斗）

@@ -36,13 +36,30 @@
 
 配套：`src/render/view_model.gd`（纯函数视图模型，无头可测），新增 `ViewModel.deploy_piece()`
 （布阵预览棋子，用 unit_id 当键，尚未进 `Game`）。
-验收 `tests/test_view_model.gd` 66 项 + `tests/test_main_scene.gd` 40 项（真实实例化场景）。
+验收 `tests/test_view_model.gd` 66 项 + `tests/test_main_scene.gd` 46 项（真实实例化场景，含 AI 托管）。
+
+### ~~T4 · AI 对手（v1 贪心）~~ ✅ 已完成
+
+`src/ai/battle_ai.gd`（`class_name BattleAI`）：只走 `Game.available_for()` 与 `Game.apply()`，
+不做任何规则判定。每次给出一条动作，调用方 apply 后重新询问。
+
+- 决策：能打就打（一击必杀 > 打主将 > 伤害高 > 目标残血）→ 否则往最近敌人靠近
+  （必须**严格缩短**距离才花 AP）→ 否则 `end_turn`
+- 贯穿单位（风神翼龙）按「方向」出招，与动作层口径一致
+- 确定性：单位 / 目标 / 格子均排序遍历，不碰随机数
+- 场景接入：结束回合后 `_maybe_run_ai()` 自动托管玩家 1，逐条出招并留 0.45s 间隔；
+  AI 回合期间锁住点击
+- 实测：30 局 AI 对 AI 全部分出胜负，龙族 16 : 精灵 14，平均 21 回合
+
+**v1 暂不做**：技能（24 个主动技能的参数各异，需要逐个写评估）、站位与走位防守、
+多步规划、连续速射的 `split` 分配、势不可挡的击退方向。
+验收 `tests/test_ai.gd` 20 项（含 `test_main_scene` 新增的 6 项托管断言）。
 
 ## 二、之后再看
 
 | 项 | 说明 |
 |---|---|
-| AI 对手 | 复用 `ActionLayer`，按动作序列搜索 / 启发式 |
+| AI 进阶 | 技能评估、走位防守、多步搜索（v1 贪心见上） |
 | 联网（R6） | WebSocket 房间 + 序号去重 + 历史补发，协议即动作层格式 |
 | `engine-gaps.md` §三 四条 | 守护光环时点、硬编码精准抛射、贯穿接入普攻（本轮处理）、游侠优势骰 |
 

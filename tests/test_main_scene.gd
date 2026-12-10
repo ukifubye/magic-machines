@@ -63,6 +63,7 @@ func _run() -> void:
 
 	# ── ④ 开战
 	main._begin_battle()
+	main._ai_enabled = false          # 先关掉 AI 托管，让下面的断言可预期
 	_ok(main._phase == "battle", "开始战斗后进入战斗阶段")
 	_ok(main._game != null, "场景已开局")
 	_ok(main._deploy_pieces.is_empty(), "布阵预览已清理")
@@ -126,11 +127,32 @@ func _run() -> void:
 	_ok(main._game.state.current_player != old_player, "结束回合后换人")
 	_ok(main._hud_label.text.contains("玩家"), "HUD 文案已刷新")
 
+	# ④b AI 托管：轮到玩家 1，让 AI 打完这一回合再交还
+	main._ai_enabled = true
+	main._ai_step_delay = 0.0
+	_ok(main._game.state.current_player == 1, "此刻轮到 AI")
+	var seq_before: int = main._game.state.next_seq
+	await main._run_ai_turn()
+	_ok(not main._ai_running, "AI 回合在有限步内结束")
+	_ok(main._game.state.next_seq > seq_before, "AI 至少执行了一条动作")
+	_ok(main._game.state.game_over or main._game.state.current_player == 0,
+		"AI 打完回到玩家 0")
+
 	# ⑤ 非法动作不会改状态
 	var sanity: Dictionary = main._game.snapshot()
 	var bad: Dictionary = main._game.apply({"seq": 999, "player": 0, "type": "pass"})
 	_ok(not bad["ok"], "非法序号被拒")
 	_ok(main._game.snapshot() == sanity, "被拒的动作不改状态")
+
+	# ⑤b 结束回合按钮 → AI 自动接管，跑完再交还
+	main._on_end_turn()
+	var spins := 0
+	while main._ai_running and spins < 600:
+		spins += 1
+		await process_frame
+	_ok(not main._ai_running, "AI 托管在有限帧内收尾")
+	_ok(main._game.state.game_over or main._game.state.current_player == 0,
+		"AI 托管后回到玩家 0")
 
 	# ⑥ 重开 → 回到布阵阶段（不是直接开打）
 	main._start_new_game()
