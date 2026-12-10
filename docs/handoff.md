@@ -1,6 +1,6 @@
 # 交接：下次从这里继续
 
-> 更新于 2026-12-09。分支 `main`，**806 项断言全绿**（T2 开局装配层完成）。
+> 更新于布阵界面完成之后。分支 `main`，**933 项断言全绿**。
 > 这份文档只回答一个问题：**下次打开项目，从哪一行接着写。**
 
 ## 一、一分钟恢复上下文
@@ -21,45 +21,35 @@ for t in test_all test_r1 test_r2 test_r3 test_fixes test_r4 test_serialization 
 done
 ```
 
-期望：87 / 65 / 19 / 193 / 111 / 129 / 72 / 130。
+期望：98 / 73 / 19 / 193 / 113 / 129 / 72 / 130 / 66 / 40。
 
 ## 二、停在哪
 
-**R3 技能全部完成**（24 主动 + 17 被动），**R4 动作层全部完成**（含 R4.5 序列化）：
+**引擎侧全部完成**（R1–R4 + 序列化 + 开局装配层），**表现层 T3 全部完成**（含布阵界面）：
 
 - `src/core/action_layer.gd` —— `ActionLayer.apply_action()` 是唯一改动 `BattleState` 的公共入口
-- 已接入 `move` / `attack` / `skill` / `pass` / `end_turn`（R4.1–R4.4 全部落地）
-- 胜负接线完成：`state.game_over` / `state.winner` / `BattleState.all_bosses_deployed()`
+- `src/core/game.gd` —— `Game.start()` 把「部署 → begin_turn」串成一局；`available_for()` 供 UI / AI 枚举
 - 快照：`BattleState.to_dict / from_dict / to_json / from_json / validate_dict`（R4.5）
-- 本批把被动从「按 unit_id 硬编码」改成了 **trait 表**（`UnitData.TRAITS`），
-  不屈龙魂才能动态获得阵亡单位的 △ / ★
-
-**下一步是 T2 开局装配层**（`docs/todo.md`）：目前没有任何代码把「部署 → `begin_turn`」串起来。
+- `scenes/main.gd` 两阶段状态机：`PHASE_DEPLOY`（布阵）→ `PHASE_BATTLE`（战斗）
+  - 布阵：`_deploy_slots` 高亮 → 点板凳选单位 → 点格子落位；点已摆好的棋子拿起 / 再点取回
+  - 摆满 6 个后「开始战斗」→ `_begin_battle()` 按槽位顺序生成 picks/slots → `Game.start`
+  - 敌方位仍由 `_auto_slots(1)` 自动摆；将来 AI 接管只改这一处
+- `src/render/view_model.gd` 新增 `deploy_piece()`：布阵预览棋子（unit_id 当键，未进 `Game`）
 
 `skill` 的闸门顺序（`_do_skill`）：归属 `invalid_skill` → `already_used_skill`
 → AP（`meta.ap_cost`）→ `Skills.can_use` → `_parse_skill_args` → 执行。
 
-**本轮顺带修掉 P10–P15**（见 `engine-gaps.md` §二），其中两条改了既有语义：
+## 三、下一步：三选一（都在 `todo.md` §二）
 
-- P13「满血回血」现在**判失败**（不扣 ○、不占名额），但**满血且中毒/流血时依然可施放**——
-  因为生命回复还负责清除状态（rules.md #2/#3）。`test_r3` 的旧断言已同步改写。
-- P15 攻击的 `died` 事件改为「前后差集」，燃烧弹/引燃连带击杀都会上报。
+引擎与表现层已经能单独走完一局，接下来按需要挑：
 
-## 三、下一步：T3 表现层接入
-
-引擎侧已经完整：`Game` 能开局、能接动作、能快照续局。现在把 `scenes/main.gd` 从灰盒接上来。
-做法见 `todo.md` T3。
-
-建议顺序（每步都能在编辑器里看见效果）：
-
-1. **开局**：`Game.start(seed, sides)` 开一局固定阵容，按 `state.units` 生成占位棋子
-   （`CylinderMesh` / `BoxMesh` 即可，先不接 Tripo3D）。主将和普通单位用不同颜色区分。
-2. **选中与高亮**：点棋子 → `game.available_for(unit_id)` 拿到可走格 / 可打目标 / 可用技能，
-   用地砖材质高亮。可打目标用另一套颜色，别和可走格混。
-3. **提交动作**：点目标格 → `game.apply({...})` → 按返回的 `events` 播放。
-   `moved` / `damaged` / `died` / `dice` 先只做「更新棋子位置 + 血量数字」，动画后置。
-4. **回合按钮**：结束回合 → `{type: "end_turn"}`；顶部显示当前玩家、AP、回合数。
-5. **部署界面**（最后做）：`Deployment.deploy_slots()` 给可选位，玩家摆完再 `Game.start`。
+1. **AI 对手**（推荐先做）：枚举 `game.available_for()` + `ActionLayer`，先写贪心启发式。
+   它和联网共用同一个动作枚举接口，能立刻暴露规则层的平衡问题。
+   接入点：`scenes/main.gd` 的 `_auto_slots()` 与「玩家 1 回合」的自动行动。
+2. **Tripo3D 模型**：`addons/tripo_bridge`（WS 60650）+ `asset-gen` 技能，把 `_make_piece()`
+   里的圆柱换成真模型。纯美术，不碰规则。
+3. **联网 R6**：WebSocket 房间 + 序号去重 + 历史补发，协议就是动作层格式；
+   快照续局（`Game.from_json`）已经就绪。
 
 表现层只读 `state` 与 `events`，**不要在其中做任何规则判定**——所有合法性都来自
 `available_for()` 与 `apply()` 的返回值。
@@ -67,18 +57,16 @@ done
 **一个坑**：`events` 里的 `dice` 事件 `hits = -1` 表示贯穿攻击（每个目标各自算命中），
 播放时别把它当成「-1 点伤害」。
 
-## 四、之后的任务队列
+## 四、任务队列
 
 | 顺序 | 任务 | 文档 | 说明 |
 |---|---|---|---|
-| 1 | ~~R4.1 move/pass/end_turn~~ ✅ | `action-layer.md` §十 | 97 项 |
-| 2 | ~~R4.2 attack~~ ✅ | `action-layer.md` §十 | 94 项 |
-| 3 | ~~R4.3 skill~~ ✅ | `action-layer.md` §十 | 129 项（含技能闸门 / args 过线 / 事件） |
-| 4 | ~~R4.5 序列化~~ ✅ | `action-layer.md` §九 | 全部完成（`tests/test_serialization.gd` 72 项） |
-| 5 | ~~R3 剩余 10 技能~~ ✅ | `r3-progress.md` §三 | 全部完成（193 项，含共享行动点 / trait 化 / 不屈龙魂） |
-| 6 | 开局装配层（新） | `todo.md` T2 | 目前**没有任何代码**从部署阶段走到 `begin_turn`，一盘游戏跑不起来 |
-| 7 | R5 表现层 | `todo.md` T3 | `scenes/main.gd` 仍是 M0 灰盒，等 R4 接口稳定 |
-| 8 | R6 联网 | `roadmap.md` | WebSocket；动作层已定，协议可直接复用 |
+| 1–5 | ~~R4 动作层 / R4.5 序列化 / R3 技能~~ ✅ | `action-layer.md` / `r3-progress.md` | 全部完成 |
+| 6 | ~~T2 开局装配层~~ ✅ | `todo.md` T2 | `Game.start` / `apply` / 快照 / `available_for` |
+| 7 | ~~T3 表现层 + 布阵界面~~ ✅ | `todo.md` T3 | 点板凳 → 点格子落位 → 开始战斗 |
+| 8 | AI 对手 | `todo.md` §二 | 复用动作层；先贪心启发式 |
+| 9 | Tripo3D 模型 | `assets.md` | 替换占位圆柱 |
+| 10 | R6 联网 | `roadmap.md` | WebSocket；协议复用动作层 |
 
 `engine-gaps.md` §三 还有 4 条已知不一致，优先级低于上面。
 

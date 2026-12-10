@@ -26,6 +26,7 @@ func _initialize() -> void:
 	_pierce_dirs()
 	_spent_flag()
 	_status_icons()
+	_deploy_piece()
 	_purity()
 	_report()
 
@@ -273,6 +274,30 @@ func _status_icons() -> void:
 
 
 ## 视图模型必须是纯的：同一状态调两次结果相同，且不改状态。
+func _deploy_piece() -> void:
+	_section = "deploy_piece"
+	var uid: String = Deployment.default_lineup(UnitData.RACE_DRAGON)[0]
+	var data: Dictionary = UnitData.get_unit(uid)
+	var p: Dictionary = ViewModel.deploy_piece(uid, Vector2i(2, 3), 0)
+	_ok(p["unit_id"] == uid, "保留 unit_id")
+	_eq(p["name"], str(data["name"]), "名字来自 UnitData")
+	_eq(p["pos"], [2, 3], "坐标按数组过线")
+	_eq(p["owner"], 0, "归属正确")
+	_eq(p["hp"], int(data["hp"]), "血量取单位数据")
+	_eq(p["max_hp"], int(data["hp"]), "满血上限")
+	_ok(not p["is_boss"], "普通单位不是主将")
+	_eq(p["color"], ViewModel.owner_color(0), "颜色按阵营")
+	_eq(p["charges_text"], "···", "初始无充能")
+	# 主将预览：is_boss 要置位，否则渲染不出金色名字
+	var boss := ""
+	for id in UnitData.bosses():
+		if UnitData.get_unit(id).get("race") == UnitData.RACE_DRAGON:
+			boss = id
+			break
+	_ok(boss != "", "找到机械龙族主将")
+	_ok(ViewModel.deploy_piece(boss, Vector2i(0, 5), 0)["is_boss"], "主将预览标记 is_boss")
+
+
 func _purity() -> void:
 	_section = "purity"
 	var g = _mk()

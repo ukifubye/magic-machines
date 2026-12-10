@@ -36,17 +36,17 @@
 
 | 套件 | 断言数 |
 |---|---|
-| test_all（core：几何/战斗/数据） | 87 |
-| test_r1（回合/部署/部署位） | 65 |
+| test_all（core：几何/战斗/数据） | 98 |
+| test_r1（回合/部署/部署位） | 73 |
 | test_r2（移动/攻击） | 19 |
 | test_r3（技能） | 193 |
-| test_fixes（P1–P15 缺陷回归） | 111 |
+| test_fixes（P1–P15 缺陷回归） | 113 |
 | test_r4（动作层） | 129 |
 | test_serialization（R4.5 序列化/重放） | 72 |
 | test_game（开局装配层） | 130 |
-| test_view_model（视图模型） | 55 |
-| test_main_scene（场景冒烟） | 12 |
-| **合计** | **873** |
+| test_view_model（视图模型） | 66 |
+| test_main_scene（场景冒烟，含布阵） | 40 |
+| **合计** | **933** |
 
 运行：`godot --headless --path . --script res://tests/<file>.gd`
 

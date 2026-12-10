@@ -109,6 +109,31 @@ static func pieces(game) -> Array:
 	return out
 
 
+## 部署阶段的预览棋子：这些单位还没进 `Game`，没有 instance_id，用 unit_id 当键。
+## 返回的字典与 `piece_of()` 同构，好让 `_make_piece` 一并复用。
+static func deploy_piece(unit_id: String, pos: Vector2i, owner: int = 0) -> Dictionary:
+	var data: Dictionary = UnitData.get_unit(unit_id)
+	var hp := int(data.get("hp", 0))
+	return {
+		"id": unit_id,
+		"unit_id": unit_id,
+		"name": str(data.get("name", unit_id)),
+		"pos": [pos.x, pos.y],
+		"owner": owner,
+		"color": owner_color(owner),
+		"is_boss": bool(data.get("is_boss", false)),
+		"is_illusion": false,
+		"hp": hp,
+		"max_hp": hp,
+		"hp_text": "%d/%d" % [hp, hp],
+		"charges": 0,
+		"charges_text": _pips(0, BattleState.MAX_CHARGES),
+		"statuses": [],
+		"status_icons": [],
+		"spent": false,
+	}
+
+
 ## 顶部状态栏。
 static func hud(game) -> Dictionary:
 	var st: BattleState = game.state

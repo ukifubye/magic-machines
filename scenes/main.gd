@@ -16,10 +16,25 @@ const UnitData = preload("res://src/core/unit_data.gd")
 const Deployment = preload("res://src/core/deployment.gd")
 const ViewModel = preload("res://src/render/view_model.gd")
 
-## 开局用的固定阵容（部署界面是后续 T3 的最后一步）。
+## 开局用的固定阵容。布阵阶段由玩家决定落位（T3 最后一步）。
 const START_SEED := 20241209
 
+## 两个阶段：布阵 → 战斗。布阵期 `_game` 为 null，棋盘上只有预览棋子。
+const PHASE_DEPLOY := "deploy"
+const PHASE_BATTLE := "battle"
+
+const MY_RACE := UnitData.RACE_DRAGON
+const ENEMY_RACE := UnitData.RACE_ELF
+
+var _phase := PHASE_DEPLOY
 var _game = null
+
+# 布阵（玩家 0）
+var _deploy_picks: Array = []        # 固定阵容：6 个 unit_id
+var _deploy_slots: Array = []        # 己方 6 个 • 位（Vector2i）
+var _deploy_assign: Dictionary = {}  # unit_id -> Vector2i
+var _deploy_selected := ""           # 拿起待落位的 unit_id，"" 表示没有
+var _deploy_pieces: Dictionary = {}  # unit_id -> Node3D（预览棋子）
 
 # 棋盘
 var _tiles: Dictionary = {}          # Vector2i -> MeshInstance3D
@@ -42,7 +57,9 @@ var _pieces: Dictionary = {}         # instance_id -> Node3D
 var _hud_label: Label
 var _log_label: Label
 var _turn_button: Button
+var _start_button: Button
 var _skill_panel: HBoxContainer
+var _bench_panel: HBoxContainer
 var _hint_label: Label
 
 ## 3D 名签用的字体。Label3D 不继承 2D UI 的字体回退，中文必须显式挂系统字体。
@@ -85,36 +102,213 @@ func _load_cjk_font() -> Font:
 
 # ---------------------------------------------------------------- 开局
 
+## 重开 = 回到布阵阶段。旧对局直接丢弃，没有"接手残局"的路径。
 func _start_new_game() -> void:
-	# 扩展包单位移出范围后，每族可部署正好 6 个 —— 固定阵容，没有选卡余地，
-	# 只有落位可以调（部署界面留待后续）。
+	_phase = PHASE_DEPLOY
+	_game = null
+	_selected = -1
+	_selection_cache = {}
+	_pending_skill = ""
+	_pending_input = ""
+	_pending_from = -1
+
+	_deploy_picks = Deployment.default_lineup(MY_RACE)
+	_deploy_slots = Deployment.deploy_slots(2, 0)
+	_deploy_assign = {}
+	_deploy_selected = ""
+	_clear_pieces()
+	_rebuild_deploy_pieces()
+	_auto_pick_next()            # 先决定手上拿谁，再刷新界面才有正确的提示
+	_refresh_deploy_ui()
+	_log("布阵阶段：点下方的单位选中，再点亮的格子落位；点已摆好的棋子可取回。")
+
+
+## 把布阵结果提交给 `Game.start`。走的是与自动开局完全相同的入口，
+## 校验交给 `Deployment.validate_placement` / `Game.start`，这里不重复判定。
+func _begin_battle() -> void:
+	if _phase != PHASE_DEPLOY:
+		return
+	var count: int = Deployment.deploy_count(2)
+	if _deploy_assign.size() != count:
+		_log("还有 %d 个单位没摆。" % (count - _deploy_assign.size()))
+		return
+
+	# picks 与 slots 必须一一对应，所以按槽位顺序一次生成（也是确定性顺序）
+	var picks: Array = []
+	var slots: Array = []
+	for cell in _deploy_slots:
+		picks.append(_unit_at_slot(cell))
+		slots.append([cell.x, cell.y])
+
 	var sides: Array = [
-		{"race": UnitData.RACE_DRAGON,
-			"picks": Deployment.default_lineup(UnitData.RACE_DRAGON),
-			"slots": _auto_slots(0, UnitData.RACE_DRAGON)},
-		{"race": UnitData.RACE_ELF,
-			"picks": Deployment.default_lineup(UnitData.RACE_ELF),
-			"slots": _auto_slots(1, UnitData.RACE_ELF)},
+		{"race": MY_RACE, "picks": picks, "slots": slots},
+		{"race": ENEMY_RACE,
+			"picks": Deployment.default_lineup(ENEMY_RACE),
+			"slots": _auto_slots(1)},
 	]
 	var r: Dictionary = Game.start(START_SEED, sides)
 	if not r["ok"]:
 		_log("开局失败：%s" % r["error"])
 		return
+
 	_game = r["game"]
-	_selected = -1
-	_selection_cache = {}
-	_pending_skill = ""
-	_pending_input = ""
+	_phase = PHASE_BATTLE
+	_deploy_selected = ""
+	_clear_pieces()          # 丢掉全部布阵预览（含主将幽灵）
 	_rebuild_pieces()
-	_refresh_hud()
-	_log("新开一局（固定阵容）。")
+	_refresh_battle_ui()
+	_log("战斗开始。")
 
 
-func _auto_slots(seat: int, _race: String) -> Array:
+## 敌方（2 号玩家）由机器自动摆成默认落位。将来 AI 接管时替换这一处即可。
+func _auto_slots(seat: int) -> Array:
 	var out: Array = []
 	for cell in Deployment.deploy_slots(2, seat).slice(0, Deployment.deploy_count(2)):
 		out.append([cell.x, cell.y])
 	return out
+
+
+# ---------------------------------------------------------------- 布阵
+
+## 点棋盘：布阵期只处理部署位，战斗期走原来的行动流程。
+func _on_deploy_cell(cell: Vector2i) -> void:
+	if not _deploy_slots.has(cell):
+		_log("那不是你的部署位。")
+		return
+
+	var occupant := _unit_at_slot(cell)
+
+	# 点已占格：拿起该单位；若它正好是手上这个，则取回板凳
+	if occupant != "":
+		if occupant == _deploy_selected:
+			_deploy_assign.erase(occupant)
+			_deploy_selected = ""
+			_log("已取回 %s。" % _unit_name(occupant))
+			_auto_pick_next()
+		else:
+			_deploy_selected = occupant
+			_log("拿起 %s：点空格子放下，或再点它一次取回。" % _unit_name(occupant))
+		_rebuild_deploy_pieces()
+		_refresh_deploy_ui()
+		return
+
+	# 点空格：手上没单位就提示
+	if _deploy_selected == "":
+		_log("先在下方选一个单位。")
+		return
+
+	var uid := _deploy_selected
+	_deploy_assign[uid] = cell
+	_deploy_selected = ""
+	_log("%s → (%d, %d)。" % [_unit_name(uid), cell.x, cell.y])
+	_auto_pick_next()
+	_rebuild_deploy_pieces()
+	_refresh_deploy_ui()
+
+
+## 点板凳：选中该单位；若已落位则先取回。
+func _on_bench_unit(unit_id: String) -> void:
+	if _phase != PHASE_DEPLOY:
+		return
+	if _deploy_assign.has(unit_id):
+		_deploy_assign.erase(unit_id)
+		_log("%s 已取回。" % _unit_name(unit_id))
+	_rebuild_deploy_pieces()
+	_deploy_selected = unit_id
+	_refresh_deploy_ui()
+
+
+func _unit_at_slot(cell: Vector2i) -> String:
+	for uid in _deploy_picks:
+		if _deploy_assign.get(uid) == cell:
+			return uid
+	return ""
+
+
+func _unit_name(unit_id: String) -> String:
+	return str(UnitData.get_unit(unit_id).get("name", unit_id))
+
+
+## 摆好一个后自动接着选下一个没摆的，连点格子就能摆满。
+func _auto_pick_next() -> void:
+	if _deploy_selected != "":
+		return
+	for uid in _deploy_picks:
+		if not _deploy_assign.has(uid):
+			_deploy_selected = uid
+			return
+	_deploy_selected = ""
+
+
+func _dragon_boss_id() -> String:
+	for id in UnitData.bosses():
+		if str(UnitData.get_unit(id).get("race", "")) == MY_RACE:
+			return str(id)
+	return ""
+
+
+## 布阵期只画「主将 + 已落位单位」的预览棋子，全部用 unit_id 当键。
+func _rebuild_deploy_pieces() -> void:
+	for node in _deploy_pieces.values():
+		node.queue_free()
+	_deploy_pieces.clear()
+	var boss := _dragon_boss_id()
+	if boss != "":
+		var bc: Vector2i = Deployment.boss_position(2, 0)
+		_deploy_pieces[boss] = _make_piece(ViewModel.deploy_piece(boss, bc, 0))
+	for uid in _deploy_picks:
+		if _deploy_assign.has(uid):
+			_deploy_pieces[uid] = _make_piece(ViewModel.deploy_piece(uid, _deploy_assign[uid], 0))
+
+
+func _highlight_deploy_slots() -> void:
+	_clear_highlights()
+	for cell in _deploy_slots:
+		_set_tile(cell, _mat_dir if _unit_at_slot(cell) != "" else _mat_move)
+	if _deploy_selected != "" and _deploy_assign.has(_deploy_selected):
+		_set_tile(_deploy_assign[_deploy_selected], _mat_select)
+	# 主将固定位单独标出来（不可移动，只是让玩家看清阵型）
+	_set_tile(Deployment.boss_position(2, 0), _mat_center)
+
+
+func _refresh_bench() -> void:
+	for child in _bench_panel.get_children():
+		_bench_panel.remove_child(child)
+		child.queue_free()
+	for uid in _deploy_picks:
+		var b := Button.new()
+		b.text = ("✓ " if _deploy_assign.has(uid) else "") + _unit_name(uid)
+		b.custom_minimum_size = Vector2(132, 34)
+		if uid == _deploy_selected:
+			b.modulate = Color(1.0, 0.94, 0.55)
+		b.pressed.connect(_on_bench_unit.bind(uid))
+		_bench_panel.add_child(b)
+
+
+func _refresh_deploy_ui() -> void:
+	_highlight_deploy_slots()
+	_refresh_bench()
+	var total: int = _deploy_picks.size()
+	if _hud_label != null:
+		_hud_label.text = "布阵 · 机械龙族 · 已放置 %d/%d" % [_deploy_assign.size(), total]
+	_turn_button.visible = false
+	_start_button.visible = true
+	_start_button.disabled = _deploy_assign.size() < Deployment.deploy_count(2)
+	_skill_panel.visible = false
+	_bench_panel.visible = true
+	if _deploy_selected != "":
+		_hint_label.text = "「%s」待落位：点一个亮的格子。" % _unit_name(_deploy_selected)
+	else:
+		_hint_label.text = "点下方单位 → 点亮的格子落位。"
+
+
+func _refresh_battle_ui() -> void:
+	_turn_button.visible = true
+	_start_button.visible = false
+	_bench_panel.visible = false
+	_skill_panel.visible = true
+	_clear_highlights()          # 布阵阶段的黄/绿格不能带进战斗
+	_refresh_hud()
 
 
 # ---------------------------------------------------------------- 棋盘
@@ -265,6 +459,15 @@ func _build_ui() -> void:
 	_turn_button.pressed.connect(_on_end_turn)
 	layer.add_child(_turn_button)
 
+	# 布阵阶段用「开始战斗」占同一个位置；两个按钮互斥显示
+	_start_button = Button.new()
+	_start_button.text = "开始战斗"
+	_start_button.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	_start_button.size = Vector2(120, 34)
+	_start_button.position = Vector2(-132, 14)
+	_start_button.pressed.connect(_begin_battle)
+	layer.add_child(_start_button)
+
 	var restart := Button.new()
 	restart.text = "重开一局"
 	restart.set_anchors_preset(Control.PRESET_TOP_RIGHT)
@@ -282,6 +485,16 @@ func _build_ui() -> void:
 	_skill_panel.offset_right = -16
 	_skill_panel.alignment = BoxContainer.ALIGNMENT_CENTER
 	layer.add_child(_skill_panel)
+
+	# 布阵阶段的「板凳」：与技能栏同位置，两阶段互斥显示
+	_bench_panel = HBoxContainer.new()
+	_bench_panel.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+	_bench_panel.offset_top = -92
+	_bench_panel.offset_bottom = -58
+	_bench_panel.offset_left = 16
+	_bench_panel.offset_right = -16
+	_bench_panel.alignment = BoxContainer.ALIGNMENT_CENTER
+	layer.add_child(_bench_panel)
 
 	_hint_label = Label.new()
 	_hint_label.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
@@ -311,13 +524,21 @@ func _log(msg: String) -> void:
 # ---------------------------------------------------------------- 棋子
 
 func _rebuild_pieces() -> void:
-	for node in _pieces.values():
-		node.queue_free()
-	_pieces.clear()
+	_clear_pieces()
 	if _game == null:
 		return
 	for p in ViewModel.pieces(_game):
 		_pieces[p["id"]] = _make_piece(p)
+
+
+## 清掉战斗棋子与布阵预览两套节点。
+func _clear_pieces() -> void:
+	for node in _pieces.values():
+		node.queue_free()
+	_pieces.clear()
+	for node in _deploy_pieces.values():
+		node.queue_free()
+	_deploy_pieces.clear()
 
 
 ## 不重建节点，只把现有棋子的位置 / 血量 / 充能改到最新。
@@ -438,6 +659,9 @@ func _pick(screen_pos: Vector2) -> void:
 
 
 func _on_cell(cell: Vector2i) -> void:
+	if _phase == PHASE_DEPLOY:
+		_on_deploy_cell(cell)
+		return
 	if _game == null:
 		return
 	if _game.state.game_over:
@@ -713,7 +937,7 @@ func _after_action() -> void:
 
 
 func _on_end_turn() -> void:
-	if _game == null:
+	if _game == null or _phase != PHASE_BATTLE:
 		return
 	_pending_skill = ""
 	_pending_input = ""
