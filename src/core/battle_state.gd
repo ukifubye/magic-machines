@@ -15,7 +15,7 @@ const MAX_ACTION_POINTS := 3
 const MAX_CHARGES := 3
 
 ## 快照格式版本。字段有增删改时 +1，from_dict 据此拒绝旧格式。
-const SERIALIZE_VERSION := 1
+const SERIALIZE_VERSION := 2  # v2：单位新增 pending_charges（缺省 0，v1 快照仍可读）
 
 var players: Array = []          # 每项 {race: String, action_points: int, boss_id: int}
 var units: Dictionary = {}       # instance_id -> UnitInstance
@@ -165,6 +165,38 @@ func loser() -> int:
 		if not is_boss_alive(p):
 			return p
 	return -1
+
+
+# ---------------------------------------------------------------- 原子回滚
+
+## 为「多步技能要么全成要么全不成」留的检查点。
+## 只记录规则会动到的东西：单位（含已被移除的）、rng、id 计数、玩家表、胜负。
+func checkpoint() -> Dictionary:
+	var saved := {}
+	for id in units:
+		var inst: UnitInstance = units[id]
+		saved[id] = [inst, UnitInstance.from_dict(inst.to_dict())]
+	return {"units": saved, "rng": rng.state, "next_id": _next_id,
+		"players": players.duplicate(true), "game_over": game_over, "winner": winner}
+
+
+## 回到检查点。**原位**恢复：外部持有的单位引用仍然有效。
+func rollback(cp: Dictionary) -> void:
+	units.clear()
+	occupancy.clear()
+	var ids: Array = (cp["units"] as Dictionary).keys()
+	ids.sort()   # 按 id 升序重建，保持与快照一致的遍历顺序
+	for id in ids:
+		var pair: Array = cp["units"][id]
+		var inst: UnitInstance = pair[0]
+		inst.copy_state_from(pair[1])
+		units[id] = inst
+		occupancy[inst.position] = id
+	rng.state = cp["rng"]
+	_next_id = cp["next_id"]
+	players = (cp["players"] as Array).duplicate(true)
+	game_over = cp["game_over"]
+	winner = cp["winner"]
 
 
 # ---------------------------------------------------------------- 序列化

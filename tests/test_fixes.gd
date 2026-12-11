@@ -35,6 +35,10 @@ func _initialize() -> void:
 	_p13_no_effect_skill_costs_nothing()
 	_p14_line_attack_respects_range()
 	_p15_aoe_death_emits_events()
+	_p16_guard_aura_charge_deferred()
+	_p17_invisible_advantage()
+	_p18_group_skill_is_atomic()
+	_p19_laser_member_choice()
 	_edge_inputs()
 	_report()
 
@@ -597,6 +601,243 @@ func _p15_aoe_death_emits_events() -> void:
 		checked = true
 		break
 	_ok(checked, "找到击杀种子")
+
+
+# ---------------------------------------------------------------- P16 守护光环的 ○ 延后到回合结束
+
+## 卡面：「当回合结束时获得」。原先在减伤那一瞬间就 +1○，
+## 圣武士能在同一回合里立刻拿这个 ○ 去放圣光疗愈。
+func _p16_guard_aura_charge_deferred() -> void:
+	_section = "p16_aura_deferred"
+	var st := _mk()
+	var tm := TurnManager.new(st)
+	tm.begin_turn()
+	# 不能放中心格：站在魔法晶石上回合结束会另外 +1○，会混进断言
+	var paladin: UnitInstance = st.units[st.spawn_unit("dark_elf_paladin", 0, Vector2i(0, 2))]
+	var ally: UnitInstance = st.units[st.spawn_unit("golden_treant", 0, Vector2i(1, 0))]
+	st.spawn_unit("mechanical_dragon_lord", 1, Vector2i(4, 0))
+	st.spawn_unit("elf_queen", 0, Vector2i(-4, 0))
+
+	Rules.deal_damage(st, ally, 2, 1)
+	_eq(ally.hp, ally.max_hp() - 1, "守护光环仍然把首伤 -1")
+	_eq(paladin.charges, 0, "减伤当下圣武士还没有拿到 ○")
+	_eq(paladin.pending_charges, 1, "○ 记入待结算")
+
+	# 同一回合第二次受伤不再触发（每回合首次）
+	Rules.deal_damage(st, ally, 1, 1)
+	_eq(paladin.pending_charges, 1, "同回合第二次受伤不再累加")
+
+	# 回合结束时才兑现
+	tm.end_action()
+	_eq(paladin.charges, 1, "回合结束时圣武士获得 1○")
+	_eq(paladin.pending_charges, 0, "待结算清零")
+
+	# 对手回合里受伤：在「那一回合」结束时兑现，不是自己回合结束
+	st.reset_action_flags(-1)
+	var ally2: UnitInstance = st.units[st.spawn_unit("golden_treant", 0, Vector2i(0, 1))]
+	Rules.deal_damage(st, ally2, 2, 1)
+	_eq(paladin.pending_charges, 1, "对手回合里受伤也进待结算")
+	tm.end_action()
+	_eq(paladin.charges, 2, "该回合结束时兑现")
+
+	# 圣武士在兑现前阵亡：不报错、不复活
+	st.reset_action_flags(-1)
+	var ally3: UnitInstance = st.units[st.spawn_unit("golden_treant", 0, Vector2i(-1, 1))]
+	Rules.deal_damage(st, ally3, 2, 1)
+	_eq(paladin.pending_charges, 1, "第三次待结算")
+	Rules.on_unit_death(st, paladin.id, 1)
+	tm.end_action()
+	_ok(not st.units.has(paladin.id), "阵亡的圣武士不会因待结算复活")
+
+	# 上限 3，且待结算字段随快照往返
+	var st2 := _mk()
+	var tm2 := TurnManager.new(st2)
+	tm2.begin_turn()
+	var p2: UnitInstance = st2.units[st2.spawn_unit("dark_elf_paladin", 0, Vector2i(0, 0))]
+	p2.charges = 3
+	p2.pending_charges = 2
+	var back: BattleState = BattleState.from_dict(st2.to_dict())
+	_eq(back.units[p2.id].pending_charges, 2, "pending_charges 随快照往返")
+	tm2.end_action()
+	_eq(p2.charges, 3, "兑现时 ○ 不超过上限 3")
+
+
+# ---------------------------------------------------------------- P17 隐匿的「优势」
+
+## 游侠隐匿：下一次攻击的命中骰掷两次取较好的一次。
+func _p17_invisible_advantage() -> void:
+	_section = "p17_advantage"
+	var differed := false
+	for seed_value in range(1, 60):
+		# 预演：同一颗种子，先掷 n 再掷 n
+		var probe := RandomNumberGenerator.new()
+		probe.seed = seed_value
+		var d1: Array = Combat.roll(2, probe)
+		var d2: Array = Combat.roll(2, probe)
+		var h1: int = Combat.resolve_dice(d1, UnitData.DieColor.YELLOW)["hits"]
+		var h2: int = Combat.resolve_dice(d2, UnitData.DieColor.YELLOW)["hits"]
+
+		var st := _mk(seed_value)
+		var ranger: UnitInstance = st.units[st.spawn_unit("wood_elf_ranger", 0, Vector2i(0, 0))]
+		var tgt: UnitInstance = st.units[st.spawn_unit("golden_treant", 1, Vector2i(2, 0))]
+		ranger.add_status(UnitInstance.STATUS_INVISIBLE, -1)
+		var hp0: int = tgt.hp
+		var r: Dictionary = Rules.resolve_attack(ranger, tgt, st)
+		_eq(r["hits"], maxi(h1, h2), "种子 %d：隐匿攻击取两次骰中命中较多的" % seed_value)
+		_eq(hp0 - tgt.hp, maxi(h1, h2), "种子 %d：伤害按较好的一次结算" % seed_value)
+		_ok(not ranger.has_status(UnitInstance.STATUS_INVISIBLE), "攻击后解除隐匿")
+		# 一定消耗 2n 颗骰（回放时骰序不能错位）
+		var probe2 := RandomNumberGenerator.new()
+		probe2.seed = seed_value
+		Combat.roll(4, probe2)
+		_eq(st.rng.state, probe2.state, "种子 %d：优势攻击恰好消耗 2n 颗骰" % seed_value)
+		if h1 != h2:
+			differed = true
+	_ok(differed, "样本里出现过两次结果不同的情形（否则测不出「取较好」）")
+
+	# 没隐匿：只掷一次，行为不变
+	var st3 := _mk(7)
+	var ranger3: UnitInstance = st3.units[st3.spawn_unit("wood_elf_ranger", 0, Vector2i(0, 0))]
+	var tgt3: UnitInstance = st3.units[st3.spawn_unit("golden_treant", 1, Vector2i(2, 0))]
+	Rules.resolve_attack(ranger3, tgt3, st3)
+	var probe3 := RandomNumberGenerator.new()
+	probe3.seed = 7
+	Combat.roll(2, probe3)
+	_eq(st3.rng.state, probe3.state, "未隐匿只消耗 n 颗骰")
+
+	# 连续速射同样吃优势：掷两整组、取总命中较多的一组
+	for seed_value in range(1, 30):
+		var st4 := _mk(seed_value)
+		var tm4 := TurnManager.new(st4)
+		tm4.begin_turn()
+		var rg: UnitInstance = st4.units[st4.spawn_unit("wood_elf_ranger", 0, Vector2i(0, 0))]
+		var tg: UnitInstance = st4.units[st4.spawn_unit("golden_treant", 1, Vector2i(2, 0))]
+		st4.spawn_unit("mechanical_dragon_lord", 1, Vector2i(4, 0))
+		rg.add_status(UnitInstance.STATUS_INVISIBLE, -1)
+		var probe4 := RandomNumberGenerator.new()
+		probe4.seed = seed_value
+		var a: Array = Combat.roll(3, probe4)
+		var b: Array = Combat.roll(3, probe4)
+		var best: int = maxi(Combat.resolve_dice(a, UnitData.DieColor.YELLOW)["hits"],
+			Combat.resolve_dice(b, UnitData.DieColor.YELLOW)["hits"])
+		var hp4: int = tg.hp
+		var res: Dictionary = ActionLayer.apply_action(st4, tm4, {
+			"seq": st4.next_seq, "player": 0, "type": "attack", "actor": rg.id,
+			"args": {"mode": "rapid", "split": [{"target": tg.id, "dice": 3}]},
+		})
+		_ok(res["ok"], "速射动作合法（%s）" % str(res["error"]))
+		_eq(hp4 - tg.hp, best, "种子 %d：速射优势取较好的一组" % seed_value)
+		var probe5 := RandomNumberGenerator.new()
+		probe5.seed = seed_value
+		Combat.roll(6, probe5)
+		_eq(st4.rng.state, probe5.state, "种子 %d：速射优势消耗 2×总骰数" % seed_value)
+
+
+# ---------------------------------------------------------------- P18 共享行动点技能 · 原子性
+
+## 同组多人发动技能，要么全员生效，要么全部回滚——不能出现「前一个人已经生效、
+## 后一个人失败」的半成品（失败必须不改状态、不耗 RNG、不推进 seq）。
+func _p18_group_skill_is_atomic() -> void:
+	_section = "p18_group_atomic"
+	var st := _mk(21)
+	var tm := TurnManager.new(st)
+	tm.begin_turn()
+	var a: UnitInstance = st.units[st.spawn_unit("elf_prince", 0, Vector2i(0, 0))]
+	var b: UnitInstance = st.units[st.spawn_unit("elf_prince", 0, Vector2i(0, 1))]
+	st.spawn_unit("elf_queen", 0, Vector2i(-4, 0))
+	st.spawn_unit("mechanical_dragon_lord", 1, Vector2i(4, 0))
+	a.charges = 2
+	b.charges = 2
+	var before: String = st.to_json()
+	var ap0: int = tm.current_action_points()
+	var seq0: int = st.next_seq
+	# 第一人分身成功后，第二人因「场上已有幻象」失败 → 整体回滚
+	var r: Dictionary = ActionLayer.apply_action(st, tm, {
+		"seq": st.next_seq, "player": 0, "type": "skill", "actor": a.id,
+		"skill": "prince_mirror", "args": {"group": [b.id]},
+	})
+	_ok(not r["ok"], "第二人失败时整组被拒")
+	_eq(r["error"], "skill_failed", "错误码是 skill_failed")
+	_eq(st.to_json(), before, "失败后状态与动作前逐字一致（幻象被回滚）")
+	_eq(tm.current_action_points(), ap0, "AP 不动")
+	_eq(st.next_seq, seq0, "seq 不推进")
+	_ok(st.units[a.id] == a and st.units[b.id] == b, "回滚后仍是原来的单位对象（外部持有的引用不失效）")
+	_eq(a.charges, 2, "已扣的 ○ 退回")
+	_ok(not a.has_used_skill, "技能名额退回")
+
+	# 自爆（原来唯一允许的组技能）照常整组生效、只花 1 AP
+	var st2 := _mk(22)
+	var tm2 := TurnManager.new(st2)
+	tm2.begin_turn()
+	var r1: UnitInstance = st2.units[st2.spawn_unit("self_destruct_raptor", 0, Vector2i(0, 0))]
+	var r2: UnitInstance = st2.units[st2.spawn_unit("self_destruct_raptor", 0, Vector2i(3, 0))]
+	st2.spawn_unit("elf_queen", 0, Vector2i(-4, 0))
+	st2.spawn_unit("mechanical_dragon_lord", 1, Vector2i(4, 3))
+	var ap2: int = tm2.current_action_points()
+	var ok2: Dictionary = ActionLayer.apply_action(st2, tm2, {
+		"seq": st2.next_seq, "player": 0, "type": "skill", "actor": r1.id,
+		"skill": "raptor_explode", "args": {"group": [r2.id]},
+	})
+	_ok(ok2["ok"], "自爆整组发动（%s）" % str(ok2["error"]))
+	_ok(not st2.units.has(r1.id) and not st2.units.has(r2.id), "两只迅龙都炸了")
+	_eq(tm2.current_action_points(), ap2 - 1, "整组只花 1 AP")
+
+	# 非同组单位仍然不能混进来
+	var st3 := _mk(23)
+	var tm3 := TurnManager.new(st3)
+	tm3.begin_turn()
+	var x: UnitInstance = st3.units[st3.spawn_unit("self_destruct_raptor", 0, Vector2i(0, 0))]
+	var y: UnitInstance = st3.units[st3.spawn_unit("golden_treant", 0, Vector2i(1, 0))]
+	st3.spawn_unit("elf_queen", 0, Vector2i(-4, 0))
+	st3.spawn_unit("mechanical_dragon_lord", 1, Vector2i(4, 0))
+	var bad: Dictionary = ActionLayer.apply_action(st3, tm3, {
+		"seq": st3.next_seq, "player": 0, "type": "skill", "actor": x.id,
+		"skill": "raptor_explode", "args": {"group": [y.id]},
+	})
+	_eq(bad["error"], "invalid_group", "不同组的单位不能一起发动")
+
+
+# ---------------------------------------------------------------- P19 引导激光 · 选择性参战
+
+func _p19_laser_member_choice() -> void:
+	_section = "p19_laser_members"
+	var build := func() -> Array:
+		var st := _mk(31)
+		var lord: UnitInstance = st.units[st.spawn_unit("mechanical_dragon_lord", 0, Vector2i(0, 0))]
+		var gat: UnitInstance = st.units[st.spawn_unit("gatling_thunder_dragon", 0, Vector2i(1, 1))]
+		var sword: UnitInstance = st.units[st.spawn_unit("sword_armor_dragon", 0, Vector2i(2, -1))]
+		var tgt: UnitInstance = st.units[st.spawn_unit("golden_treant", 1, Vector2i(2, 0))]
+		st.spawn_unit("elf_queen", 1, Vector2i(0, -5))
+		return [st, lord, gat, sword, tgt]
+
+	var s: Array = build.call()
+	var cands: Array = Skills.laser_candidates(s[1], s[4], s[0])
+	var ids: Array = []
+	for c in cands:
+		ids.append(c.id)
+	_eq(ids, [s[2].id, s[3].id], "候选参战单位 = 能打到目标的己方单位（按 id 排序）")
+
+	# 只让其中一个参战：另一个本回合的攻击行动保留
+	var only: Array = build.call()
+	var r: Dictionary = Skills.use_skill(only[1], "lord_laser", only[0],
+		{"target": only[4], "members": [only[2]]})
+	_ok(r["ok"], "显式指定一名参战单位")
+	_ok(only[2].has_attacked, "被点名的单位开了火")
+	_ok(not only[3].has_attacked, "没被点名的单位保留自己的攻击行动")
+
+	# 同一单位重复点名：不能靠它多打一次
+	var dup: Array = build.call()
+	var before: String = dup[0].to_json()
+	var rd: Dictionary = Skills.use_skill(dup[1], "lord_laser", dup[0],
+		{"target": dup[4], "members": [dup[2], dup[2]]})
+	_ok(not rd["ok"], "重复点名同一单位被拒")
+	_eq(dup[0].to_json(), before, "被拒时不改状态、不耗骰")
+
+	# 省略 members：仍然是全员参战（向后兼容）
+	var auto: Array = build.call()
+	var ra: Dictionary = Skills.use_skill(auto[1], "lord_laser", auto[0], {"target": auto[4]})
+	_ok(ra["ok"], "省略 members 自动收集")
+	_ok(auto[2].has_attacked and auto[3].has_attacked, "自动模式全员参战")
 
 
 ## args 最终来自网络动作序列，字段缺失或类型不对必须被拒绝，不能抛脚本错误。

@@ -45,6 +45,8 @@ var attacked_targets: Array = [] # 本回合攻击过的目标 id（狂暴嗜血
 var straight_move_dist: int = 0  # 本回合直线移动的格数（势不可挡）
 var straight_move_dir: Vector2i = Vector2i.ZERO  # 直线移动方向
 var damage_taken_this_turn: int = 0  # 本回合已受到的伤害（不屈上限 1）
+## 待结算的 ○：守护光环「当回合结束时获得」，由 TurnManager 在充能阶段兑现
+var pending_charges: int = 0
 ## 不屈龙魂：吸收的己方阵亡生命单位（存 unit_id，trait/技能在读取时展开）
 var absorbed_units: Array = []
 ## 幻象分身标记：借用 elf_prince 的卡面数据，❤1、随本体阵亡
@@ -70,8 +72,33 @@ func _init(p_id: int, p_unit_id: String, p_owner: int, p_position: Vector2i) -> 
 	straight_move_dist = 0
 	straight_move_dir = Vector2i.ZERO
 	damage_taken_this_turn = 0
+	pending_charges = 0
 	absorbed_units = []
 	is_illusion = false
+
+
+## 把另一个实例的全部运行时状态原位拷进来（id / unit_id 不变）。
+## 原子回滚用：外部持有的实例引用（UI、测试）在回滚后必须仍然有效。
+func copy_state_from(o: UnitInstance) -> void:
+	owner = o.owner
+	position = o.position
+	hp = o.hp
+	charges = o.charges
+	statuses = o.statuses.duplicate()
+	has_moved = o.has_moved
+	has_attacked = o.has_attacked
+	has_used_skill = o.has_used_skill
+	damaged_this_round = o.damaged_this_round
+	damage_reduced_this_turn = o.damage_reduced_this_turn
+	surge = o.surge
+	attacks_this_turn = o.attacks_this_turn
+	attacked_targets = o.attacked_targets.duplicate()
+	straight_move_dist = o.straight_move_dist
+	straight_move_dir = o.straight_move_dir
+	damage_taken_this_turn = o.damage_taken_this_turn
+	pending_charges = o.pending_charges
+	absorbed_units = o.absorbed_units.duplicate()
+	is_illusion = o.is_illusion
 
 
 func is_alive() -> bool:
@@ -183,6 +210,7 @@ func to_dict() -> Dictionary:
 		"straight_move_dist": straight_move_dist,
 		"straight_move_dir": [straight_move_dir.x, straight_move_dir.y],
 		"damage_taken_this_turn": damage_taken_this_turn,
+		"pending_charges": pending_charges,
 		"absorbed_units": absorbed_units.duplicate(),
 		"is_illusion": is_illusion,
 	}
@@ -219,6 +247,7 @@ static func from_dict(d: Dictionary) -> UnitInstance:
 	if sd is Array and (sd as Array).size() == 2:
 		inst.straight_move_dir = Vector2i(_as_int(sd[0], 0), _as_int(sd[1], 0))
 	inst.damage_taken_this_turn = _as_int(d.get("damage_taken_this_turn"), 0)
+	inst.pending_charges = _as_int(d.get("pending_charges"), 0)
 	inst.absorbed_units = _str_array(d.get("absorbed_units"))
 	inst.is_illusion = bool(d.get("is_illusion", false))
 	return inst

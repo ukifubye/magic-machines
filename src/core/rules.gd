@@ -51,19 +51,26 @@ static func move_range(unit: UnitInstance, state: BattleState, ignore_ids: Dicti
 	return reachable
 
 
+## 「没有指定站位」的哨兵值：棋盘半径只有 5，这个坐标永远在棋盘外。
+const NO_POS := Vector2i(1 << 20, 1 << 20)
+
+
 ## 攻击范围：可攻击的敌方单位所在格。近战=相邻；远程=1..3 格且视线内。
 ## 精准抛射（游侠）不受视线限制；隐匿单位不可被选中、也不阻挡视线。
 ## max_override >= 0 时覆盖射程（连续速射：攻击距离 -1）。
-static func attack_range(unit: UnitInstance, state: BattleState, max_override: int = -1) -> Dictionary:
+## at != NO_POS 时按「假设站在该格」计算（单位原位置视为已腾空）——
+## 只读查询，AI 评估「走过去能不能打到」用，不改任何状态。
+static func attack_range(unit: UnitInstance, state: BattleState, max_override: int = -1, at: Vector2i = NO_POS) -> Dictionary:
 	if unit.has_status(UnitInstance.STATUS_STUN):
 		return {}  # 晕眩/震慑/失能：无法行动
+	var origin: Vector2i = unit.position if at == NO_POS else at
 	var attack_type: String = UnitData.get_unit(unit.unit_id).get("attack_type", "melee")
 	if unit.has_status(UnitInstance.STATUS_BEAST):
 		attack_type = UnitData.ATTACK_MELEE  # 荒野形态：熊是近战
 	var result := {}
 	var ignore_los: bool = unit.has_trait(UnitData.TRAIT_PRECISE_SHOT)  # 精准抛射
 	if attack_type == "melee":
-		for nb in HexGrid.neighbours(unit.position):
+		for nb in HexGrid.neighbours(origin):
 			if state.has_unit_at(nb):
 				var t: UnitInstance = state.get_unit_at(nb)
 				if t.owner != unit.owner and not t.has_status(UnitInstance.STATUS_INVISIBLE):
@@ -73,8 +80,10 @@ static func attack_range(unit: UnitInstance, state: BattleState, max_override: i
 		if max_override >= 0:
 			max_range = max_override
 		var blockers := {} if ignore_los else _blockers(state)
-		for c in HexGrid.cells_within(unit.position, max_range):
-			var d: int = HexGrid.distance(unit.position, c)
+		if origin != unit.position:
+			blockers.erase(unit.position)   # 假设已经离开原位，原位不再挡视线
+		for c in HexGrid.cells_within(origin, max_range):
+			var d: int = HexGrid.distance(origin, c)
 			if d < 1 or d > max_range:
 				continue
 			if not state.has_unit_at(c):
@@ -84,7 +93,7 @@ static func attack_range(unit: UnitInstance, state: BattleState, max_override: i
 				continue
 			if t.has_status(UnitInstance.STATUS_INVISIBLE):
 				continue  # 隐匿不可被选中
-			if not ignore_los and not HexGrid.has_line_of_sight(unit.position, c, blockers):
+			if not ignore_los and not HexGrid.has_line_of_sight(origin, c, blockers):
 				continue
 			result[c] = true
 	return result
@@ -105,8 +114,11 @@ static func _blockers(state: BattleState) -> Dictionary:
 ## 白色骰 → 攻击者充能；击杀 → 走统一死亡结算（主将+1○ / 引燃）。
 static func resolve_attack(attacker: UnitInstance, defender: UnitInstance, state: BattleState, bonus: int = 0) -> Dictionary:
 	var n := Stats.effective_attack(attacker, state) + bonus + bloodlust_bonus(attacker, defender, state)
-	var dice: Array = Combat.roll(maxi(n, 0), state.rng)
-	var r: Dictionary = Combat.resolve_dice(dice, defender.color())
+	var def_color: int = defender.color()
+	var dice: Array = roll_attack(attacker, maxi(n, 0), state, func(d: Array) -> int:
+		var rr: Dictionary = Combat.resolve_dice(d, def_color)
+		return int(rr["hits"]) * 10 + int(rr["charges"]))
+	var r: Dictionary = Combat.resolve_dice(dice, def_color)
 	var hits: int = r["hits"]
 	# 中毒与魔力激荡都以「真的命中」为前提：0 命中就是 0 伤害。
 	# 中毒 = 每次受到伤害时伤害额外 +1；魔力激荡 = 命中时额外造成 X 点，未命中不消耗。
@@ -132,6 +144,17 @@ static func resolve_attack(attacker: UnitInstance, defender: UnitInstance, state
 		if attacker.has_status(UnitInstance.STATUS_FROST):
 			_frost_aoe(state, defender, attacker.owner)
 	return {"dice": dice, "hits": hits, "charges": r["charges"], "killed": killed, "defender_id": defender.id}
+
+
+## 攻击掷骰的统一入口。隐匿 = 优势：同样的 n 颗骰掷两组，取 score 较高的一组
+## （平手取先掷的）。一律先掷满两组再比较，所以耗骰数恒为 2n，回放不会错位。
+## score：骰面数组 → 整数，由调用方按「这次攻击怎样算好」给出。
+static func roll_attack(attacker: UnitInstance, n: int, state: BattleState, score: Callable) -> Array:
+	var first: Array = Combat.roll(n, state.rng)
+	if not attacker.has_status(UnitInstance.STATUS_INVISIBLE):
+		return first
+	var second: Array = Combat.roll(n, state.rng)
+	return second if int(score.call(second)) > int(score.call(first)) else first
 
 
 ## 记录「本回合攻击过谁」：狂暴嗜血与火力覆盖都要读它。
@@ -191,7 +214,8 @@ static func deal_damage_ex(state: BattleState, target: UnitInstance, amount: int
 	actual = maxi(actual - dr["red"], 0)
 	if dr["aura_paladin"] != null:
 		target.damage_reduced_this_turn = true
-		_add_charge(dr["aura_paladin"], 1)  # 圣武士 +1○
+		# 卡面：「当回合结束时获得」——先记账，TurnManager 在充能阶段兑现
+		dr["aura_paladin"].pending_charges += 1
 	# 不屈：每回合最多受 1 点伤害（超出部分直接吃掉，不扣血）
 	if target.has_status(UnitInstance.STATUS_UNYIELDING):
 		actual = mini(actual, maxi(1 - target.damage_taken_this_turn, 0))
@@ -220,7 +244,22 @@ static func _check_unyielding(target: UnitInstance) -> void:
 ## 直线贯穿攻击：朝方向 dir，射程内（1..3）所有单位（不分敌我、无视视线）
 ## 用同一组骰面分别结算；白色骰充能只给攻击者一次。
 static func line_attack(attacker: UnitInstance, dir: Vector2i, state: BattleState) -> Dictionary:
-	var dice: Array = Combat.roll(Stats.effective_attack(attacker, state), state.rng)
+	# 先找出直线上的全部单位，优势掷骰按「打敌人的命中 - 误伤友军的命中」比较
+	var line_units: Array = []
+	for dist in range(1, Stats.effective_range(attacker, state) + 1):
+		var cell: Vector2i = attacker.position + dir * dist
+		if not HexGrid.is_in_radius(cell):
+			break
+		var lu: UnitInstance = state.get_unit_at(cell)
+		if lu != null:
+			line_units.append(lu)
+	var dice: Array = roll_attack(attacker, Stats.effective_attack(attacker, state), state,
+		func(d: Array) -> int:
+			var total := 0
+			for lu in line_units:
+				var h: int = Combat.resolve_dice(d, lu.color())["hits"]
+				total += h if lu.owner != attacker.owner else -h
+			return total)
 	var charges := 0
 	for d in dice:
 		if d == UnitData.DieColor.WHITE:

@@ -633,9 +633,14 @@ func _test_paladin_aura() -> void:
 	var ally_hp := ally.hp
 	Rules.deal_damage(st, ally, 1, 1)
 	_eq(ally.hp, ally_hp, "守护光环：首伤 1 点被抵消")
-	_eq(pal.charges, 1, "圣武士触发光环 +1○")
+	# 卡面「当回合结束时获得」：减伤当下只记账，回合结束才兑现（见 test_fixes P16）
+	_eq(pal.charges, 0, "触发光环当下圣武士还没拿到 ○")
+	_eq(pal.pending_charges, 1, "○ 记入待结算")
 	Rules.deal_damage(st, ally, 1, 1)
 	_eq(ally.hp, ally_hp - 1, "第二次受伤不减")
+	var tm := TurnManager.new(st)
+	tm.end_action()
+	_eq(pal.charges, 1, "回合结束时圣武士获得 +1○")
 
 
 # ---------------------------------------------------------------- 魔力激荡

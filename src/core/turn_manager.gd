@@ -75,6 +75,11 @@ func end_action() -> void:
 ## 充能阶段：中央魔法晶石——回合结束时站在中心格的己方单位 +1○。
 ## TODO(R3)：卡牌充能条件、消灭敌方单位时主将立刻 +1○。
 func _charge() -> void:
+	# 守护光环等「当回合结束时获得」的 ○ 在这里兑现（不分归属：对手回合里挨的打也算那一回合）
+	for inst in state.units.values():
+		if inst.pending_charges > 0:
+			_add_charge(inst, inst.pending_charges)
+			inst.pending_charges = 0
 	var center: UnitInstance = state.get_unit_at(HexGrid.CENTER)
 	if center != null and center.owner == state.current_player:
 		_add_charge(center, 1)

@@ -490,21 +490,22 @@ static func _lord_laser(unit: UnitInstance, state: BattleState, args: Dictionary
 	if raw != null:
 		if typeof(raw) != TYPE_ARRAY:
 			return {"ok": false, "error": "参战单位列表无效"}
+		var eligible: Array = laser_candidates(unit, target, state)
+		var seen := {}
 		for m in raw:
 			var inst: UnitInstance = m
 			if inst == null or inst.owner != unit.owner or not inst.is_alive():
 				return {"ok": false, "error": "参战单位无效"}
+			if seen.has(inst.id):
+				return {"ok": false, "error": "参战单位重复"}   # 否则同一单位能靠重复点名多打一次
+			seen[inst.id] = true
 			if inst.has_attacked or inst.attacks_this_turn > 0:
 				return {"ok": false, "error": "参战单位本回合已攻击过"}
-			if not Rules.attack_range(inst, state).has(target.position):
+			if not eligible.has(inst):
 				return {"ok": false, "error": "参战单位打不到目标"}
 			members.append(inst)
 	else:
-		for u in state.units.values():
-			if u.owner == unit.owner and u.is_alive() and not u.has_attacked \
-					and not u.has_status(UnitInstance.STATUS_STUN) \
-					and Rules.attack_range(u, state).has(target.position):
-				members.append(u)
+		members = laser_candidates(unit, target, state)
 	if members.is_empty():
 		return {"ok": false, "error": "没有能攻击该目标的己方单位"}
 	# 参战顺序决定骰序，必须按 id 固定，不能依赖字典遍历顺序
@@ -517,6 +518,19 @@ static func _lord_laser(unit: UnitInstance, state: BattleState, args: Dictionary
 		Rules.mark_attacked(m, target)   # 参战即消耗该单位本回合的攻击行动
 		shots.append({"unit": m.id, "hits": r["hits"], "killed": r["killed"]})
 	return {"ok": true, "shots": shots}
+
+
+## 引导激光的候选参战单位：能打到目标、本回合还没攻击过的己方单位，按 id 升序。
+## 表现层用它列出可勾选的名单；技能自身也用它校验显式点名。
+static func laser_candidates(unit: UnitInstance, target: UnitInstance, state: BattleState) -> Array:
+	var out: Array = []
+	for u in state.units.values():
+		if u.owner == unit.owner and u.is_alive() and not u.has_attacked and u.attacks_this_turn == 0 \
+				and not u.has_status(UnitInstance.STATUS_STUN) \
+				and Rules.attack_range(u, state).has(target.position):
+			out.append(u)
+	out.sort_custom(func(a, b): return a.id < b.id)
+	return out
 
 
 # ---------------------------------------------------------------- 公共工具

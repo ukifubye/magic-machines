@@ -11,7 +11,8 @@ class_name BattleAI
 ##   ② 打不到就靠近：往最近敌人方向走，且必须**严格缩短**距离
 ##   ③ 都不行 → end_turn
 ##
-## 技能暂不参与（v1 只做 move / attack / end_turn），见 `docs/todo.md`。
+## v2/v3：24 个主动技能全部参与评估；速射分骰、击退方向、游侠风筝、主将不冒进、
+## 「先走位再攻击」的两步评估。详见 `docs/todo.md`。
 ##
 ## 确定性：单位按 id 升序、目标按 id 升序、格子按 (q, r) 排序；
 ## 本类不调用任何随机数，骰子只在 `apply_action` 内部走 `state.rng`。
@@ -28,6 +29,8 @@ const KILL_BONUS := 1000.0
 const BOSS_BONUS := 120.0
 ## 被禁用的技能 id（调试 / 难度分级 / 消融实验用）。默认全开。
 static var disabled_skills: Dictionary = {}
+## 被禁用的行为开关（消融实验用）：combo 两步评估 / kite 远程站桩 / boss_hold 主将不冒进。
+static var disabled_features: Dictionary = {}
 
 ## 单回合动作数上限：防止任何情况下死循环（规则上 3 AP 用不到这个数）。
 const MAX_ACTIONS_PER_TURN := 40
@@ -61,7 +64,7 @@ static func next_action(game, player: int = -1) -> Dictionary:
 			var score := _attack_score(u, t, st)
 			if score > best_score:
 				best_score = score
-				best = _attack_action(u, t)
+				best = _attack_action(u, t, st)
 
 		if ap <= 0:
 			continue
@@ -127,12 +130,80 @@ static func _attack_score(attacker: UnitInstance, target: UnitInstance, st: Batt
 	return score
 
 
-static func _attack_action(attacker: UnitInstance, target: UnitInstance) -> Dictionary:
+static func _attack_action(attacker: UnitInstance, target: UnitInstance, st: BattleState = null) -> Dictionary:
 	# 贯穿单位不是「点目标」而是「点方向」，否则动作层会按普通攻击解析而报错
 	if attacker.has_trait(UnitData.TRAIT_PIERCE_LASER):
 		var d := _dir_towards(attacker.position, target.position)
 		return {"type": "attack", "actor": attacker.id, "args": {"dir": [d.x, d.y]}}
+	if st != null:
+		var rapid := _rapid_action(attacker, target, st)
+		if not rapid.is_empty():
+			return rapid
+		if attacker.has_trait(UnitData.TRAIT_UNSTOPPABLE):
+			var pd := _best_push_dir(st, attacker, target)
+			if pd != Vector2i.ZERO:
+				return {"type": "attack", "actor": attacker.id, "target": target.id,
+					"args": {"push_dir": [pd.x, pd.y]}}
 	return {"type": "attack", "actor": attacker.id, "target": target.id}
+
+
+## 连续速射：攻击力 +1、射程 -1。目标落在缩短后的射程内就改用速射（白赚 1 颗骰）。
+## 骰子先够目标「期望击杀」，多出来的分给另一个更弱的目标。
+## 每颗骰命中概率：打黑色主将 1/6，打彩色单位 1/3（本色 + 黑色万能）。
+static func _rapid_action(attacker: UnitInstance, target: UnitInstance, st: BattleState) -> Dictionary:
+	if not attacker.has_trait(UnitData.TRAIT_RAPID_FIRE):
+		return {}
+	var rapid_range := Stats.effective_range(attacker, st) - 1
+	if rapid_range < 1:
+		return {}
+	var in_range: Dictionary = Rules.attack_range(attacker, st, rapid_range)
+	if not in_range.has(target.position):
+		return {}
+	var total := Stats.effective_attack(attacker, st) + 1
+	var need := mini(total, _dice_to_kill(target))
+	var split: Array = [{"target": target.id, "dice": need}]
+	if total > need:
+		var second = null
+		for c in in_range.keys():
+			var t: UnitInstance = st.get_unit_at(c)
+			if t == null or t.id == target.id or t.owner == attacker.owner:
+				continue
+			if second == null or t.hp < second.hp or (t.hp == second.hp and t.id < second.id):
+				second = t
+		if second != null:
+			split.append({"target": second.id, "dice": total - need})
+		else:
+			split[0]["dice"] = total
+	return {"type": "attack", "actor": attacker.id, "target": target.id,
+		"args": {"mode": "rapid", "split": split}}
+
+
+## 期望要掷多少颗骰才能打死目标（至少 1）。
+static func _dice_to_kill(t: UnitInstance) -> int:
+	var per_six := 1 if t.is_boss() else 2     # 6 面里有几面算命中
+	return maxi(int(ceil(float(t.hp) * 6.0 / float(per_six))), 1)
+
+
+## 势不可挡的击退方向：把目标推到「我方更多单位贴着」的空格里（下一击更容易围上）；
+## 都一样就顺着攻击方向往外推。推不动（出界 / 被占）的方向不考虑。
+static func _best_push_dir(st: BattleState, attacker: UnitInstance, target: UnitInstance) -> Vector2i:
+	var best := Vector2i.ZERO
+	var best_score := -1
+	var away := _dir_towards(attacker.position, target.position)
+	for d in HexGrid.DIRECTIONS:
+		var dest: Vector2i = target.position + d
+		if not HexGrid.is_in_radius(dest) or st.has_unit_at(dest):
+			continue
+		var friends := 0
+		for nb in HexGrid.neighbours(dest):
+			var u: UnitInstance = st.get_unit_at(nb)
+			if u != null and u.owner == attacker.owner and u.id != attacker.id:
+				friends += 1
+		var sc := friends * 2 + (1 if d == away else 0)
+		if sc > best_score:
+			best_score = sc
+			best = d
+	return best
 
 
 # ---------------------------------------------------------------- 技能
@@ -249,8 +320,45 @@ static func _skill_candidate(st: BattleState, u: UnitInstance, sid: String, ap: 
 				return {}
 			return _cand({"type": "skill", "actor": u.id, "skill": sid,
 				"args": {"dir": [dir.x, dir.y]}}, 40.0 + float(hit) * 10.0)
-	# 走位型 / 需要多步规划的技能暂不参与（portal_swap、portal_link、
-	# trex_trample、pterosaur_double、mage_surge、treant_sap）
+		# ── 走位 / 充能 / 贯穿 ──
+		"mage_surge":
+			# 激荡只在「真的命中」时兑现，且下一击还要再花 1 AP：行动点紧时不做
+			if ap < 2 or u.has_attacked or u.charges < 1 or not _has_attack_target(st, u):
+				return {}
+			var x := mini(u.charges, 2)
+			return _cand({"type": "skill", "actor": u.id, "skill": sid, "args": {"amount": x}},
+				34.0 + float(x) * 4.0)
+		"treant_sap":
+			# 用 1❤ 换 1○ 只为接一记震地波：身边至少 2 个敌人、没有 ○、血够厚才换
+			if ap < 2 or u.charges > 0 or u.hp < 3 or _enemies_within(st, u.owner, u.position, 1) < 2:
+				return {}
+			return _cand({"type": "skill", "actor": u.id, "skill": sid, "args": {}}, 36.0)
+		"pterosaur_double":
+			var pd := _best_double_dirs(st, u)
+			if pd.is_empty():
+				return {}
+			return _cand({"type": "skill", "actor": u.id, "skill": sid,
+				"args": {"dir1": pd["dir1"], "dir2": pd["dir2"]}}, float(pd["score"]))
+		"trex_trample":
+			var tr := _best_trample(st, u)
+			if tr.is_empty():
+				return {}
+			return _cand({"type": "skill", "actor": u.id, "skill": sid,
+				"args": {"dest": [tr["dest"].x, tr["dest"].y]}}, float(tr["score"]))
+		"portal_swap":
+			var sw = _best_swap_target(st, u)
+			if sw == null:
+				return {}
+			return _cand({"type": "skill", "actor": u.id, "skill": sid,
+				"args": {"target": sw.id}}, 30.0 + float(4 - mini(sw.hp, 4)) * 5.0 + (20.0 if sw.is_boss() else 0.0))
+		"portal_link":
+			if ap < 2:
+				return {}
+			var ln := _best_link(st, u)
+			if ln.is_empty():
+				return {}
+			return _cand({"type": "skill", "actor": u.id, "skill": sid,
+				"args": {"from": ln["from"], "to": ln["to"], "amount": ln["amount"]}}, 18.0)
 	return {}
 
 
@@ -396,6 +504,115 @@ static func _enemies_in_cone_count(st: BattleState, u: UnitInstance, dir: Vector
 	return n
 
 
+## 双管齐下选两个方向：每条射线上的单位按「命中期望」计分，敌方加分、友军（误伤）扣分。
+## 计分口径与 `_attack_score` 一致（名义伤害 ×10，一击必杀 / 主将另有加成）。
+static func _best_double_dirs(st: BattleState, u: UnitInstance) -> Dictionary:
+	var n := Stats.effective_attack(u, st)
+	var reach := Stats.effective_range(u, st)
+	var per_dir: Array = []
+	var enemies_on: Array = []
+	for d in HexGrid.DIRECTIONS:
+		var sc := 0.0
+		var foes := 0
+		for dist in range(1, reach + 1):
+			var c: Vector2i = u.position + d * dist
+			if not HexGrid.is_in_radius(c):
+				break
+			var t: UnitInstance = st.get_unit_at(c)
+			if t == null:
+				continue
+			if t.owner == u.owner:
+				sc -= float(n) * 12.0
+			else:
+				sc += _attack_score(u, t, st)
+				foes += 1
+		per_dir.append(sc)
+		enemies_on.append(foes)
+	var best := {}
+	var best_sc := 0.0
+	for i in 6:
+		for j in range(i + 1, 6):
+			if enemies_on[i] + enemies_on[j] < 1:
+				continue
+			var sc: float = per_dir[i] + per_dir[j]
+			if sc > best_sc:
+				best_sc = sc
+				best = {"dir1": [HexGrid.DIRECTIONS[i].x, HexGrid.DIRECTIONS[i].y],
+					"dir2": [HexGrid.DIRECTIONS[j].x, HexGrid.DIRECTIONS[j].y], "score": sc}
+	return best
+
+
+## 践踏：沿直线穿过敌人，每个被穿过的单位受 1 伤害。绝不穿过友军；终点必须是空格。
+static func _best_trample(st: BattleState, u: UnitInstance) -> Dictionary:
+	var reach := Stats.effective_move(u, st)
+	var best := {}
+	var best_key := -1.0
+	for d in HexGrid.DIRECTIONS:
+		var foes := 0
+		var kills := 0
+		var blocked := false
+		for dist in range(1, reach + 1):
+			var c: Vector2i = u.position + d * dist
+			if not HexGrid.is_in_radius(c):
+				break
+			var t: UnitInstance = st.get_unit_at(c)
+			if t != null:
+				if t.owner == u.owner:
+					blocked = true
+					break
+				foes += 1
+				if t.hp <= 1:
+					kills += 1
+				continue
+			if foes < 1:
+				continue
+			# 终点是空格；落点贴着的敌人越多越好（下一击直接开打）
+			var near := _enemies_within(st, u.owner, c, 1)
+			var key := float(foes) * 100.0 + float(kills) * 50.0 + float(near)
+			if key > best_key:
+				best_key = key
+				best = {"dest": c, "score": 38.0 + float(foes) * 10.0 + float(kills) * 40.0 + float(near)}
+		if blocked:
+			continue
+	return best
+
+
+## 空间跃迁的救人对象：血少、贴着敌人、而传送门自己更安全（换过去传送门挡刀）。
+static func _best_swap_target(st: BattleState, u: UnitInstance):
+	var mine := _nearest_enemy_distance(st, u.owner, u.position)
+	var best = null
+	for id in _ids_sorted(st.units.keys()):
+		var a: UnitInstance = st.units[id]
+		if a.owner != u.owner or a.id == u.id or not a.is_alive():
+			continue
+		var theirs := _nearest_enemy_distance(st, a.owner, a.position)
+		if a.hp > 2 or theirs > 2 or mine < theirs + 2:
+			continue
+		if best == null or (a.is_boss() and not best.is_boss()) or (a.hp < best.hp and a.is_boss() == best.is_boss()):
+			best = a
+	return best
+
+
+## 能量链接：3 格内，从 ○ 多的搬给 ○ 少的（来源至少留 1 个）。
+static func _best_link(st: BattleState, u: UnitInstance) -> Dictionary:
+	var src = null
+	var dst = null
+	for id in _ids_sorted(st.units.keys()):
+		var a: UnitInstance = st.units[id]
+		if a.owner != u.owner or not a.is_alive() or HexGrid.distance(u.position, a.position) > 3:
+			continue
+		if a.charges >= 2 and (src == null or a.charges > src.charges):
+			src = a
+		if not a.is_building() and a.charges <= 1 and (dst == null or a.charges < dst.charges):
+			dst = a
+	if src == null or dst == null or src.id == dst.id:
+		return {}
+	var amount := mini(src.charges - 1, BattleState.MAX_CHARGES - dst.charges)
+	if amount < 1:
+		return {}
+	return {"from": src.id, "to": dst.id, "amount": amount}
+
+
 static func _ids_sorted(keys: Array) -> Array:
 	var out: Array = keys.duplicate()
 	out.sort()
@@ -405,21 +622,88 @@ static func _ids_sorted(keys: Array) -> Array:
 # ---------------------------------------------------------------- 移动
 
 static func _best_move(game, st: BattleState, ids: Array) -> Dictionary:
+	var ap: int = game.tm.current_action_points()
+	# ① 两步评估：走到某格之后本回合就能开火（移动 + 攻击共 2 AP）。
+	#    打分取「落点上最好的那一击」，略打折；同分偏好离敌人远一点的落点（远程不贴脸）。
+	if ap >= 2 and not disabled_features.has("combo"):
+		var combo := _best_move_then_attack(game, st, ids)
+		if not combo.is_empty():
+			return combo
+	# ② 往最近的敌人靠，但要有分寸：
+	#    - 远程单位只靠到射程边缘，不必贴脸；
+	#    - 主将在敌人还远（>3 格）时原地待命——它阵亡就输，不该打头阵。
 	var best: Dictionary = {}
 	var best_gain := 0          # 必须严格缩短距离才值得花 1 AP
 	for uid in ids:
 		var u: UnitInstance = st.units[uid]
 		var cur := _nearest_enemy_distance(st, u.owner, u.position)
-		if cur <= 1:
-			# 贴脸了还打不到，通常是 AP 用完 / 本回合已攻击，再挪没有意义
+		var stand := _standoff(st, u)
+		if cur <= stand:
+			continue   # 已经在理想站位上；还打不到通常是 AP 用完 / 本回合已攻击
+		# 主将待命只在「还有护卫」时成立；护卫死光了就得自己上，否则双方主将互相等死局
+		if u.is_boss() and cur > 3 and _escort_count(st, u) > 0 and not disabled_features.has("boss_hold"):
 			continue
 		var cells: Array = game.available_for(uid)["move"].duplicate()
 		cells.sort_custom(_cell_less)
 		for raw in cells:
 			var c := Vector2i(int(raw[0]), int(raw[1]))
-			var gain: int = cur - _nearest_enemy_distance(st, u.owner, c)
+			var gain: int = maxi(cur - stand, 0) - maxi(_nearest_enemy_distance(st, u.owner, c) - stand, 0)
 			if gain > best_gain:
 				best_gain = gain
+				best = {"type": "move", "actor": uid, "to": [c.x, c.y]}
+	return best
+
+
+## 己方除主将外还活着的、能动的单位数。
+static func _escort_count(st: BattleState, boss: UnitInstance) -> int:
+	var n := 0
+	for id in _ids_sorted(st.units.keys()):
+		var a: UnitInstance = st.units[id]
+		# 建筑（移速 0）不算护卫：它们永远在场，会让主将永远「待命」
+		if a.owner == boss.owner and a.id != boss.id and a.is_alive() and not a.is_building():
+			n += 1
+	return n
+
+
+## 单位愿意停在离最近敌人多远的地方：近战 1（贴上去），远程取射程（站桩输出）。
+static func _standoff(st: BattleState, u: UnitInstance) -> int:
+	if disabled_features.has("kite"):
+		return 1
+	if u.has_status(UnitInstance.STATUS_BEAST):
+		return 1
+	if UnitData.get_unit(u.unit_id).get("attack_type", "melee") == UnitData.ATTACK_RANGED:
+		return Stats.effective_range(u, st)
+	return 1
+
+
+## 本回合走一步就能开火的最佳移动；没有则返回空字典。
+static func _best_move_then_attack(game, st: BattleState, ids: Array) -> Dictionary:
+	var best: Dictionary = {}
+	var best_score := 0.0
+	for uid in ids:
+		var u: UnitInstance = st.units[uid]
+		if u.has_moved or u.is_building() or not game.can_attack(u):
+			continue
+		# 现在就能打的单位不走位：直接开火更省行动点（上层已优先处理）
+		if not game.available_for(uid)["attack"].is_empty():
+			continue
+		var cells: Array = game.available_for(uid)["move"].duplicate()
+		cells.sort_custom(_cell_less)
+		for raw in cells:
+			var c := Vector2i(int(raw[0]), int(raw[1]))
+			var targets: Dictionary = Rules.attack_range(u, st, -1, c)
+			if targets.is_empty():
+				continue
+			if u.is_boss() and _enemies_within(st, u.owner, c, 2) > 1:
+				continue   # 主将不为了一刀把自己送进人堆
+			var top := 0.0
+			for cell in targets.keys():
+				var t: UnitInstance = st.get_unit_at(cell)
+				if t != null:
+					top = maxf(top, _attack_score(u, t, st))
+			var sc := top * 0.85 + float(_nearest_enemy_distance(st, u.owner, c)) * 0.1
+			if sc > best_score:
+				best_score = sc
 				best = {"type": "move", "actor": uid, "to": [c.x, c.y]}
 	return best
 

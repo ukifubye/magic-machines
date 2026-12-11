@@ -335,7 +335,15 @@ static func _do_rapid_attack(state: BattleState, tm: TurnManager, actor: UnitIns
 	if not free_shot:
 		tm.spend_action_point()
 	var before: Array = state.units.keys()
-	var dice: Array = Combat.roll(total, state.rng)
+	# 隐匿的优势：整组骰掷两遍，比的是「按宣告分配后」的总命中
+	var dice: Array = Rules.roll_attack(actor, total, state, func(d: Array) -> int:
+		var total_hits := 0
+		var at := 0
+		for pair in entries:
+			var part: Array = d.slice(at, at + int(pair[1]))
+			at += int(pair[1])
+			total_hits += int(Combat.resolve_dice(part, (pair[0] as UnitInstance).color())["hits"])
+		return total_hits)
 	actor.attacks_this_turn += 1
 	actor.has_attacked = true
 	var idx := 0
@@ -385,9 +393,6 @@ static func _do_skill(state: BattleState, tm: TurnManager, action: Dictionary, e
 	var group = _group_of(state, actor, action)
 	if group == null:
 		return "invalid_group"
-	# 现阶段只有自爆迅龙的「自爆」安全支持全组同时发动（无目标、无失败分支）
-	if group.size() > 1 and skill_id != "raptor_explode":
-		return "invalid_group"
 	for u in group:
 		if not Skills.instance_skills(u).has(skill_id):
 			return "invalid_skill"
@@ -408,9 +413,14 @@ static func _do_skill(state: BattleState, tm: TurnManager, action: Dictionary, e
 	# 先执行、成功后再扣 AP：use_skill 内部保证「未生效不计费」（○ 退还、不占名额），
 	# 所以失败路径连 AP 都不会动，不需要回滚。
 	var before: Array = state.units.keys()
+	# 多人同发：后一位失败时前一位已经生效了，所以先设检查点，失败就整体回滚。
+	# 单人技能的校验都在改状态之前，不需要这笔开销。
+	var cp: Dictionary = state.checkpoint() if group.size() > 1 else {}
 	for u in group:
 		var res: Dictionary = Skills.use_skill(u, skill_id, state, args)
 		if not res.get("ok", false):
+			if not cp.is_empty():
+				state.rollback(cp)
 			return "skill_failed"
 		events.append({"type": "skill", "unit": u.id, "skill": skill_id, "result": res})
 	tm.spend_action_points(cost)
