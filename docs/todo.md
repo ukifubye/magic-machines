@@ -95,3 +95,12 @@ v2 消融参考：单关「隐匿」龙 0 : 精灵 20、单关「生产」龙 14
 - 3P/4P 的回合顺序（顺时针轮流 / 阵营交替）
 
 `deployment.gd` 对非 2 人局返回 `INVALID_CELL` / 空数组，属于预期行为。
+
+## 四、发布前待办（GameJam 提交清单）
+
+完整清单见 `docs/release-checklist.md`。关键项速览：
+
+- **P0 上线门槛**：itch.io 上传（Cloudflare 阻塞待解）；AI 阵型改造落地后重新导出 Web build。
+- **P1 评审能玩懂**：卡面接入技能面板、胜负结算画面、单位指示物、AI 阵型改造（`docs/ai-formation-task.md`）。
+- **P2 打磨**：音频、移动/攻击/受击动画、平衡调优（龙族基础偏强待设计者判断）。
+- ⚠️ **字体授权**：`assets/fonts/CJK.otf` 来自系统 Hiragino（Apple 授权、不可再分发），发布前换 Noto Sans SC（OFL）。
