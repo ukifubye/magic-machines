@@ -20,7 +20,8 @@ const BattleAI = preload("res://src/ai/battle_ai.gd")
 ## 开局用的固定阵容。布阵阶段由玩家决定落位（T3 最后一步）。
 const START_SEED := 20241209
 
-## 两个阶段：布阵 → 战斗。布阵期 `_game` 为 null，棋盘上只有预览棋子。
+## 三个阶段：标题 → 布阵 → 战斗。布阵期 `_game` 为 null，棋盘上只有预览棋子。
+const PHASE_TITLE := "title"
 const PHASE_DEPLOY := "deploy"
 const PHASE_BATTLE := "battle"
 
@@ -31,7 +32,7 @@ const ENEMY_RACE := UnitData.RACE_ELF
 const AI_PLAYER := 1
 const AI_STEP_DELAY := 0.45
 
-var _phase := PHASE_DEPLOY
+var _phase := PHASE_TITLE
 var _game = null
 
 ## AI 托管开关与运行标记（测试里关掉 / 把延迟设 0 就能同步跑）。
@@ -71,6 +72,13 @@ var _start_button: Button
 var _skill_panel: HBoxContainer
 var _bench_panel: HBoxContainer
 var _hint_label: Label
+var _hud_panel: PanelContainer
+var _restart_button: Button
+
+# 标题 / 规则画面
+var _title_layer: CanvasLayer
+var _title_panel: VBoxContainer
+var _rules_panel: PanelContainer
 
 ## 3D 名签用的字体。Label3D 不继承 2D UI 的字体回退，中文必须显式挂系统字体。
 var _ui_font: Font = null
@@ -83,30 +91,28 @@ var _pending_from := -1
 
 func _ready() -> void:
 	_ui_font = _load_cjk_font()
+	if _ui_font != null:
+		ThemeDB.fallback_font = _ui_font
 	_build_materials()
 	_build_board()
 	_build_camera()
 	_build_light()
 	_build_ui()
-	_start_new_game()
+	_build_title_ui()
+	_show_title()
 
 
-## 找一个能显示中文的系统字体。找不到就返回 null（Label3D 退回默认字体，中文会变框，
-## 但不影响可玩性，也不该为了字体让整个场景起不来）。
+## 载入中文字体：优先用打进 res:// 的 CJK 子集（Web 导出时评审浏览器没有本机字体，
+## 绝不能依赖系统字体路径）；开发机兜底读系统字体。
 func _load_cjk_font() -> Font:
-	var candidates := [
-		"/System/Library/Fonts/PingFang.ttc",              # macOS
-		"/System/Library/Fonts/STHeiti Light.ttc",
-		"/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
-		"/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc",
-		"C:/Windows/Fonts/msyh.ttc",                        # Windows
-		"C:/Windows/Fonts/simhei.ttf",
-	]
-	for path in candidates:
+	var f := FontFile.new()
+	if f.load_dynamic_font("res://assets/fonts/CJK.otf") == OK:
+		return f
+	for path in ["/System/Library/Fonts/Hiragino Sans GB.ttc", "/System/Library/Fonts/STHeiti Light.ttc"]:
 		if FileAccess.file_exists(path):
-			var f := FontFile.new()
-			if f.load_dynamic_font(path) == OK:
-				return f
+			var ff := FontFile.new()
+			if ff.load_dynamic_font(path) == OK:
+				return ff
 	return null
 
 
@@ -443,6 +449,7 @@ func _build_ui() -> void:
 
 	# ── 左上：状态栏（锚定左上，不写死像素，窗口缩放也不会跑偏）
 	var panel := PanelContainer.new()
+	_hud_panel = panel
 	panel.set_anchors_preset(Control.PRESET_TOP_LEFT)
 	panel.position = Vector2(12, 10)
 	panel.size = Vector2(440, 92)
@@ -479,6 +486,7 @@ func _build_ui() -> void:
 	layer.add_child(_start_button)
 
 	var restart := Button.new()
+	_restart_button = restart
 	restart.text = "重开一局"
 	restart.set_anchors_preset(Control.PRESET_TOP_RIGHT)
 	restart.size = Vector2(120, 30)
@@ -515,6 +523,137 @@ func _build_ui() -> void:
 	_hint_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_hint_label.add_theme_font_size_override("font_size", 14)
 	layer.add_child(_hint_label)
+
+
+# ---------------------------------------------------------------- 标题 / 规则
+
+func _build_title_ui() -> void:
+	_title_layer = CanvasLayer.new()
+	_title_layer.layer = 10
+	add_child(_title_layer)
+
+	var bg := ColorRect.new()
+	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	bg.color = Color(0.05, 0.06, 0.09, 0.94)
+	_title_layer.add_child(bg)
+
+	_title_panel = VBoxContainer.new()
+	_title_panel.set_anchors_preset(Control.PRESET_CENTER)
+	_title_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_title_panel.grow_vertical = Control.GROW_DIRECTION_BOTH
+	_title_panel.alignment = BoxContainer.ALIGNMENT_CENTER
+	_title_panel.add_theme_constant_override("separation", 16)
+	_title_layer.add_child(_title_panel)
+
+	var title := Label.new()
+	title.text = "Magic & Machines"
+	title.add_theme_font_size_override("font_size", 50)
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_title_panel.add_child(title)
+
+	var sub := Label.new()
+	sub.text = "机械魔法战棋"
+	sub.add_theme_font_size_override("font_size", 30)
+	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_title_panel.add_child(sub)
+
+	var story := Label.new()
+	story.text = "时空裂隙开启，能源枯竭的机械龙族闯入精灵世界，\n争夺那能提供无限能源的魔法晶石。"
+	story.add_theme_font_size_override("font_size", 15)
+	story.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	story.modulate = Color(0.82, 0.84, 0.9)
+	_title_panel.add_child(story)
+
+	var btns := HBoxContainer.new()
+	btns.alignment = BoxContainer.ALIGNMENT_CENTER
+	btns.add_theme_constant_override("separation", 14)
+	_title_panel.add_child(btns)
+
+	var start := Button.new()
+	start.text = "开始游戏"
+	start.custom_minimum_size = Vector2(150, 44)
+	start.pressed.connect(_start_from_title)
+	btns.add_child(start)
+
+	var rules := Button.new()
+	rules.text = "玩法说明"
+	rules.custom_minimum_size = Vector2(150, 44)
+	rules.pressed.connect(_toggle_rules)
+	btns.add_child(rules)
+
+	_rules_panel = PanelContainer.new()
+	_rules_panel.set_anchors_preset(Control.PRESET_CENTER)
+	_rules_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_rules_panel.grow_vertical = Control.GROW_DIRECTION_BOTH
+	_rules_panel.visible = false
+	_title_layer.add_child(_rules_panel)
+
+	var rv := VBoxContainer.new()
+	rv.add_theme_constant_override("separation", 10)
+	_rules_panel.add_child(rv)
+
+	var rt := Label.new()
+	rt.text = "玩法说明"
+	rt.add_theme_font_size_override("font_size", 24)
+	rt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	rv.add_child(rt)
+
+	var rb := Label.new()
+	rb.text = _rules_text()
+	rb.add_theme_font_size_override("font_size", 14)
+	rb.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	rb.custom_minimum_size = Vector2(560, 0)
+	rv.add_child(rb)
+
+	var close := Button.new()
+	close.text = "返回"
+	close.custom_minimum_size = Vector2(120, 40)
+	close.pressed.connect(_toggle_rules)
+	rv.add_child(close)
+
+
+func _rules_text() -> String:
+	return """【目标】消灭对方主将（机械龙王 / 精灵女王）即可获胜。
+
+【布阵】开始战斗前，把 6 个单位摆到己方亮起的部署格上，主将自动上场。
+
+【行动】每回合你有 3 点行动点（AP）：
+· 移动：选中己方单位 → 点绿色高亮格
+· 攻击：选中己方单位 → 点红色高亮的敌人
+· 技能：选中己方单位 → 点下方技能栏（★主动 / △被动）
+
+【充能】消灭敌方单位 → 己方主将 +1○；回合结束站在中央魔法晶石格 +1○。
+多数技能需要消耗 ○。
+
+【回合】点右上「结束回合」换对方行动（对方由 AI 托管）。
+
+【胜负】主将阵亡即输，消灭对方主将即赢。"""
+
+
+func _show_title() -> void:
+	_phase = PHASE_TITLE
+	_title_layer.visible = true
+	_title_panel.visible = true
+	_rules_panel.visible = false
+	_hud_panel.visible = false
+	_turn_button.visible = false
+	_start_button.visible = false
+	_restart_button.visible = false
+	_skill_panel.visible = false
+	_bench_panel.visible = false
+	_hint_label.visible = false
+
+
+func _start_from_title() -> void:
+	_title_layer.visible = false
+	_hud_panel.visible = true
+	_restart_button.visible = true
+	_start_new_game()
+
+
+func _toggle_rules() -> void:
+	_rules_panel.visible = not _rules_panel.visible
+	_title_panel.visible = not _rules_panel.visible
 
 
 func _refresh_hud() -> void:
@@ -669,6 +808,8 @@ func _pick(screen_pos: Vector2) -> void:
 
 
 func _on_cell(cell: Vector2i) -> void:
+	if _phase == PHASE_TITLE:
+		return
 	if _phase == PHASE_DEPLOY:
 		_on_deploy_cell(cell)
 		return
