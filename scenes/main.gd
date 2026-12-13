@@ -717,6 +717,7 @@ func _sync_pieces() -> void:
 ## 单位 3D 模型映射：unit_id -> res:// 模型路径。未录入的单位仍用占位圆柱。
 const UNIT_MODELS := {
 	"mechanical_dragon_lord": "res://TripoModels/机械龙王3d模型/机械龙王3d模型.fbx",
+	"elf_queen": "res://TripoModels/黑袍精灵法师3d模型/黑袍精灵法师3d模型.fbx",
 }
 
 
