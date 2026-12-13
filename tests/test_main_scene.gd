@@ -21,6 +21,9 @@ func _run() -> void:
 	# 让 _ready 跑完
 	await process_frame
 	await process_frame
+	# 标题画面 → 模拟点击「开始游戏」进入布阵阶段
+	main._start_from_title()
+	await process_frame
 
 	# ── ① 布阵阶段
 	_ok(main._phase == "deploy", "启动后进入布阵阶段")

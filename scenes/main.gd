@@ -714,27 +714,51 @@ func _sync_pieces() -> void:
 			_pieces.erase(id)
 
 
+## 单位 3D 模型映射：unit_id -> res:// 模型路径。未录入的单位仍用占位圆柱。
+const UNIT_MODELS := {
+	"mechanical_dragon_lord": "res://TripoModels/机械龙王3d模型/机械龙王3d模型.fbx",
+}
+
+
+## 有真模型就挂真模型（Tripo 导入原点已在脚底、约 1 单位高）。失败返回 false。
+func _add_model(root: Node3D, model_path: String) -> bool:
+	var res: Resource = load(model_path)
+	if res == null or not (res is PackedScene):
+		return false
+	var inst: Node3D = (res as PackedScene).instantiate()
+	inst.position.y = HexLayout.TILE_HEIGHT
+	root.add_child(inst)
+	return true
+
+
+## 占位圆柱（暂无模型的单位）。颜色按阵营，主将加自发光。
+func _add_cylinder(root: Node3D, p: Dictionary) -> void:
+	var mesh := CylinderMesh.new()
+	var r := 0.52 if p.get("is_boss", false) else 0.40
+	mesh.top_radius = r
+	mesh.bottom_radius = r * 1.08
+	mesh.height = 0.95 if p.get("is_boss", false) else 0.55
+	var mi := MeshInstance3D.new()
+	mi.mesh = mesh
+	mi.position.y = HexLayout.TILE_HEIGHT + mesh.height * 0.5
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = p.get("color", Color.WHITE)
+	mat.roughness = 0.6
+	if p.get("is_boss", false):
+		mat.emission_enabled = true
+		mat.emission = (p.get("color", Color.WHITE) as Color) * 0.35
+	mi.material_override = mat
+	root.add_child(mi)
+
+
 func _make_piece(p: Dictionary) -> Node3D:
 	var root := Node3D.new()
 	var cell := Vector2i(int(p["pos"][0]), int(p["pos"][1]))
 	root.position = HexLayout.axial_to_world(cell)
 
-	var mesh := CylinderMesh.new()
-	var r := 0.52 if p["is_boss"] else 0.40
-	mesh.top_radius = r
-	mesh.bottom_radius = r * 1.08
-	mesh.height = 0.95 if p["is_boss"] else 0.55
-	var mi := MeshInstance3D.new()
-	mi.mesh = mesh
-	mi.position.y = HexLayout.TILE_HEIGHT + mesh.height * 0.5
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = p["color"]
-	mat.roughness = 0.6
-	if p["is_boss"]:
-		mat.emission_enabled = true
-		mat.emission = (p["color"] as Color) * 0.35
-	mi.material_override = mat
-	root.add_child(mi)
+	var model_path: String = UNIT_MODELS.get(str(p.get("unit_id", "")), "")
+	if model_path == "" or not _add_model(root, model_path):
+		_add_cylinder(root, p)
 
 	# 3D 名签只放「血量 + 充能」这种短文本：相邻 6 格的名牌一定会横向撞在一起，
 	# 名字交给状态栏显示（选中时刷新），比在棋盘上硬塞可读得多。
