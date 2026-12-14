@@ -25,8 +25,7 @@ const PHASE_TITLE := "title"
 const PHASE_DEPLOY := "deploy"
 const PHASE_BATTLE := "battle"
 
-const MY_RACE := UnitData.RACE_DRAGON
-const ENEMY_RACE := UnitData.RACE_ELF
+var _my_race := UnitData.RACE_DRAGON   # 玩家阵营，标题界面选择
 
 ## 玩家 1 由 `BattleAI` 托管。每步之间留间隔，否则一回合瞬间打完看不清。
 const AI_PLAYER := 1
@@ -74,6 +73,7 @@ var _bench_panel: HBoxContainer
 var _hint_label: Label
 var _hud_panel: PanelContainer
 var _restart_button: Button
+var _to_title_button: Button
 
 # 标题 / 规则画面
 var _title_layer: CanvasLayer
@@ -128,7 +128,7 @@ func _start_new_game() -> void:
 	_pending_input = ""
 	_pending_from = -1
 
-	_deploy_picks = Deployment.default_lineup(MY_RACE)
+	_deploy_picks = Deployment.default_lineup(_my_race)
 	_deploy_slots = Deployment.deploy_slots(2, 0)
 	_deploy_assign = {}
 	_deploy_selected = ""
@@ -157,9 +157,9 @@ func _begin_battle() -> void:
 		slots.append([cell.x, cell.y])
 
 	var sides: Array = [
-		{"race": MY_RACE, "picks": picks, "slots": slots},
-		{"race": ENEMY_RACE,
-			"picks": Deployment.default_lineup(ENEMY_RACE),
+		{"race": _my_race, "picks": picks, "slots": slots},
+		{"race": _enemy_race(),
+			"picks": Deployment.default_lineup(_enemy_race()),
 			"slots": _auto_slots(1)},
 	]
 	var r: Dictionary = Game.start(START_SEED, sides)
@@ -256,9 +256,9 @@ func _auto_pick_next() -> void:
 	_deploy_selected = ""
 
 
-func _dragon_boss_id() -> String:
+func _my_boss_id() -> String:
 	for id in UnitData.bosses():
-		if str(UnitData.get_unit(id).get("race", "")) == MY_RACE:
+		if str(UnitData.get_unit(id).get("race", "")) == _my_race:
 			return str(id)
 	return ""
 
@@ -268,7 +268,7 @@ func _rebuild_deploy_pieces() -> void:
 	for node in _deploy_pieces.values():
 		node.queue_free()
 	_deploy_pieces.clear()
-	var boss := _dragon_boss_id()
+	var boss := _my_boss_id()
 	if boss != "":
 		var bc: Vector2i = Deployment.boss_position(2, 0)
 		_deploy_pieces[boss] = _make_piece(ViewModel.deploy_piece(boss, bc, 0))
@@ -494,6 +494,15 @@ func _build_ui() -> void:
 	restart.pressed.connect(_start_new_game)
 	layer.add_child(restart)
 
+	var to_title := Button.new()
+	_to_title_button = to_title
+	to_title.text = "返回标题"
+	to_title.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	to_title.size = Vector2(120, 30)
+	to_title.position = Vector2(-132, 88)
+	to_title.pressed.connect(_show_title)
+	layer.add_child(to_title)
+
 	# ── 底部：技能栏 + 提示（锚定底部中央，之前的写死 y=660 在 648 高的窗口里根本看不见）
 	_skill_panel = HBoxContainer.new()
 	_skill_panel.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
@@ -564,16 +573,28 @@ func _build_title_ui() -> void:
 	story.modulate = Color(0.82, 0.84, 0.9)
 	_title_panel.add_child(story)
 
+	var pick := Label.new()
+	pick.text = "选择你的阵营："
+	pick.add_theme_font_size_override("font_size", 17)
+	pick.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_title_panel.add_child(pick)
+
 	var btns := HBoxContainer.new()
 	btns.alignment = BoxContainer.ALIGNMENT_CENTER
 	btns.add_theme_constant_override("separation", 14)
 	_title_panel.add_child(btns)
 
-	var start := Button.new()
-	start.text = "开始游戏"
-	start.custom_minimum_size = Vector2(150, 44)
-	start.pressed.connect(_start_from_title)
-	btns.add_child(start)
+	var dragon := Button.new()
+	dragon.text = "机械龙族"
+	dragon.custom_minimum_size = Vector2(150, 44)
+	dragon.pressed.connect(_start_from_title.bind(UnitData.RACE_DRAGON))
+	btns.add_child(dragon)
+
+	var elf := Button.new()
+	elf.text = "精灵族"
+	elf.custom_minimum_size = Vector2(150, 44)
+	elf.pressed.connect(_start_from_title.bind(UnitData.RACE_ELF))
+	btns.add_child(elf)
 
 	var rules := Button.new()
 	rules.text = "玩法说明"
@@ -632,6 +653,8 @@ func _rules_text() -> String:
 
 func _show_title() -> void:
 	_phase = PHASE_TITLE
+	_game = null            # 从战斗中返回：丢弃对局（AI 循环检测 _game==null 自行退出）
+	_clear_pieces()
 	_title_layer.visible = true
 	_title_panel.visible = true
 	_rules_panel.visible = false
@@ -639,15 +662,22 @@ func _show_title() -> void:
 	_turn_button.visible = false
 	_start_button.visible = false
 	_restart_button.visible = false
+	_to_title_button.visible = false
 	_skill_panel.visible = false
 	_bench_panel.visible = false
 	_hint_label.visible = false
 
 
-func _start_from_title() -> void:
+func _enemy_race() -> String:
+	return UnitData.RACE_ELF if _my_race == UnitData.RACE_DRAGON else UnitData.RACE_DRAGON
+
+
+func _start_from_title(race: String = UnitData.RACE_DRAGON) -> void:
+	_my_race = race
 	_title_layer.visible = false
 	_hud_panel.visible = true
 	_restart_button.visible = true
+	_to_title_button.visible = true
 	_start_new_game()
 
 
