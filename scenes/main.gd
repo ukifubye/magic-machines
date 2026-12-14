@@ -716,8 +716,24 @@ func _sync_pieces() -> void:
 
 ## 单位 3D 模型映射：unit_id -> res:// 模型路径。未录入的单位仍用占位圆柱。
 const UNIT_MODELS := {
-	"mechanical_dragon_lord": "res://TripoModels/机械龙王3d模型/机械龙王3d模型.fbx",
-	"elf_queen": "res://TripoModels/黑袍精灵法师3d模型/黑袍精灵法师3d模型.fbx",
+	# 机械龙族
+	"mechanical_dragon_lord": "res://assets/units/mechanical_dragon_lord.glb",
+	"wind_pterosaur": "res://assets/units/wind_pterosaur.glb",
+	"sword_armor_dragon": "res://assets/units/sword_armor_dragon.glb",
+	"space_portal": "res://assets/units/space_portal.glb",
+	"heat_factory": "res://assets/units/heat_factory.glb",
+	"self_destruct_raptor": "res://assets/units/self_destruct_raptor.glb",
+	"vibranium_t_rex": "res://assets/units/vibranium_t_rex.glb",
+	"gatling_thunder_dragon": "res://assets/units/gatling_thunder_dragon.glb",
+	# 精灵
+	"elf_queen": "res://assets/units/elf_queen.glb",
+	"wood_elf_ranger": "res://assets/units/wood_elf_ranger.glb",
+	"high_elf_mage": "res://assets/units/high_elf_mage.glb",
+	"golden_treant": "res://assets/units/golden_treant.glb",
+	"elf_prince": "res://assets/units/elf_prince.glb",
+	"druid": "res://assets/units/druid.glb",
+	"dark_elf_paladin": "res://assets/units/dark_elf_paladin.glb",
+	"wolf_spirit": "res://assets/units/wolf_spirit.glb",
 }
 
 
