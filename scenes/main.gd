@@ -702,6 +702,12 @@ func _sync_pieces() -> void:
 		if node == null:
 			_pieces[p["id"]] = _make_piece(p)   # 新单位（召唤 / 生产）
 			continue
+		# 模型切换（德鲁伊荒野形态 ↔ 人形）：模型路径变了就重建这一个棋子
+		var want: String = _model_path(str(p.get("unit_id", "")), p.get("statuses", []))
+		if str(node.get_meta("model_path", "")) != want:
+			node.queue_free()
+			_pieces[p["id"]] = _make_piece(p)
+			continue
 		var cell := Vector2i(int(p["pos"][0]), int(p["pos"][1]))
 		node.position = HexLayout.axial_to_world(cell)
 		var label := node.get_node_or_null("Info")
@@ -768,14 +774,22 @@ func _add_cylinder(root: Node3D, p: Dictionary) -> void:
 	root.add_child(mi)
 
 
+## 根据单位 + 状态返回模型路径（德鲁伊荒野形态→熊），无模型返回空串。
+func _model_path(unit_id: String, statuses: Array) -> String:
+	if unit_id == "druid" and statuses.has(UnitInstance.STATUS_BEAST):
+		return "res://assets/units/druid_beast.glb"
+	return UNIT_MODELS.get(unit_id, "")
+
+
 func _make_piece(p: Dictionary) -> Node3D:
 	var root := Node3D.new()
 	var cell := Vector2i(int(p["pos"][0]), int(p["pos"][1]))
 	root.position = HexLayout.axial_to_world(cell)
 
-	var model_path: String = UNIT_MODELS.get(str(p.get("unit_id", "")), "")
+	var model_path: String = _model_path(str(p.get("unit_id", "")), p.get("statuses", []))
 	if model_path == "" or not _add_model(root, model_path):
 		_add_cylinder(root, p)
+	root.set_meta("model_path", model_path)   # 记录当前模型，_sync_pieces 据此判断是否要切换
 
 	# 3D 名签只放「血量 + 充能」这种短文本：相邻 6 格的名牌一定会横向撞在一起，
 	# 名字交给状态栏显示（选中时刷新），比在棋盘上硬塞可读得多。
