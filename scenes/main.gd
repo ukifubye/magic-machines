@@ -32,6 +32,7 @@ const PHASE_DEPLOY := "deploy"
 const PHASE_BATTLE := "battle"
 
 var _my_race := UnitData.RACE_DRAGON   # 玩家阵营，标题界面选择
+var _quick_mode := false              # 快速模式：6 选 4，更快一局
 
 ## 玩家 1 由 `BattleAI` 托管。每步之间留间隔，否则一回合瞬间打完看不清。
 const AI_PLAYER := 1
@@ -160,28 +161,48 @@ func _start_new_game() -> void:
 
 ## 把布阵结果提交给 `Game.start`。走的是与自动开局完全相同的入口，
 ## 校验交给 `Deployment.validate_placement` / `Game.start`，这里不重复判定。
+## 按种族选阵容：标准局全上；快速模式（4 个）一色挑一个，保证红黄蓝绿四色齐全。
+## 用 id 排序的确定性顺序挑每种颜色的第一个，可复现截图 / 测试。
+func _pick_lineup(race: String, count: int) -> Array:
+	var lineup: Array = Deployment.default_lineup(race)
+	if lineup.size() <= count:
+		return lineup
+	var seen := {}
+	var out: Array = []
+	for uid in lineup:
+		var c = int(UnitData.get_unit(uid).get("color", 0))
+		if not seen.has(c):
+			seen[c] = true
+			out.append(uid)
+	return out.slice(0, count)
+
+
 func _begin_battle() -> void:
 	if _phase != PHASE_DEPLOY:
 		return
-	var count: int = Deployment.deploy_count(2)
+	var count: int = Deployment.deploy_count(2, _quick_mode)
 	if _deploy_assign.size() != count:
 		_log("还有 %d 个单位没摆。" % (count - _deploy_assign.size()))
 		return
 
-	# picks 与 slots 必须一一对应，所以按槽位顺序一次生成（也是确定性顺序）
+	# picks 与 slots 必须一一对应，所以按槽位顺序一次生成（也是确定性顺序）。
+	# 快速模式只摆 4 个，空槽跳过。
 	var picks: Array = []
 	var slots: Array = []
 	for cell in _deploy_slots:
-		picks.append(_unit_at_slot(cell))
-		slots.append([cell.x, cell.y])
+		var uid := _unit_at_slot(cell)
+		if uid != "":
+			picks.append(uid)
+			slots.append([cell.x, cell.y])
 
+	var enemy_lineup: Array = _pick_lineup(_enemy_race(), count)
 	var sides: Array = [
 		{"race": _my_race, "picks": picks, "slots": slots},
 		{"race": _enemy_race(),
-			"picks": Deployment.default_lineup(_enemy_race()),
+			"picks": enemy_lineup,
 			"slots": _auto_slots(1)},
 	]
-	var r: Dictionary = Game.start(_seed, sides)
+	var r: Dictionary = Game.start(_seed, sides, _quick_mode)
 	if not r["ok"]:
 		_log("开局失败：%s" % r["error"])
 		return
@@ -198,7 +219,7 @@ func _begin_battle() -> void:
 ## 敌方（2 号玩家）由机器自动摆成默认落位。将来 AI 接管时替换这一处即可。
 func _auto_slots(seat: int) -> Array:
 	var out: Array = []
-	for cell in Deployment.deploy_slots(2, seat).slice(0, Deployment.deploy_count(2)):
+	for cell in Deployment.deploy_slots(2, seat).slice(0, Deployment.deploy_count(2, _quick_mode)):
 		out.append([cell.x, cell.y])
 	return out
 
@@ -306,14 +327,27 @@ func _highlight_deploy_slots() -> void:
 	_set_tile(Deployment.boss_position(2, 0), _mat_center)
 
 
+## 骰子颜色 → 中文单字。快速模式「6 选 4」要一色挑一个，板凳按钮得标出来。
+func _die_color_name(color: int) -> String:
+	match color:
+		UnitData.DieColor.RED: return "红"
+		UnitData.DieColor.YELLOW: return "黄"
+		UnitData.DieColor.BLUE: return "蓝"
+		UnitData.DieColor.GREEN: return "绿"
+		UnitData.DieColor.BLACK: return "黑"
+		UnitData.DieColor.WHITE: return "白"
+	return "?"
+
+
 func _refresh_bench() -> void:
 	for child in _bench_panel.get_children():
 		_bench_panel.remove_child(child)
 		child.queue_free()
 	for uid in _deploy_picks:
 		var b := Button.new()
-		b.text = ("✓ " if _deploy_assign.has(uid) else "") + _unit_name(uid)
-		b.custom_minimum_size = Vector2(132, 34)
+		var color: int = int(UnitData.get_unit(uid).get("color", 0))
+		b.text = ("✓ " if _deploy_assign.has(uid) else "") + _unit_name(uid) + " · " + _die_color_name(color)
+		b.custom_minimum_size = Vector2(160, 34)
 		if uid == _deploy_selected:
 			b.modulate = Color(1.0, 0.94, 0.55)
 		b.pressed.connect(_on_bench_unit.bind(uid))
@@ -323,13 +357,13 @@ func _refresh_bench() -> void:
 func _refresh_deploy_ui() -> void:
 	_highlight_deploy_slots()
 	_refresh_bench()
-	var total: int = _deploy_picks.size()
+	var total: int = Deployment.deploy_count(2, _quick_mode)
 	if _hud_label != null:
 		_hud_label.text = "布阵 · %s · 已放置 %d/%d" % [_race_name(), _deploy_assign.size(), total]
 	_hint_label.visible = true       # 从标题返回后曾被隐藏，这里必须设回
 	_turn_button.visible = false
 	_start_button.visible = true
-	_start_button.disabled = _deploy_assign.size() < Deployment.deploy_count(2)
+	_start_button.disabled = _deploy_assign.size() < Deployment.deploy_count(2, _quick_mode)
 	_skill_panel.visible = false
 	_bench_panel.visible = true
 	if _deploy_selected != "":
@@ -622,6 +656,12 @@ func _build_title_ui() -> void:
 	rules.custom_minimum_size = Vector2(150, 44)
 	rules.pressed.connect(_toggle_rules)
 	btns.add_child(rules)
+
+	var quick := CheckButton.new()
+	quick.text = "快速模式（6 选 4，更快一局）"
+	quick.custom_minimum_size = Vector2(150, 30)
+	quick.toggled.connect(func(on: bool) -> void: _quick_mode = on)
+	_title_panel.add_child(quick)
 
 	_rules_panel = PanelContainer.new()
 	_rules_panel.set_anchors_preset(Control.PRESET_CENTER)
