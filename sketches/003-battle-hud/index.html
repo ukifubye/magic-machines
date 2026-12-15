@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>战斗 HUD · 变体：统一底座 + 阵营点缀（机械龙族）</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Noto Sans SC", "Microsoft YaHei", sans-serif;
+    -webkit-font-smoothing: antialiased; overflow: hidden;
+    background: #0b0d12; color: #d5dbe3;
+  }
+  /* 阵营点缀色（龙族=冷青，精灵族换成暖金 #e6c476） */
+  :root { --accent: #6fd4e8; --accent-dim: rgba(111,212,232,.25); }
+
+  .stage { position: relative; height: 100vh; width: 100vw; }
+  .board { position: absolute; inset: 0;
+    background:
+      radial-gradient(circle at 50% 45%, rgba(70,90,110,.20), transparent 70%),
+      repeating-linear-gradient(60deg, rgba(255,255,255,.018) 0 2px, transparent 2px 52px),
+      repeating-linear-gradient(-60deg, rgba(255,255,255,.018) 0 2px, transparent 2px 52px),
+      #0b0d12;
+  }
+
+  /* ===== 顶部状态栏（统一深色底座 + 阵营点缀边） ===== */
+  .hud { position: absolute; top: 12px; left: 12px; right: 12px; z-index: 10;
+    display: flex; align-items: center; gap: 14px; }
+  .hud-card { background: rgba(16,19,26,.92); border: 1px solid #262c36;
+    border-left: 3px solid var(--accent); border-radius: 8px; padding: 10px 16px;
+    box-shadow: 0 4px 18px rgba(0,0,0,.4); }
+  .hud-title { font-size: .92rem; font-weight: 700; color: #eaf4f8; }
+  .hud-title .race { color: var(--accent); }
+  .hud-sub { font-size: .74rem; color: #8a95a2; margin-top: 2px; }
+  .ap { display: flex; align-items: center; gap: 5px; margin-left: 6px; }
+  .ap .lbl { font-size: .76rem; color: #8a95a2; margin-right: 2px; }
+  .ap .dot { width: 14px; height: 14px; border-radius: 50%;
+    background: var(--accent); box-shadow: 0 0 8px var(--accent); }
+  .ap .dot.off { background: #2a303a; box-shadow: none; }
+  .spacer { flex: 1; }
+  .end-turn { background: var(--accent); color: #0b1114; border: none; border-radius: 7px;
+    padding: 10px 20px; font-size: .92rem; font-weight: 700; cursor: pointer;
+    box-shadow: 0 0 16px var(--accent-dim); letter-spacing: .05em; }
+
+  /* ===== 行动日志（左上，紧贴状态栏下方） ===== */
+  .log { position: absolute; top: 76px; left: 12px; z-index: 10; width: 300px;
+    background: rgba(16,19,26,.85); border: 1px solid #232933; border-radius: 8px;
+    padding: 9px 12px; font-size: .76rem; color: #aab6c2; line-height: 1.5; }
+  .log .hit { color: #7fd8a8; }
+  .log .dmg { color: #ff9a8a; }
+
+  /* ===== 棋盘单位 ===== */
+  .unit { position: absolute; width: 46px; height: 46px; transform: translate(-50%, -50%);
+    border-radius: 50%; display: flex; align-items: center; justify-content: center;
+    font-weight: 800; font-size: .8rem; cursor: pointer; }
+  .unit.mine { background: radial-gradient(circle at 40% 35%, #3a4a58, #1b232c);
+    border: 2px solid #4a90a0; box-shadow: 0 0 10px rgba(90,150,180,.4); color: #cfe6ee; }
+  .unit.enemy { background: radial-gradient(circle at 40% 35%, #5a3a3a, #261b1b);
+    border: 2px solid #c05a4a; box-shadow: 0 0 10px rgba(200,90,70,.4); color: #f2d5cd; }
+  .unit.sel { outline: 3px solid var(--accent); outline-offset: 3px; }
+  .unit .hp { position: absolute; bottom: -9px; left: 50%; transform: translateX(-50%);
+    font-size: .6rem; background: #101318; border: 1px solid #2a3038; border-radius: 5px;
+    padding: 1px 4px; color: #9fb6c0; white-space: nowrap; }
+
+  /* 移动/攻击高亮格 */
+  .tile { position: absolute; width: 44px; height: 44px; transform: translate(-50%, -50%);
+    border-radius: 50%; opacity: .35; }
+  .tile.move { background: #4fd08a; box-shadow: 0 0 10px #4fd08a; }
+  .tile.atk { background: #e05545; box-shadow: 0 0 10px #e05545; }
+
+  /* ===== 底部：选中单位 + 技能栏 ===== */
+  .bottom { position: absolute; bottom: 14px; left: 12px; right: 12px; z-index: 10;
+    display: flex; flex-direction: column; gap: 8px; }
+  .selcard { display: flex; align-items: center; gap: 12px; justify-content: center; }
+  .nameplate { display: flex; align-items: center; gap: 10px; background: rgba(16,19,26,.9);
+    border: 1px solid #262c36; border-radius: 9px; padding: 8px 14px; }
+  .nameplate .nm { font-weight: 700; color: #eaf4f8; }
+  .nameplate .hp-bar { width: 90px; height: 8px; background: #232933; border-radius: 5px; overflow: hidden; }
+  .nameplate .hp-fill { height: 100%; background: #4fd08a; }
+  .status { display: flex; gap: 4px; }
+  .status span { font-size: .68rem; padding: 2px 6px; border-radius: 5px; border: 1px solid; }
+  .status .poison { color: #8fd08a; border-color: #4a7a4a; }
+  .status .stun { color: #e6c476; border-color: #8a7a3e; }
+
+  .skills { display: flex; gap: 10px; justify-content: center; }
+  .skill { min-width: 108px; padding: 12px 14px; border-radius: 9px; cursor: pointer;
+    background: rgba(20,24,32,.92); border: 1px solid #2a3038; text-align: center; }
+  .skill .sname { font-size: .88rem; font-weight: 700; color: #d5e2e8; }
+  .skill .scost { font-size: .66rem; color: #8a95a2; margin-top: 3px; }
+  .skill.active { border-color: var(--accent); box-shadow: 0 0 14px var(--accent-dim); }
+  .skill.passive .sname { color: #b58ae8; }
+  .hint { text-align: center; font-size: .82rem; color: var(--accent); }
+
+  .legend { position: absolute; top: 14px; right: 150px; z-index: 9; font-size: .7rem; color: #77828e; }
+</style>
+</head>
+<body>
+<div class="stage">
+  <div class="board"></div>
+
+  <!-- 顶部状态栏 -->
+  <div class="hud">
+    <div class="hud-card">
+      <div class="hud-title">⚙ <span class="race">机械龙族</span> · 回合 3</div>
+      <div class="hud-sub">你的行动阶段</div>
+    </div>
+    <div class="hud-card ap">
+      <span class="lbl">行动点</span>
+      <span class="dot"></span><span class="dot"></span><span class="dot off"></span>
+    </div>
+    <div class="spacer"></div>
+    <button class="end-turn">结束回合</button>
+  </div>
+
+  <!-- 行动日志 -->
+  <div class="log">
+    剑甲龙 攻击 精灵游侠 —— <span class="hit">命中 2</span>，<span class="dmg">造成 3 点伤害</span><br>
+    精灵游侠 <span class="hit">反击</span>，<span class="dmg">造成 1 点伤害</span>
+  </div>
+
+  <!-- 移动/攻击高亮 -->
+  <div class="tile move" style="left:34%;top:38%"></div>
+  <div class="tile move" style="left:42%;top:42%"></div>
+  <div class="tile atk" style="left:58%;top:36%"></div>
+
+  <!-- 单位 -->
+  <div class="unit mine" style="left:22%;top:30%">剑甲龙<span class="hp">5/6</span></div>
+  <div class="unit mine sel" style="left:30%;top:42%">机炮雷龙<span class="hp">4/4</span></div>
+  <div class="unit mine" style="left:26%;top:56%">热能工厂<span class="hp">3/3</span></div>
+  <div class="unit enemy" style="left:58%;top:36%">精灵游侠<span class="hp">2/4</span></div>
+  <div class="unit enemy" style="left:66%;top:50%">高等精灵法师<span class="hp">3/3</span></div>
+  <div class="unit enemy" style="left:60%;top:64%">木精灵游侠<span class="hp">4/4</span></div>
+
+  <!-- 底部：选中单位 + 技能栏 -->
+  <div class="bottom">
+    <div class="selcard">
+      <div class="nameplate">
+        <span class="nm">机炮雷龙</span>
+        <div class="hp-bar"><div class="hp-fill" style="width:100%"></div></div>
+        <span style="font-size:.72rem;color:#8a95a2">4/4</span>
+        <div class="status"><span class="poison">☠ 中毒</span></div>
+      </div>
+    </div>
+    <div class="skills">
+      <div class="skill"><div class="sname">移动</div><div class="scost">1 AP</div></div>
+      <div class="skill active"><div class="sname">攻击</div><div class="scost">1 AP</div></div>
+      <div class="skill"><div class="sname">机炮扫射</div><div class="scost">2 AP · ○1</div></div>
+      <div class="skill passive"><div class="sname">金属装甲</div><div class="scost">被动</div></div>
+    </div>
+    <div class="hint">点一个红色高亮的敌人进行攻击</div>
+  </div>
+
+  <div class="legend">示例：机械龙族（冷青点缀）。选精灵族时点缀色换暖金 #e6c476，底座不变。</div>
+</div>
+</body>
+</html>
