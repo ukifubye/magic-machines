@@ -113,32 +113,11 @@
 - [ ] PvP 热座 / 联机 · 触屏 / 移动端 · 主题叙事扩充
 > ⚠️ 字体授权：CJK.otf 来自系统 Hiragino（Apple 授权、不可再分发），发布前换 Noto Sans SC（OFL）。
 ## 截图
-<table header-row="true">
-<tr>
-<td>截图</td>
-<td>内容</td>
-</tr>
-<tr>
-<td>标题画面</td>
-<td>游戏标题 + 主题背景 + 开始游戏 / 玩法说明</td>
-</tr>
-<tr>
-<td>布阵界面</td>
-<td>玩家点选单位、点亮的部署位落位</td>
-</tr>
-<tr>
-<td>战斗界面</td>
-<td>部署完成后进入战斗，双方棋子就位</td>
-</tr>
-<tr>
-<td>选中高亮</td>
-<td>选中己方单位，显示可走格（绿）/ 可打目标（红）</td>
-</tr>
-<tr>
-<td>AI 托管</td>
-<td>结束回合后 AI 对手自动出招</td>
-</tr>
-</table>
-> 截图已生成并保存在仓库 `docs/screenshots/`（01_deploy / 02_battle / 03_select / 04_ai / 05_title）。视频待补。
 
-## 截图
+- 标题画面（阵营选择：机械龙族 / 精灵族）
+- 布阵（16 单位 Tripo3D 模型）
+- 战斗（双方棋子就位）
+- 选中单位（移动绿格 / 攻击红格高亮）
+
+> 截图保存在仓库 `docs/screenshots/`（01_deploy / 02_battle / 03_select / 05_title），
+> 也已同步到 Notion 本页「截图」小节（4 张图片块）。视频待补。

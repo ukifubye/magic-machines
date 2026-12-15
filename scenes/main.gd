@@ -7,7 +7,7 @@ extends Node3D
 ##   - 规则状态只读：本文件从不修改 `state.units`、`state.players`。
 ##   - 动作一律经 `Game.apply()`，再按返回的 `events` 更新画面。
 ##
-## 当前是占位几何体棋子（圆柱 + 血量文字），Tripo3D 模型留给后续。
+## 16 个可玩单位已接入 Tripo3D GLB 模型（`UNIT_MODELS` 映射）；占位圆柱仅作兜底。
 
 const HexGrid = preload("res://src/core/hex_grid.gd")
 const HexLayout = preload("res://src/render/hex_layout.gd")

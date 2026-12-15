@@ -15,7 +15,7 @@
 
 ```bash
 cd ~/magic_machines
-for t in test_all test_r1 test_r2 test_r3 test_fixes test_r4 test_serialization test_game; do
+for t in test_all test_r1 test_r2 test_r3 test_fixes test_r4 test_serialization test_game test_view_model test_main_scene test_ai; do
   printf "%-20s " "$t"
   godot --headless --path . --script res://tests/$t.gd 2>&1 | grep -E "通过|失败" | tail -1
 done

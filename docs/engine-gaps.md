@@ -9,8 +9,8 @@
 |---|---|---|
 | **动作层** | R4.1–R4.5 全部落地：`ActionLayer.apply_action()` 作为唯一状态变更入口，含序号/阶段/归属/单位四道前置校验，接入 move·attack·skill·pass·end_turn，并支持状态快照 | 动作层路径上已没有"无限次行动"。**但绕过动作层直接调 `Rules` / `Skills` 仍可复现**（它们是引擎内部 API，不对外） |
 | ~~**状态序列化**~~ | ✅ 已实现：`to_dict` / `from_dict` / `to_json` / `from_json` + `validate_dict`，`tests/test_serialization.gd` 72 项 | — |
-| **开局装配层** | 无 | 没有任何代码把「部署 → `begin_turn` → 行动循环」串起来。测试都是手工 `begin_turn`。**一盘游戏目前跑不起来**（见 `todo.md` T2） |
-| **表现层** | `scenes/main.gd` 仍是 M0 灰盒（91 格 + 点选高亮） | 无单位、无 UI、无部署界面；等动作层定了再做，否则会长在错误的接口上 |
+| ~~**开局装配层**~~ | ✅ 已完成（T2）：`Game.start` 串起「部署 → `begin_turn` → 行动循环」 | — |
+| ~~**表现层**~~ | ✅ 已完成（T3）：布阵/选中/移动/攻击/技能/回合 + 16 单位 3D 模型 | — |
 
 动作层落地后，`has_moved` / `has_attacked` / 晕眩 / 行动点扣减 / 回合切换 / `loser()` 判定都应收口在同一处，规则层只保留纯函数。R4.1 已按此收口。
 
@@ -34,7 +34,7 @@
 | P14 | 贯穿光束写死 `RANGED_MAX_RANGE`，无视射程减益。改为 `Stats.effective_range()` |
 | P15 | 燃烧弹 / 引燃在 `resolve_attack` 内部补刀造成的阵亡不上报 `died` 事件；表现层只读 events，会留下僵尸棋子。改为「攻击前后单位集合差集」 |
 
-回归测试：`tests/test_fixes.gd`（111 项断言）。相关裁定已写入 [rules.md](rules.md) 第五节。
+回归测试：`tests/test_fixes.gd`（470 项断言）。相关裁定已写入 [rules.md](rules.md) 第五节。
 
 ## 三、已知不一致（未修）
 
