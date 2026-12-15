@@ -17,8 +17,14 @@ const Deployment = preload("res://src/core/deployment.gd")
 const ViewModel = preload("res://src/render/view_model.gd")
 const BattleAI = preload("res://src/ai/battle_ai.gd")
 
-## 开局用的固定阵容。布阵阶段由玩家决定落位（T3 最后一步）。
-const START_SEED := 20241209
+## 每局随机种子。原先写死常量会让每一局逐骰复现（同一布阵 → 同一结果），
+## 评审玩第二遍就会发现「这游戏是脚本」。种子仍存进 `BattleState`，
+## 联网（无状态同步）要求双方用同一个种子，所以它必须是显式状态而不是隐式的时钟。
+const SEED_RANGE := 1000000
+
+## 状态栏保留最近几条动作结果。只显示一条会被下一次选中立刻覆盖，
+## 玩家永远看不到「造成 3 点伤害 · 命中 2」。
+const LOG_HISTORY_MAX := 3
 
 ## 三个阶段：标题 → 布阵 → 战斗。布阵期 `_game` 为 null，棋盘上只有预览棋子。
 const PHASE_TITLE := "title"
@@ -33,6 +39,9 @@ const AI_STEP_DELAY := 0.45
 
 var _phase := PHASE_TITLE
 var _game = null
+
+## 本局种子。测试可以预先赋值来固定骰子序列。
+var _seed := 0
 
 ## AI 托管开关与运行标记（测试里关掉 / 把延迟设 0 就能同步跑）。
 var _ai_enabled := true
@@ -87,6 +96,11 @@ var _ui_font: Font = null
 var _pending_skill := ""
 var _pending_input := ""
 var _pending_from := -1
+## dir2 输入（双管齐下）暂存第一个方向；ZERO 表示还没选。
+var _pending_dir1 := Vector2i.ZERO
+
+# 状态栏动作记录（保留最近 LOG_HISTORY_MAX 条）
+var _log_history: Array[String] = []
 
 
 func _ready() -> void:
@@ -104,9 +118,11 @@ func _ready() -> void:
 
 ## 载入中文字体：优先用打进 res:// 的 CJK 子集（Web 导出时评审浏览器没有本机字体，
 ## 绝不能依赖系统字体路径）；开发机兜底读系统字体。
+## 子集来源：Noto Sans SC（SIL OFL，可再分发），只保留项目实际用到的 1115 个字符。
+## 旧版是 macOS Hiragino 的子集——Apple 授权不可再分发，已替换。
 func _load_cjk_font() -> Font:
 	var f := FontFile.new()
-	if f.load_dynamic_font("res://assets/fonts/CJK.otf") == OK:
+	if f.load_dynamic_font("res://assets/fonts/CJK.ttf") == OK:
 		return f
 	for path in ["/System/Library/Fonts/Hiragino Sans GB.ttc", "/System/Library/Fonts/STHeiti Light.ttc"]:
 		if FileAccess.file_exists(path):
@@ -127,6 +143,9 @@ func _start_new_game() -> void:
 	_pending_skill = ""
 	_pending_input = ""
 	_pending_from = -1
+	_pending_dir1 = Vector2i.ZERO
+	_seed = _new_seed()
+	_log_history.clear()
 
 	_deploy_picks = Deployment.default_lineup(_my_race)
 	_deploy_slots = Deployment.deploy_slots(2, 0)
@@ -162,7 +181,7 @@ func _begin_battle() -> void:
 			"picks": Deployment.default_lineup(_enemy_race()),
 			"slots": _auto_slots(1)},
 	]
-	var r: Dictionary = Game.start(START_SEED, sides)
+	var r: Dictionary = Game.start(_seed, sides)
 	if not r["ok"]:
 		_log("开局失败：%s" % r["error"])
 		return
@@ -173,7 +192,7 @@ func _begin_battle() -> void:
 	_clear_pieces()          # 丢掉全部布阵预览（含主将幽灵）
 	_rebuild_pieces()
 	_refresh_battle_ui()
-	_log("战斗开始。")
+	_log("战斗开始（种子 %06d）。" % _seed)
 
 
 ## 敌方（2 号玩家）由机器自动摆成默认落位。将来 AI 接管时替换这一处即可。
@@ -306,7 +325,8 @@ func _refresh_deploy_ui() -> void:
 	_refresh_bench()
 	var total: int = _deploy_picks.size()
 	if _hud_label != null:
-		_hud_label.text = "布阵 · 机械龙族 · 已放置 %d/%d" % [_deploy_assign.size(), total]
+		_hud_label.text = "布阵 · %s · 已放置 %d/%d" % [_race_name(), _deploy_assign.size(), total]
+	_hint_label.visible = true       # 从标题返回后曾被隐藏，这里必须设回
 	_turn_button.visible = false
 	_start_button.visible = true
 	_start_button.disabled = _deploy_assign.size() < Deployment.deploy_count(2)
@@ -323,6 +343,7 @@ func _refresh_battle_ui() -> void:
 	_start_button.visible = false
 	_bench_panel.visible = false
 	_skill_panel.visible = true
+	_hint_label.visible = true
 	_clear_highlights()          # 布阵阶段的黄/绿格不能带进战斗
 	_refresh_hud()
 
@@ -672,6 +693,18 @@ func _enemy_race() -> String:
 	return UnitData.RACE_ELF if _my_race == UnitData.RACE_DRAGON else UnitData.RACE_DRAGON
 
 
+## 阵营显示名。布阵栏原先硬编码「机械龙族」，选精灵开局时文案是错的。
+func _race_name(race: String = "") -> String:
+	var r := race if race != "" else _my_race
+	return "机械龙族" if r == UnitData.RACE_DRAGON else "精灵族"
+
+
+## 本局随机种子。种子只影响骰子序列，不影响任何规则判定。
+## 用时钟取种：同一次运行内不会重复，测试可预先覆盖 `_seed`。
+func _new_seed() -> int:
+	return int(Time.get_ticks_usec() / 1000) % SEED_RANGE
+
+
 func _start_from_title(race: String = UnitData.RACE_DRAGON) -> void:
 	_my_race = race
 	_title_layer.visible = false
@@ -690,14 +723,19 @@ func _refresh_hud() -> void:
 	if _game == null:
 		return
 	var h: Dictionary = ViewModel.hud(_game)
-	_hud_label.text = h["text"]
+	_hud_label.text = "%s · %s" % [_race_name(), h["text"]]
 	_turn_button.disabled = not h["can_end_turn"]
-	_hint_label.text = ""
 
 
+## 动作结果进滚动记录，保留最近 LOG_HISTORY_MAX 条。
+## 只写一条会被紧随其后的选中提示覆盖，玩家根本看不到伤害/命中骰。
 func _log(msg: String) -> void:
-	if _log_label != null:
-		_log_label.text = msg
+	if _log_label == null:
+		return
+	_log_history.append(msg)
+	while _log_history.size() > LOG_HISTORY_MAX:
+		_log_history.pop_front()
+	_log_label.text = "\n".join(_log_history)
 
 
 # ---------------------------------------------------------------- 棋子
@@ -743,6 +781,7 @@ func _sync_pieces() -> void:
 		var label := node.get_node_or_null("Info")
 		if label != null:
 			label.text = _piece_short_text(p)
+		_apply_spent(node, bool(p.get("spent", false)))
 	# 清理已阵亡的棋子
 	for id in _pieces.keys():
 		if not alive.has(id):
@@ -780,6 +819,7 @@ func _add_model(root: Node3D, model_path: String) -> bool:
 		return false
 	var inst: Node3D = (res as PackedScene).instantiate()
 	inst.position.y = HexLayout.TILE_HEIGHT
+	inst.name = "Model"      # _sync_pieces 靠这个名字做「已行动变暗」
 	root.add_child(inst)
 	return true
 
@@ -792,6 +832,7 @@ func _add_cylinder(root: Node3D, p: Dictionary) -> void:
 	mesh.bottom_radius = r * 1.08
 	mesh.height = 0.95 if p.get("is_boss", false) else 0.55
 	var mi := MeshInstance3D.new()
+	mi.name = "Model"
 	mi.mesh = mesh
 	mi.position.y = HexLayout.TILE_HEIGHT + mesh.height * 0.5
 	var mat := StandardMaterial3D.new()
@@ -800,8 +841,64 @@ func _add_cylinder(root: Node3D, p: Dictionary) -> void:
 	if p.get("is_boss", false):
 		mat.emission_enabled = true
 		mat.emission = (p.get("color", Color.WHITE) as Color) * 0.35
+	mesh.material = mat   # 颜色放 mesh 上，material_override 留给「已行动压暗」
+	root.add_child(mi)
+
+
+## 底座阵营色环。16 个单位全部接入真模型后，`owner_color` 只画在占位圆柱上，
+## 棋盘上 12 个黑色模型分不出敌我——这条色环是现在唯一的阵营标识。
+func _add_owner_ring(root: Node3D, p: Dictionary) -> void:
+	var mesh := CylinderMesh.new()
+	var is_boss: bool = p.get("is_boss", false)
+	mesh.top_radius = 0.72 if is_boss else 0.58
+	mesh.bottom_radius = mesh.top_radius
+	mesh.height = 0.045
+	var mi := MeshInstance3D.new()
+	mi.name = "Ring"
+	mi.mesh = mesh
+	mi.position.y = HexLayout.TILE_HEIGHT - 0.08
+	var color: Color = p.get("color", Color.WHITE)
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = color
+	mat.emission_enabled = true
+	mat.emission = color * (0.75 if is_boss else 0.55)
+	mat.roughness = 0.5
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED   # 色环不受光照影响，颜色才准
 	mi.material_override = mat
 	root.add_child(mi)
+
+
+## 状态 → 棋盘上显示的单字。只挑「玩家必须知道」的：不能动 / 打不动 / 会掉血。
+## 用文字而不是 Sprite3D：棋子互相贴脸时图标会撞，文字串进名签最稳。
+const STATUS_GLYPH := {
+	"stun": "眩",
+	"root": "禁",
+	"invisible": "隐",
+	"poison": "毒",
+	"bleed": "血",
+	"guard": "盾",
+	"beast": "熊",
+	"atk_up": "攻↑",
+	"atk_down": "攻↓",
+	"move_up": "速↑",
+	"move_down": "速↓",
+	"range_up": "程↑",
+	"range_down": "程↓",
+	"incendiary": "火",
+	"frost": "冰",
+	"unyielding": "韧",
+}
+
+
+## 把状态列表压成一行短字，顺序按状态名排序（确定性，截图可复现）。
+func _status_glyphs(status_keys: Array) -> String:
+	var keys: Array = status_keys.duplicate()
+	keys.sort()
+	var out := ""
+	for k in keys:
+		if STATUS_GLYPH.has(k):
+			out += STATUS_GLYPH[k]
+	return out
 
 
 ## 根据单位 + 状态返回模型路径（德鲁伊荒野形态→熊），无模型返回空串。
@@ -809,6 +906,38 @@ func _model_path(unit_id: String, statuses: Array) -> String:
 	if unit_id == "druid" and statuses.has(UnitInstance.STATUS_BEAST):
 		return "res://assets/units/druid_beast.glb"
 	return UNIT_MODELS.get(unit_id, "")
+
+
+## 已行动的棋子压暗：3 AP 回合制里「谁还能动」是核心可读信息。
+## Node3D 没有 modulate（那是 2D CanvasItem 的属性），改给 MeshInstance3D 套深色 override。
+func _apply_spent(root: Node3D, spent: bool) -> void:
+	var model := root.get_node_or_null("Model") as Node3D
+	if model != null:
+		for mi in _mesh_instances(model):
+			mi.material_override = _spent_material() if spent else null
+	var ring := root.get_node_or_null("Ring") as MeshInstance3D
+	if ring != null and ring.material_override is StandardMaterial3D:
+		var m: StandardMaterial3D = ring.material_override
+		m.albedo_color.a = 0.35 if spent else 1.0
+
+
+## 收集一个节点下所有 MeshInstance3D（含自身）。GLB 根是 Node3D，真正的网格在子节点里。
+func _mesh_instances(n: Node) -> Array:
+	var out: Array = []
+	if n is MeshInstance3D:
+		out.append(n)
+	for c in n.get_children():
+		out.append_array(_mesh_instances(c))
+	return out
+
+
+func _spent_material() -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_color = Color(0.24, 0.24, 0.28)
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.albedo_color.a = 0.7
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	return m
 
 
 func _make_piece(p: Dictionary) -> Node3D:
@@ -820,6 +949,8 @@ func _make_piece(p: Dictionary) -> Node3D:
 	if model_path == "" or not _add_model(root, model_path):
 		_add_cylinder(root, p)
 	root.set_meta("model_path", model_path)   # 记录当前模型，_sync_pieces 据此判断是否要切换
+	_add_owner_ring(root, p)
+	_apply_spent(root, bool(p.get("spent", false)))
 
 	# 3D 名签只放「血量 + 充能」这种短文本：相邻 6 格的名牌一定会横向撞在一起，
 	# 名字交给状态栏显示（选中时刷新），比在棋盘上硬塞可读得多。
@@ -863,16 +994,32 @@ func _piece_at(cell: Vector2i) -> int:
 	return -1 if u == null else u.id
 
 
-## 棋子头顶只显示「生命 + 充能」，名字交给状态栏。
+## 棋子头顶只显示「生命 + 充能 + 状态字」，名字交给状态栏。
 func _piece_short_text(p: Dictionary) -> String:
-	return "❤%s  %s" % [p["hp_text"], p["charges_text"]]
+	var st := _status_glyphs(p.get("statuses", []))
+	var base := "❤%s  %s" % [p["hp_text"], p["charges_text"]]
+	return base if st == "" else "%s  %s" % [base, st]
 
 
 # ---------------------------------------------------------------- 输入
 
 func _unhandled_input(event: InputEvent) -> void:
-	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-		_pick(event.position)
+	if event is InputEventMouseButton and event.pressed:
+		if event.button_index == MOUSE_BUTTON_LEFT:
+			_pick(event.position)
+		elif event.button_index == MOUSE_BUTTON_RIGHT:
+			_cancel_or_deselect()
+	elif event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE:
+		_cancel_or_deselect()
+
+
+## 右键 / ESC：先取消「等输入的技能」，没有再取消选中。
+## 之前技能一旦进入等待输入就出不来（双管齐下点下去等于界面假死）。
+func _cancel_or_deselect() -> void:
+	if _pending_skill != "":
+		_cancel_pending()
+		return
+	_select(-1)
 
 
 func _pick(screen_pos: Vector2) -> void:
@@ -914,17 +1061,25 @@ func _on_cell(cell: Vector2i) -> void:
 		_submit({"type": "move", "actor": _selected, "to": [cell.x, cell.y]})
 		return
 
-	# ③ 点可打目标 → 攻击
+	# ③ 攻击。贯穿单位的合法「目标」是方向而不是一个个敌人：
+	#    黄色方向格才是它的开火按钮，点红色棋子只是恰好共线时的便捷路径。
 	if _selected >= 0:
+		var actor = _game.state.units.get(_selected)
 		var targets: Dictionary = _selection_cache.get("attack_targets", {})
-		if targets.has(cell):
-			var actor = _game.state.units.get(_selected)
-			# 贯穿单位点目标 = 朝那个方向直线攻击
-			if actor != null and actor.has_trait(UnitData.TRAIT_PIERCE_LASER):
-				var d: Vector2i = _dir_towards(_selected, cell)
+		var is_pierce: bool = actor != null and actor.has_trait(UnitData.TRAIT_PIERCE_LASER)
+		if is_pierce:
+			var d := _adjacent_dir(actor.position, cell)
+			if d != Vector2i.ZERO and _dir_is_open(d):
 				_submit({"type": "attack", "actor": _selected, "args": {"dir": [d.x, d.y]}})
-			else:
-				_submit({"type": "attack", "actor": _selected, "target": int(targets[cell])})
+				return
+			# 点远处的红色敌人：与自身共线才反推方向，非共线一律忽略
+			if targets.has(cell) and HexGrid.same_line(actor.position, cell):
+				var ds: Vector2i = _dir_towards(_selected, cell)
+				if HexGrid.DIRECTIONS.find(ds) != -1:
+					_submit({"type": "attack", "actor": _selected, "args": {"dir": [ds.x, ds.y]}})
+					return
+		elif targets.has(cell):
+			_submit({"type": "attack", "actor": _selected, "target": int(targets[cell])})
 			return
 
 	# ④ 点己方单位 → 选中
@@ -953,6 +1108,14 @@ func _in_list(list: Array, cell: Vector2i) -> bool:
 	return false
 
 
+## 该方向是否在「贯穿单位可开火方向」里（视图模型算好的 pierce_dirs）。
+func _dir_is_open(d: Vector2i) -> bool:
+	for item in _selection_cache.get("pierce_dirs", []):
+		if Vector2i(int(item[0]), int(item[1])) == d:
+			return true
+	return false
+
+
 # ---------------------------------------------------------------- 选中与高亮
 
 func _select(unit_id: int) -> void:
@@ -970,10 +1133,16 @@ func _select(unit_id: int) -> void:
 		_set_tile(Vector2i(int(cell[0]), int(cell[1])), _mat_attack)
 	var u = _game.state.units[unit_id]
 	_set_tile(u.position, _mat_select)
+	# 贯穿单位：把「可以往哪个方向开火」也画出来。之前只算不画，
+	# 玩家点了个不在六向直线上的敌人时 `_dir_towards` 会算出非法方向（如 (1,1)）。
+	if u.has_trait(UnitData.TRAIT_PIERCE_LASER):
+		for d in _selection_cache.get("pierce_dirs", []):
+			_set_tile(u.position + Vector2i(int(d[0]), int(d[1])), _mat_dir)
 	_build_skill_buttons(_selection_cache.get("skills", []))
 	_refresh_hud()
+	# 选中信息写底部提示栏，不写动作记录——否则「造成 3 点伤害」会被立刻覆盖。
 	var p: Dictionary = ViewModel.piece_of(u)
-	_log("已选中：%s（❤%s  %s）" % [p["name"], p["hp_text"], p["charges_text"]])
+	_hint_label.text = "已选中：%s（❤%s  %s）" % [p["name"], p["hp_text"], p["charges_text"]]
 
 
 func _clear_highlights() -> void:
@@ -1012,11 +1181,13 @@ func _on_skill_chosen(s: Dictionary) -> void:
 	_pending_skill = s["id"]
 	_pending_input = input
 	_pending_from = -1
+	_pending_dir1 = Vector2i.ZERO
 	if input == "none":
 		_do_skill({})
 		return
 	_clear_highlights_preserve_select()
 	_hint_label.text = _input_hint(input, str(s["name"]))
+	_hint_label.visible = true
 	if input == "amount":
 		_show_amount_buttons(s)
 
@@ -1061,27 +1232,58 @@ func _cancel_pending() -> void:
 	_pending_skill = ""
 	_pending_input = ""
 	_pending_from = -1
+	_pending_dir1 = Vector2i.ZERO
 	_select(_selected)
+
+
+## 点格 → 方向。只有正相邻的 6 格才算「方向」；其它格返回 ZERO。
+## 原来用 `_dir_towards` 做整除截断，非直线目标会算出 (1,1) 这种非法方向。
+func _adjacent_dir(from_pos: Vector2i, cell: Vector2i) -> Vector2i:
+	var d: Vector2i = cell - from_pos
+	return d if HexGrid.DIRECTIONS.find(d) != -1 else Vector2i.ZERO
 
 
 func _resolve_skill_input(cell: Vector2i) -> void:
 	var uid := _piece_at(cell)
+	var from_pos: Vector2i = _game.state.units[_selected].position if _selected >= 0 else Vector2i.ZERO
 	match _pending_input:
 		"enemy":
 			if uid >= 0 and _game.state.units[uid].owner != _game.state.current_player:
 				_do_skill({"target": uid})
+			else:
+				_cancel_pending()
 			return
 		"ally":
 			if uid >= 0 and _game.state.units[uid].owner == _game.state.current_player:
 				_do_skill({"target": uid})
+			else:
+				_cancel_pending()
 			return
 		"dest":
 			_do_skill({"dest": [cell.x, cell.y]})
 			return
 		"dir":
-			var d: Vector2i = _dir_towards(_selected, cell)
-			if d != Vector2i.ZERO:
-				_do_skill({"dir": [d.x, d.y]})
+			var d := _adjacent_dir(from_pos, cell)
+			if d == Vector2i.ZERO:
+				_hint_label.text = "「%s」需要一个相邻格作为方向（再点一次可取消）" % _skill_display_name()
+				return
+			_do_skill({"dir": [d.x, d.y]})
+			return
+		"dir2":
+			var d2 := _adjacent_dir(from_pos, cell)
+			if d2 == Vector2i.ZERO:
+				_hint_label.text = "「%s」需要相邻格作为方向（再点一次可取消）" % _skill_display_name()
+				return
+			if _pending_dir1 == Vector2i.ZERO:
+				_pending_dir1 = d2
+				_hint_label.text = "已选第一个方向，再点另一个相邻格（不能同向）"
+				_clear_highlights_preserve_select()
+				_set_tile(from_pos + d2, _mat_dir)
+				return
+			if d2 == _pending_dir1:
+				_hint_label.text = "两个方向必须不同，请点另一个相邻格"
+				return
+			_do_skill({"dir1": [_pending_dir1.x, _pending_dir1.y], "dir2": [d2.x, d2.y]})
 			return
 		"from_to":
 			if uid >= 0 and _game.state.units[uid].owner == _game.state.current_player:
@@ -1090,7 +1292,15 @@ func _resolve_skill_input(cell: Vector2i) -> void:
 					_hint_label.text = "再点第二个己方单位（充能转移的接收方）"
 				else:
 					_do_skill({"from": _pending_from, "to": uid, "amount": 1})
+			else:
+				_cancel_pending()
 			return
+
+
+## 当前待输入技能的中文名，给提示语用。
+func _skill_display_name() -> String:
+	var meta: Dictionary = Skills.skill_meta(_pending_skill)
+	return str(meta.get("name", _pending_skill))
 
 
 func _do_skill(args: Dictionary) -> void:

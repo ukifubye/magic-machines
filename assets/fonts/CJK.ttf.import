@@ -2,13 +2,13 @@
 
 importer="font_data_dynamic"
 type="FontFile"
-uid="uid://dxt7ubl631jel"
-path="res://.godot/imported/CJK.otf-43ef701f9f3026a0bca68781245b616e.fontdata"
+uid="uid://cjkfontnoto1"
+path="res://.godot/imported/CJK.ttf-62a8253fb999e85e7722aa7a2e732800.fontdata"
 
 [deps]
 
-source_file="res://assets/fonts/CJK.otf"
-dest_files=["res://.godot/imported/CJK.otf-43ef701f9f3026a0bca68781245b616e.fontdata"]
+source_file="res://assets/fonts/CJK.ttf"
+dest_files=["res://.godot/imported/CJK.ttf-62a8253fb999e85e7722aa7a2e732800.fontdata"]
 
 [params]
 
