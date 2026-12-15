@@ -598,70 +598,127 @@ func _build_title_ui() -> void:
 
 	var bg := ColorRect.new()
 	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
-	bg.color = Color(0.05, 0.06, 0.09, 0.94)
+	bg.color = Color(0.05, 0.06, 0.09, 0.97)
 	_title_layer.add_child(bg)
+
+	# 左右阵营角色立绘（同源素材，锚到底部）
+	_title_layer.add_child(_make_char("res://assets/ui/mechanical_dragon_lord.png", true))
+	_title_layer.add_child(_make_char("res://assets/ui/elf_queen.png", false))
 
 	_title_panel = VBoxContainer.new()
 	_title_panel.set_anchors_preset(Control.PRESET_CENTER)
 	_title_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	_title_panel.grow_vertical = Control.GROW_DIRECTION_BOTH
 	_title_panel.alignment = BoxContainer.ALIGNMENT_CENTER
-	_title_panel.add_theme_constant_override("separation", 16)
+	_title_panel.add_theme_constant_override("separation", 14)
 	_title_layer.add_child(_title_panel)
 
 	var title := Label.new()
 	title.text = "Magic & Machines"
-	title.add_theme_font_size_override("font_size", 50)
+	title.add_theme_font_size_override("font_size", 54)
+	title.add_theme_color_override("font_color", Color(0.78, 0.9, 0.97))
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_title_panel.add_child(title)
 
 	var sub := Label.new()
-	sub.text = "机械魔法战棋"
-	sub.add_theme_font_size_override("font_size", 30)
+	sub.text = "机 械 魔 法 战 棋"
+	sub.add_theme_font_size_override("font_size", 26)
+	sub.add_theme_color_override("font_color", Color(0.62, 0.66, 0.72))
 	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_title_panel.add_child(sub)
 
-	var story := Label.new()
-	story.text = "时空裂隙开启，能源枯竭的机械龙族闯入精灵世界，\n争夺那能提供无限能源的魔法晶石。"
-	story.add_theme_font_size_override("font_size", 15)
-	story.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	story.modulate = Color(0.82, 0.84, 0.9)
-	_title_panel.add_child(story)
+	# 中央魔法晶石
+	var crystal := TextureRect.new()
+	crystal.texture = load("res://assets/ui/crystal.png")
+	crystal.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	crystal.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	crystal.custom_minimum_size = Vector2(0, 150)
+	crystal.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_title_panel.add_child(crystal)
 
 	var pick := Label.new()
 	pick.text = "选择你的阵营："
 	pick.add_theme_font_size_override("font_size", 17)
+	pick.add_theme_color_override("font_color", Color(0.72, 0.76, 0.82))
 	pick.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_title_panel.add_child(pick)
 
 	var btns := HBoxContainer.new()
 	btns.alignment = BoxContainer.ALIGNMENT_CENTER
-	btns.add_theme_constant_override("separation", 14)
+	btns.add_theme_constant_override("separation", 30)
 	_title_panel.add_child(btns)
 
+	# 机械龙族：菱形（贴图）
 	var dragon := Button.new()
 	dragon.text = "机械龙族"
-	dragon.custom_minimum_size = Vector2(150, 44)
+	dragon.custom_minimum_size = Vector2(240, 104)
+	dragon.add_theme_font_size_override("font_size", 22)
+	dragon.add_theme_color_override("font_color", Color(0.87, 0.96, 0.98))
+	dragon.add_theme_color_override("font_hover_color", Color(0.95, 1.0, 1.0))
+	dragon.add_theme_color_override("font_pressed_color", Color(0.7, 0.9, 0.95))
+	var dsb := StyleBoxTexture.new()
+	dsb.texture = load("res://assets/ui/btn_dragon.png")
+	dsb.content_margin_left = 46
+	dsb.content_margin_right = 46
+	dsb.content_margin_top = 40
+	dsb.content_margin_bottom = 40
+	dragon.add_theme_stylebox_override("normal", dsb)
+	dragon.add_theme_stylebox_override("hover", dsb)
+	dragon.add_theme_stylebox_override("pressed", dsb)
+	dragon.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
 	dragon.pressed.connect(_start_from_title.bind(UnitData.RACE_DRAGON))
 	btns.add_child(dragon)
 
+	# 魔法精灵族：椭圆（圆角）
 	var elf := Button.new()
-	elf.text = "精灵族"
-	elf.custom_minimum_size = Vector2(150, 44)
+	elf.text = "魔法精灵族"
+	elf.custom_minimum_size = Vector2(240, 96)
+	elf.add_theme_font_size_override("font_size", 22)
+	elf.add_theme_color_override("font_color", Color(0.97, 0.92, 0.81))
+	elf.add_theme_color_override("font_hover_color", Color(1.0, 0.97, 0.9))
+	elf.add_theme_color_override("font_pressed_color", Color(0.85, 0.8, 0.7))
+	var esb := StyleBoxFlat.new()
+	esb.bg_color = Color(0.17, 0.23, 0.14)
+	esb.border_color = Color(0.54, 0.48, 0.24)
+	esb.set_border_width_all(1)
+	esb.set_corner_radius_all(48)
+	esb.content_margin_left = 46
+	esb.content_margin_right = 46
+	esb.content_margin_top = 26
+	esb.content_margin_bottom = 26
+	elf.add_theme_stylebox_override("normal", esb)
+	var esb_h := esb.duplicate()
+	esb_h.bg_color = Color(0.22, 0.3, 0.18)
+	esb_h.border_color = Color(0.9, 0.76, 0.44)
+	elf.add_theme_stylebox_override("hover", esb_h)
+	elf.add_theme_stylebox_override("pressed", esb)
+	elf.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
 	elf.pressed.connect(_start_from_title.bind(UnitData.RACE_ELF))
 	btns.add_child(elf)
 
+	var story := Label.new()
+	story.text = "时空裂隙开启，能源枯竭的机械龙族闯入精灵世界，争夺那能提供无限能源的魔法晶石。"
+	story.add_theme_font_size_override("font_size", 14)
+	story.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	story.modulate = Color(0.72, 0.74, 0.8)
+	_title_panel.add_child(story)
+
+	var foot := HBoxContainer.new()
+	foot.alignment = BoxContainer.ALIGNMENT_CENTER
+	foot.add_theme_constant_override("separation", 18)
+	_title_panel.add_child(foot)
+
 	var rules := Button.new()
 	rules.text = "玩法说明"
-	rules.custom_minimum_size = Vector2(150, 44)
+	rules.custom_minimum_size = Vector2(120, 40)
 	rules.pressed.connect(_toggle_rules)
-	btns.add_child(rules)
+	foot.add_child(rules)
 
 	var quick := CheckButton.new()
 	quick.text = "快速模式（6 选 4，更快一局）"
-	quick.custom_minimum_size = Vector2(150, 30)
+	quick.custom_minimum_size = Vector2(150, 40)
 	quick.toggled.connect(func(on: bool) -> void: _quick_mode = on)
-	_title_panel.add_child(quick)
+	foot.add_child(quick)
 
 	_rules_panel = PanelContainer.new()
 	_rules_panel.set_anchors_preset(Control.PRESET_CENTER)
@@ -692,6 +749,31 @@ func _build_title_ui() -> void:
 	close.custom_minimum_size = Vector2(120, 40)
 	close.pressed.connect(_toggle_rules)
 	rv.add_child(close)
+
+
+## 标题界面左右阵营角色立绘。贴底、占据屏高约 430px。
+func _make_char(tex_path: String, left: bool) -> TextureRect:
+	var tr := TextureRect.new()
+	tr.texture = load(tex_path)
+	tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tr.set_anchor(SIDE_TOP, 1.0)
+	tr.set_anchor(SIDE_BOTTOM, 1.0)
+	tr.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	if left:
+		tr.set_anchor(SIDE_LEFT, 0.0)
+		tr.set_anchor(SIDE_RIGHT, 0.0)
+		tr.grow_horizontal = Control.GROW_DIRECTION_END
+		tr.offset_left = 10
+	else:
+		tr.set_anchor(SIDE_LEFT, 1.0)
+		tr.set_anchor(SIDE_RIGHT, 1.0)
+		tr.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+		tr.offset_right = -10
+	tr.offset_top = -430
+	tr.offset_bottom = 0
+	return tr
 
 
 func _rules_text() -> String:

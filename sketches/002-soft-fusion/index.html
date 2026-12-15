@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>标题画面 · 变体B：中央晶石融合（含角色背景）</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Noto Sans SC", "Microsoft YaHei", sans-serif;
+    -webkit-font-smoothing: antialiased;
+    overflow: hidden;
+    background: #0d0f14;
+    color: #d5dbe3;
+  }
+  .stage { position: relative; height: 100vh; width: 100vw; display: flex; flex-direction: column;
+    align-items: center; justify-content: center;
+    background:
+      radial-gradient(circle at 18% 70%, rgba(111,212,232,.10), transparent 45%),
+      radial-gradient(circle at 82% 70%, rgba(201,162,75,.10), transparent 45%),
+      radial-gradient(circle at 50% 45%, rgba(180,138,232,.10), transparent 60%),
+      #0d0f14;
+  }
+  .stage::before { content: ""; position: absolute; inset: 0; opacity: .5;
+    background-image:
+      radial-gradient(1px 1px at 20% 30%, #fff, transparent),
+      radial-gradient(1px 1px at 75% 18%, #cfd, transparent),
+      radial-gradient(1.5px 1.5px at 42% 68%, #acf, transparent),
+      radial-gradient(1px 1px at 88% 55%, #fce, transparent);
+  }
+
+  .title { text-align: center; z-index: 3; margin-bottom: 1vh; }
+  .title h1 {
+    font-size: clamp(2rem, 4.6vw, 3.3rem); font-weight: 800; letter-spacing: .05em;
+    background: linear-gradient(90deg, #6fd4e8, #e8f6fb 48%, #e6c476);
+    -webkit-background-clip: text; background-clip: text; color: transparent;
+  }
+  .title .sub { margin-top: .3rem; font-size: 1rem; letter-spacing: .55em; opacity: .55; }
+
+  /* ---- 中央晶石 ---- */
+  .gem-wrap { position: relative; z-index: 2; display: flex; align-items: center; justify-content: center;
+    margin-bottom: 3.5vh; }
+  .gem { width: 90px; height: 128px; position: relative;
+    background: linear-gradient(160deg, #9fd8e6 0%, #eaf6fa 45%, #f0d9a8 100%);
+    clip-path: polygon(50% 0, 100% 18%, 100% 82%, 50% 100%, 0 82%, 0 18%);
+    filter: drop-shadow(0 0 22px rgba(170,210,240,.5)) drop-shadow(0 0 50px rgba(201,162,75,.25));
+  }
+  .gem::after { content: ""; position: absolute; inset: 0;
+    background: linear-gradient(120deg, rgba(255,255,255,.6) 0%, transparent 42%, rgba(120,80,40,.1) 100%);
+    clip-path: polygon(50% 0, 100% 18%, 100% 82%, 50% 100%, 0 82%, 0 18%); }
+  .gem-halo { position: absolute; width: 260px; height: 260px; border-radius: 50%; z-index: -1;
+    background: radial-gradient(circle, rgba(170,190,230,.28) 0%, rgba(201,162,75,.1) 45%, transparent 70%);
+    animation: breathe 4s ease-in-out infinite; }
+  @keyframes breathe { 0%,100% { transform: scale(.96); opacity:.8 } 50% { transform: scale(1.04); opacity:1 } }
+
+  /* ---- 左右角色（同源立绘） ---- */
+  .char { position: absolute; bottom: -16px; height: 56vh; z-index: 1; pointer-events: none; }
+  .char-dragon { left: 1vw; filter: drop-shadow(0 0 34px rgba(111,212,232,.35)); }
+  .char-elf { right: 1vw; filter: drop-shadow(0 0 34px rgba(201,162,75,.35)); }
+  .char img { height: 100%; width: auto; display: block; opacity: .92; }
+
+  /* ---- 阵营按钮（强差异化） ---- */
+  .btns { display: flex; gap: 34px; z-index: 3; }
+  .btn { position: relative;    width: 220px; padding: 28px 0; text-align: center; cursor: pointer;
+    font-size: 1.1rem; font-weight: 800; letter-spacing: .1em; transition: transform .16s, box-shadow .16s; }
+  .btn .tag { display: block; font-size: .66rem; font-weight: 500; letter-spacing: .28em; margin-top: 4px; opacity: .7; }
+
+  /* 机械龙族：锐角 · 金属 · 铆钉 */
+  .btn-dragon {
+    color: #dff6fb; background: linear-gradient(160deg, #35505c 0%, #1d2c34 60%, #16222a 100%);
+    border: 1px solid #5d8a98;
+    clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%);
+    box-shadow: 0 0 22px rgba(111,212,232,.25), inset 0 0 0 1px rgba(140,210,230,.15);
+  }
+  .btn-dragon::before {
+    content: ""; position: absolute; top: 8px; left: 12px; right: 12px; height: 2px;
+    background: repeating-linear-gradient(90deg, #8fd2e0 0 5px, transparent 5px 18px); opacity: .5;
+  }
+  .btn-dragon:hover { transform: translateY(-2px); box-shadow: 0 0 34px rgba(111,212,232,.5); }
+  .btn-dragon .tag { color: #7fc8d8; }
+
+  /* 精灵族：圆润 · 自然 · 光晕 */
+  .btn-elf {
+    color: #f7eccf; background: radial-gradient(circle at 50% 120%, #6a5a2a 0%, #2c3a22 60%, #1b2816 100%);
+    border: 1px solid #8a7a3e; border-radius: 50%;
+    box-shadow: 0 0 22px rgba(201,162,75,.28), inset 0 0 18px rgba(160,200,120,.12);
+  }
+  .btn-elf::after {
+    content: ""; position: absolute; top: -6px; left: 20px; width: 14px; height: 14px; border-radius: 50% 50% 50% 0;
+    background: rgba(150,200,110,.5); box-shadow: 0 0 10px rgba(150,200,110,.6);
+  }
+  .btn-elf:hover { transform: translateY(-2px); box-shadow: 0 0 34px rgba(201,162,75,.5); }
+  .btn-elf .tag { color: #c9a24b; }
+
+  /* ---- 底部 ---- */
+  .foot { position: absolute; bottom: 0; left: 0; right: 0; height: 56px; z-index: 3;
+    display: flex; align-items: center; justify-content: center; gap: 22px;
+    background: linear-gradient(rgba(0,0,0,0), rgba(0,0,0,.55)); color: #9aa6b2; font-size: .84rem; }
+  .foot a { color: #c8d2da; text-decoration: none; padding: 5px 11px; border-radius: 6px; }
+  .foot a:hover { background: rgba(255,255,255,.08); }
+  .foot label { display: flex; align-items: center; gap: 6px; cursor: pointer; }
+  .foot input { accent-color: #b58ae8; }
+</style>
+</head>
+<body>
+<div class="stage">
+  <div class="title">
+    <h1>Magic &amp; Machines</h1>
+    <div class="sub">机 械 魔 法 战 棋</div>
+  </div>
+
+  <div class="gem-wrap">
+    <div class="gem-halo"></div>
+    <div class="gem"></div>
+  </div>
+
+  <div class="btns">
+    <button class="btn btn-dragon" id="btn-dragon">机械龙族<span class="tag">Mechanical Dragons</span></button>
+    <button class="btn btn-elf" id="btn-elf">魔法精灵族<span class="tag">Magical Elves</span></button>
+  </div>
+
+  <img class="char char-dragon" src="../assets/mechanical_dragon_lord.png" alt="机械龙王">
+  <img class="char char-elf" src="../assets/elf_queen.png" alt="精灵女王">
+
+  <div class="foot">
+    <span style="opacity:.5">时空裂隙开启，能源枯竭的机械龙族闯入精灵世界，争夺那能提供无限能源的魔法晶石。</span>
+    <a href="#">玩法说明</a>
+    <label><input type="checkbox" id="quick"> 快速模式（6 选 4）</label>
+  </div>
+</div>
+<script>
+  const d = document.getElementById('btn-dragon'), e = document.getElementById('btn-elf');
+  d.addEventListener('click', () => { d.style.outline='3px solid #6fd4e8'; e.style.outline='none'; });
+  e.addEventListener('click', () => { e.style.outline='3px solid #e6c476'; d.style.outline='none'; });
+</script>
+</body>
+</html>

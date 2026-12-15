@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>标题画面 · 变体A：硬分割</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Noto Sans SC", "Microsoft YaHei", sans-serif;
+    -webkit-font-smoothing: antialiased;
+    overflow: hidden;
+    background: #0a0c10;
+  }
+  .stage { position: relative; display: flex; height: 100vh; width: 100vw; }
+
+  /* ---- 左半：机械龙族 ---- */
+  .dragon {
+    flex: 1; position: relative; overflow: hidden;
+    background: radial-gradient(circle at 30% 20%, #1c2a33 0%, #10161c 55%, #0a0e12 100%);
+    color: #b9d7e0;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    clip-path: polygon(0 0, 100% 0, 100% 100%, 0 100%);
+  }
+  .dragon::before {  /* 面板铆钉线 */
+    content: ""; position: absolute; inset: 0;
+    background:
+      repeating-linear-gradient(0deg, rgba(120,180,200,.05) 0 1px, transparent 1px 90px),
+      repeating-linear-gradient(90deg, rgba(120,180,200,.04) 0 1px, transparent 1px 90px);
+  }
+  .dragon::after {  /* 齿轮装饰 */
+    content: ""; position: absolute; right: -90px; bottom: -90px; width: 340px; height: 340px;
+    border-radius: 50%;
+    background: repeating-conic-gradient(from 0deg, rgba(111,212,232,.14) 0 12deg, transparent 12deg 30deg);
+    -webkit-mask: radial-gradient(circle, #000 40%, transparent 41%);
+            mask: radial-gradient(circle, #000 40%, transparent 41%);
+  }
+
+  /* ---- 右半：魔法精灵 ---- */
+  .elf {
+    flex: 1; position: relative; overflow: hidden;
+    background: radial-gradient(circle at 70% 20%, #22351f 0%, #141f16 55%, #0c120d 100%);
+    color: #d9e6c8;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+  }
+  .elf::before {  /* 藤蔓光点 */
+    content: ""; position: absolute; inset: 0;
+    background: radial-gradient(circle at 20% 75%, rgba(180,220,140,.12), transparent 40%),
+                radial-gradient(circle at 80% 25%, rgba(201,162,75,.12), transparent 40%);
+  }
+  .elf::after {  /* 曲线藤蔓 */
+    content: ""; position: absolute; left: -60px; top: -60px; width: 280px; height: 280px;
+    border-radius: 50%;
+    border: 2px solid rgba(120,190,120,.20);
+    box-shadow: 0 0 40px rgba(120,190,120,.15) inset, 60px 60px 0 -50px rgba(201,162,75,.15);
+  }
+
+  /* ---- 中央裂隙 ---- */
+  .rift { position: absolute; left: 50%; top: 0; bottom: 0; width: 6px; transform: translateX(-50%);
+    background: linear-gradient(#6fd4e8, #fff 50%, #c9a24b);
+    box-shadow: 0 0 24px 4px rgba(180,220,255,.6), 0 0 60px 12px rgba(201,162,75,.3);
+    z-index: 5; animation: pulse 3s ease-in-out infinite;
+  }
+  @keyframes pulse { 0%,100% { opacity:.75 } 50% { opacity:1 } }
+
+  /* ---- 标题（横跨中央，左冷右暖） ---- */
+  .title {
+    position: absolute; top: 9vh; left: 0; right: 0; text-align: center; z-index: 6;
+    pointer-events: none;
+  }
+  .title h1 {
+    font-size: clamp(2.2rem, 5vw, 3.8rem); font-weight: 800; letter-spacing: .04em; line-height: 1.1;
+    background: linear-gradient(90deg, #6fd4e8 0%, #e8f6fb 50%, #e6c476 100%);
+    -webkit-background-clip: text; background-clip: text; color: transparent;
+    text-shadow: none; filter: drop-shadow(0 2px 18px rgba(140,200,220,.35));
+  }
+  .title .sub { margin-top: .4rem; font-size: 1.15rem; letter-spacing: .5em; opacity: .72; }
+
+  /* ---- 按钮 ---- */
+  .pick { font-size: .82rem; letter-spacing: .35em; opacity: .6; margin-bottom: .6rem; }
+  .btn { width: 200px; padding: 16px 0; font-size: 1.1rem; font-weight: 700; letter-spacing: .12em;
+    cursor: pointer; border-radius: 4px; transition: transform .15s, box-shadow .15s, filter .15s;
+    border: none; color: #0b0f13; }
+  .btn:hover { transform: translateY(-2px); filter: brightness(1.08); }
+  .btn:active { transform: translateY(1px); }
+  .dragon .btn {
+    background: linear-gradient(135deg, #7fc8d8, #4a90a0);
+    box-shadow: 0 6px 0 #2a5560, 0 12px 28px rgba(90,180,210,.35);
+    border-radius: 3px;   /* 锐角 */
+    clip-path: polygon(6px 0, 100% 0, calc(100% - 6px) 100%, 0 100%);
+  }
+  .elf .btn {
+    background: linear-gradient(135deg, #e6c476, #b8894a);
+    box-shadow: 0 6px 0 #6b4e2a, 0 12px 28px rgba(201,162,75,.35);
+    border-radius: 28px;   /* 圆润 */
+  }
+  .btn .tag { font-size: .72rem; opacity: .75; font-weight: 500; letter-spacing: .2em; }
+
+  .col { display: flex; flex-direction: column; align-items: center; gap: 14px; z-index: 2; }
+
+  /* ---- 底部 ---- */
+  .foot { position: absolute; bottom: 0; left: 0; right: 0; height: 64px; z-index: 7;
+    display: flex; align-items: center; justify-content: center; gap: 26px;
+    background: linear-gradient(rgba(0,0,0,0), rgba(0,0,0,.55)); color: #aab6c0; font-size: .88rem; }
+  .foot a { color: #cdd8df; text-decoration: none; padding: 6px 12px; border-radius: 6px; }
+  .foot a:hover { background: rgba(255,255,255,.08); }
+  .foot label { display: flex; align-items: center; gap: 6px; cursor: pointer; }
+  .foot input { accent-color: #4a90a0; }
+</style>
+</head>
+<body>
+<div class="stage">
+  <div class="dragon">
+    <div class="col">
+      <div class="pick">选 择 你 的 阵 营</div>
+      <button class="btn" id="btn-dragon">机械龙族<span class="tag"><br>SCI-FI · MACHINE</span></button>
+    </div>
+  </div>
+  <div class="elf">
+    <div class="col">
+      <div class="pick" style="opacity:0">·</div>
+      <button class="btn" id="btn-elf">精灵族<span class="tag"><br>FANTASY · MAGIC</span></button>
+    </div>
+  </div>
+
+  <div class="rift"></div>
+
+  <div class="title">
+    <h1>Magic &amp; Machines</h1>
+    <div class="sub">机 械 魔 法 战 棋</div>
+  </div>
+
+  <div class="foot">
+    <span style="opacity:.6">时空裂隙开启，能源枯竭的机械龙族闯入精灵世界，争夺那能提供无限能源的魔法晶石。</span>
+    <a href="#">玩法说明</a>
+    <label><input type="checkbox" id="quick"> 快速模式（6 选 4）</label>
+  </div>
+</div>
+<script>
+  const d = document.getElementById('btn-dragon'), e = document.getElementById('btn-elf');
+  function pick(side) {
+    d.style.outline = side==='dragon' ? '3px solid #6fd4e8' : 'none';
+    e.style.outline = side==='elf' ? '3px solid #e6c476' : 'none';
+  }
+  d.addEventListener('click', () => pick('dragon'));
+  e.addEventListener('click', () => pick('elf'));
+</script>
+</body>
+</html>
