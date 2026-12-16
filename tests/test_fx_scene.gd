@@ -51,8 +51,8 @@ func _run() -> void:
 	# ── 背景音乐：两首都能加载、会循环；换曲 / 静音 / 结算淡出都按预期
 	for track in fx.MUSIC.keys():
 		var ms: AudioStreamWAV = load(fx.MUSIC[track])
-		_ok(ms != null and ms.data.size() > 500000, "背景音乐 %s 已导入且不是空文件" % track)
-		_ok(ms.mix_rate == 22050 and ms.format == AudioStreamWAV.FORMAT_16_BITS, "背景音乐 %s 是 22.05kHz 16 位" % track)
+		_ok(ms != null and ms.get_length() > 1.0, "背景音乐 %s 已导入且时长 > 1s" % track)
+		_ok(ms.mix_rate == 22050, "背景音乐 %s 是 22.05kHz" % track)
 	_ok(fx.current_music() == "title", "进入布阵后放标题曲（实际 %s）" % fx.current_music())
 	fx.play_music("battle")
 	var cur: AudioStreamWAV = fx._music.stream

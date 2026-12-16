@@ -78,7 +78,7 @@ func play_music(track: String, fade: float = 0.8) -> void:
 	# 循环点由合成脚本保证无缝（尾音已环绕叠回开头），这里只需整段循环
 	stream.loop_mode = AudioStreamWAV.LOOP_FORWARD
 	stream.loop_begin = 0
-	stream.loop_end = int(round(stream.get_length() * stream.mix_rate))   # 总采样数（与压缩格式无关）
+	stream.loop_end = int(round(stream.get_length() * stream.mix_rate))
 	_kill_music_tween()
 	_music.stream = stream
 	_music.stream_paused = muted
