@@ -11,8 +11,10 @@ class_name BattleAI
 ##   ② 打不到就靠近：往最近敌人方向走，且必须**严格缩短**距离
 ##   ③ 都不行 → end_turn
 ##
-## v2/v3：24 个主动技能全部参与评估；速射分骰、击退方向、游侠风筝、主将不冒进、
+## v2/v3：24 个主动技能全部参与评估；速射分骰、击退方向、游侠风筝、
 ## 「先走位再攻击」的两步评估。详见 `docs/todo.md`。
+## v4：种族阵型——机械龙族进攻（含主将）；精灵族以女王的 3 格歌声圈为防线，
+## 敌人进圈就集火，只有「一击必杀」才出圈，女王自己挑能罩住最多友军的落点。
 ##
 ## 确定性：单位按 id 升序、目标按 id 升序、格子按 (q, r) 排序；
 ## 本类不调用任何随机数，骰子只在 `apply_action` 内部走 `state.rng`。
@@ -29,7 +31,10 @@ const KILL_BONUS := 1000.0
 const BOSS_BONUS := 120.0
 ## 被禁用的技能 id（调试 / 难度分级 / 消融实验用）。默认全开。
 static var disabled_skills: Dictionary = {}
-## 被禁用的行为开关（消融实验用）：combo 两步评估 / kite 远程站桩 / boss_hold 主将不冒进。
+## 被禁用的行为开关（消融实验用）：combo 两步评估 / kite 远程站桩 /
+## formation 种族阵型总开关（精灵防守反击 + 女王带队；关掉则全员「往最近敌人走」）、
+## defender 只关精灵单位的防守走位、queen 只关女王的带队走位、
+## boss_follow 龙族主将跟随前线（关掉则主将想冲多前就冲多前）。
 static var disabled_features: Dictionary = {}
 
 ## 单回合动作数上限：防止任何情况下死循环（规则上 3 AP 用不到这个数）。
@@ -625,44 +630,180 @@ static func _best_move(game, st: BattleState, ids: Array) -> Dictionary:
 	var ap: int = game.tm.current_action_points()
 	# ① 两步评估：走到某格之后本回合就能开火（移动 + 攻击共 2 AP）。
 	#    打分取「落点上最好的那一击」，略打折；同分偏好离敌人远一点的落点（远程不贴脸）。
+	#    精灵防守单位只在「这一击能打死人」时才出圈（见 _best_move_then_attack）。
 	if ap >= 2 and not disabled_features.has("combo"):
 		var combo := _best_move_then_attack(game, st, ids)
 		if not combo.is_empty():
 			return combo
-	# ② 往最近的敌人靠，但要有分寸：
-	#    - 远程单位只靠到射程边缘，不必贴脸；
-	#    - 主将在敌人还远（>3 格）时原地待命——它阵亡就输，不该打头阵。
+	# ② 走位。每个单位给出自己的「收益」，取最大者（必须 > 0 才值得花 1 AP）：
+	#    - 精灵女王：挑能罩住最多友军、又不贴脸的落点（_queen_move）；
+	#    - 精灵防守单位：回到女王的歌声圈里，圈内原地待命（_defender_move）；
+	#    - 其余（龙族全员含主将，或女王已不在场）：往最近敌人靠，
+	#      远程只靠到射程边缘，不必贴脸。
 	var best: Dictionary = {}
-	var best_gain := 0          # 必须严格缩短距离才值得花 1 AP
+	var best_gain := 0.0
 	for uid in ids:
 		var u: UnitInstance = st.units[uid]
-		var cur := _nearest_enemy_distance(st, u.owner, u.position)
-		var stand := _standoff(st, u)
-		if cur <= stand:
-			continue   # 已经在理想站位上；还打不到通常是 AP 用完 / 本回合已攻击
-		# 主将待命只在「还有护卫」时成立；护卫死光了就得自己上，否则双方主将互相等死局
-		if u.is_boss() and cur > 3 and _escort_count(st, u) > 0 and not disabled_features.has("boss_hold"):
-			continue
-		var cells: Array = game.available_for(uid)["move"].duplicate()
-		cells.sort_custom(_cell_less)
-		for raw in cells:
-			var c := Vector2i(int(raw[0]), int(raw[1]))
-			var gain: int = maxi(cur - stand, 0) - maxi(_nearest_enemy_distance(st, u.owner, c) - stand, 0)
-			if gain > best_gain:
-				best_gain = gain
-				best = {"type": "move", "actor": uid, "to": [c.x, c.y]}
+		var cand: Dictionary = {}
+		if _is_queen(u) and not disabled_features.has("formation") and not disabled_features.has("queen"):
+			cand = _queen_move(game, st, u)
+		elif _is_elf_defender(st, u):
+			cand = _defender_move(game, st, u)
+		else:
+			cand = _advance_move(game, st, u)
+		if not cand.is_empty() and float(cand["gain"]) > best_gain:
+			best_gain = float(cand["gain"])
+			best = cand["action"]
 	return best
 
 
-## 己方除主将外还活着的、能动的单位数。
-static func _escort_count(st: BattleState, boss: UnitInstance) -> int:
-	var n := 0
+## 进攻式走位：往最近敌人靠。返回 {action, gain} 或空字典。
+static func _advance_move(game, st: BattleState, u: UnitInstance) -> Dictionary:
+	var cur := _nearest_enemy_distance(st, u.owner, u.position)
+	var stand := _standoff(st, u)
+	if cur <= stand:
+		return {}   # 已经在理想站位上；还打不到通常是 AP 用完 / 本回合已攻击
+	var best: Dictionary = {}
+	var best_gain := 0
+	# 主将跟着前线走，但不冲在己方最前面单位的前面：它阵亡就输，
+	# 「进攻」是和大部队一起压上去，而不是单骑突进。护卫死光了就不再限制。
+	var front := _front_distance(st, u)
+	var cells: Array = game.available_for(u.id)["move"].duplicate()
+	cells.sort_custom(_cell_less)
+	for raw in cells:
+		var c := Vector2i(int(raw[0]), int(raw[1]))
+		var nd := _nearest_enemy_distance(st, u.owner, c)
+		if front >= 0 and nd < front:
+			continue
+		var gain: int = maxi(cur - stand, 0) - maxi(nd - stand, 0)
+		if gain > best_gain:
+			best_gain = gain
+			best = {"type": "move", "actor": u.id, "to": [c.x, c.y]}
+	if best.is_empty():
+		return {}
+	return {"action": best, "gain": float(best_gain)}
+
+
+## 己方非主将、非建筑单位里「离最近敌人最近」的那个距离，即前线位置。
+## 返回 -1 表示不需要限制（本单位不是主将 / 开关关闭 / 没有护卫）。
+static func _front_distance(st: BattleState, u: UnitInstance) -> int:
+	if not u.is_boss() or disabled_features.has("boss_follow"):
+		return -1
+	var front := -1
 	for id in _ids_sorted(st.units.keys()):
 		var a: UnitInstance = st.units[id]
-		# 建筑（移速 0）不算护卫：它们永远在场，会让主将永远「待命」
-		if a.owner == boss.owner and a.id != boss.id and a.is_alive() and not a.is_building():
+		if a.owner != u.owner or a.id == u.id or not a.is_alive() or a.is_building():
+			continue
+		var d := _nearest_enemy_distance(st, a.owner, a.position)
+		if front < 0 or d < front:
+			front = d
+	return front
+
+
+# ---------------------------------------------------------------- 精灵阵型
+
+## 守御之歌 / 鼓舞之歌的作用半径，也是防线半径。
+const QUEEN_RADIUS := 3
+
+
+static func _is_queen(u: UnitInstance) -> bool:
+	return u.unit_id == "elf_queen"
+
+
+## 己方的精灵女王；不在场返回 null。
+static func _queen_of(st: BattleState, owner: int):
+	for id in _ids_sorted(st.units.keys()):
+		var q: UnitInstance = st.units[id]
+		if q.owner == owner and q.is_alive() and _is_queen(q):
+			return q
+	return null
+
+
+## 走防守反击的单位：精灵族、非主将、非建筑，且女王还在场。
+static func _is_elf_defender(st: BattleState, u: UnitInstance) -> bool:
+	if disabled_features.has("formation") or disabled_features.has("defender") or u.is_boss() or u.is_building():
+		return false
+	if str(UnitData.get_unit(u.unit_id).get("race", "")) != UnitData.RACE_ELF:
+		return false
+	return _queen_of(st, u.owner) != null
+
+
+static func _adjacent_enemy_count(st: BattleState, owner: int, pos: Vector2i) -> int:
+	var n := 0
+	for nb in HexGrid.neighbours(pos):
+		var t: UnitInstance = st.get_unit_at(nb)
+		if t != null and t.owner != owner and t.is_alive():
 			n += 1
 	return n
+
+
+## 女王落在 c 时，歌声圈里能罩住的友军数（不含她自己）。
+static func _queen_cover(st: BattleState, q: UnitInstance, c: Vector2i) -> int:
+	var n := 0
+	for id in _ids_sorted(st.units.keys()):
+		var t: UnitInstance = st.units[id]
+		if t.owner == q.owner and t.id != q.id and t.is_alive() \
+				and HexGrid.distance(c, t.position) <= QUEEN_RADIUS:
+			n += 1
+	return n
+
+
+## 女王落点评分：罩住的友军 ×10，相邻敌人 ×-20。
+static func _queen_cell_score(st: BattleState, q: UnitInstance, c: Vector2i) -> float:
+	return float(_queen_cover(st, q, c)) * 10.0 - float(_adjacent_enemy_count(st, q.owner, c)) * 20.0
+
+
+## 女王走位：只有找到「严格更好」的落点才动（停留也是一种选择）。收益 = 分差 / 10。
+static func _queen_move(game, st: BattleState, q: UnitInstance) -> Dictionary:
+	var cur := _queen_cell_score(st, q, q.position)
+	var best: Dictionary = {}
+	var best_score := cur
+	var cells: Array = game.available_for(q.id)["move"].duplicate()
+	cells.sort_custom(_cell_less)
+	for raw in cells:
+		var c := Vector2i(int(raw[0]), int(raw[1]))
+		var sc := _queen_cell_score(st, q, c)
+		if sc > best_score:
+			best_score = sc
+			best = {"type": "move", "actor": q.id, "to": [c.x, c.y]}
+	if best.is_empty():
+		return {}
+	return {"action": best, "gain": (best_score - cur) / 10.0}
+
+
+## 防守单位走位：已在女王圈内就原地待命；圈外则往女王靠，
+## 落点优先「进圈」、其次相邻敌人少、再次离女王近。收益 = 距离缩短的格数。
+static func _defender_move(game, st: BattleState, u: UnitInstance) -> Dictionary:
+	var q = _queen_of(st, u.owner)
+	if q == null:
+		return _advance_move(game, st, u)
+	var cur := HexGrid.distance(u.position, q.position)
+	if cur <= QUEEN_RADIUS:
+		return {}
+	var best: Dictionary = {}
+	var best_key := [-1, 0, 0]   # [是否进圈, -相邻敌人, -到女王距离]
+	var cells: Array = game.available_for(u.id)["move"].duplicate()
+	cells.sort_custom(_cell_less)
+	for raw in cells:
+		var c := Vector2i(int(raw[0]), int(raw[1]))
+		var d := HexGrid.distance(c, q.position)
+		if d >= cur:
+			continue   # 必须严格靠近女王
+		var key := [1 if d <= QUEEN_RADIUS else 0, -_adjacent_enemy_count(st, u.owner, c), -d]
+		if best.is_empty() or _key_greater(key, best_key):
+			best_key = key
+			best = {"type": "move", "actor": u.id, "to": [c.x, c.y]}
+	if best.is_empty():
+		return {}
+	var after := -int(best_key[2])
+	return {"action": best, "gain": float(cur - after)}
+
+
+static func _key_greater(a: Array, b: Array) -> bool:
+	for i in a.size():
+		if a[i] != b[i]:
+			return int(a[i]) > int(b[i])
+	return false
 
 
 ## 单位愿意停在离最近敌人多远的地方：近战 1（贴上去），远程取射程（站桩输出）。
@@ -684,6 +825,7 @@ static func _best_move_then_attack(game, st: BattleState, ids: Array) -> Diction
 		var u: UnitInstance = st.units[uid]
 		if u.has_moved or u.is_building() or not game.can_attack(u):
 			continue
+		var defender := _is_elf_defender(st, u)
 		# 现在就能打的单位不走位：直接开火更省行动点（上层已优先处理）
 		if not game.available_for(uid)["attack"].is_empty():
 			continue
@@ -701,6 +843,9 @@ static func _best_move_then_attack(game, st: BattleState, ids: Array) -> Diction
 				var t: UnitInstance = st.get_unit_at(cell)
 				if t != null:
 					top = maxf(top, _attack_score(u, t, st))
+			# 防守反击：精灵单位只为「打死人」出圈，普通一击不值得打穿防线
+			if defender and top < KILL_BONUS:
+				continue
 			var sc := top * 0.85 + float(_nearest_enemy_distance(st, u.owner, c)) * 0.1
 			if sc > best_score:
 				best_score = sc

@@ -10,6 +10,7 @@ const Deployment = preload("res://src/core/deployment.gd")
 const HexGrid = preload("res://src/core/hex_grid.gd")
 const BattleState = preload("res://src/core/battle_state.gd")
 const BattleAI = preload("res://src/ai/battle_ai.gd")
+const Stats = preload("res://src/core/stats.gd")
 
 var _pass := 0
 var _fail := 0
@@ -27,6 +28,7 @@ func _run() -> void:
 	_attack_over_move()
 	_skills()
 	_skills_in_self_play()
+	_formation()
 	_play_until_game_over()
 	_report()
 
@@ -227,6 +229,143 @@ func _slots(seat: int) -> Array:
 	for cell in Deployment.deploy_slots(2, seat):
 		out.append([cell.x, cell.y])
 	return out
+
+
+## 种族阵型（v4）：精灵以女王的 3 格圈为防线、龙族进攻（含主将）、同种子仍然确定。
+func _formation() -> void:
+	BattleAI.disabled_features = {}
+	var g = _mk(23)
+	_end_turn(g, 0)                      # 轮到精灵
+	var st: BattleState = g.state
+	var queen = _find_unit(st, 1, "elf_queen")
+	var dboss = _find_unit(st, 0, "mechanical_dragon_lord")
+	_ok(queen != null and dboss != null, "找到双方主将")
+	if queen == null or dboss == null:
+		return
+	# 挑一个精灵普通单位当「防守者」
+	var defender = null
+	var ids: Array = st.units.keys()
+	ids.sort()
+	for id in ids:
+		var u = st.units[id]
+		if u.owner == 1 and not u.is_boss() and not u.is_building():
+			defender = u
+			break
+	_ok(defender != null, "找到精灵防守单位")
+	if defender == null:
+		return
+
+	# ① 谁走防守反击
+	_ok(BattleAI._is_elf_defender(st, defender), "精灵普通单位走防守阵型")
+	_ok(not BattleAI._is_elf_defender(st, queen), "女王不是普通防守者")
+	_ok(not BattleAI._is_elf_defender(st, dboss), "龙族主将不是防守者")
+	BattleAI.disabled_features = {"formation": true}
+	_ok(not BattleAI._is_elf_defender(st, defender), "关闭 formation 后回到旧逻辑")
+	BattleAI.disabled_features = {}
+
+	# ② 清场：只留双方主将 + 防守者，便于单独验证走位
+	for id in ids:
+		var u = st.units[id]
+		if u.id != queen.id and u.id != dboss.id and u.id != defender.id:
+			st.remove_unit(u.id)
+
+	# 防守者被丢在圈外很远的地方（离龙王也远，打不到任何人）
+	var far = null
+	for q in range(-5, 6):
+		for r in range(-5, 6):
+			var c := Vector2i(q, r)
+			if HexGrid.is_in_radius(c) and not st.has_unit_at(c) \
+					and HexGrid.distance(c, queen.position) >= 6 and HexGrid.distance(c, dboss.position) >= 6:
+				far = c
+	_ok(far != null, "找到离女王和龙王都远的格子")
+	if far == null:
+		return
+	st.move_unit(defender.id, far)
+	var before := HexGrid.distance(defender.position, queen.position)
+	var mv: Dictionary = BattleAI._defender_move(g, st, defender)
+	_ok(not mv.is_empty(), "圈外的防守者会走位")
+	if not mv.is_empty():
+		var to := Vector2i(int(mv["action"]["to"][0]), int(mv["action"]["to"][1]))
+		_ok(HexGrid.distance(to, queen.position) < before, "防守者走位是缩短到女王的距离")
+	# 已在圈内：原地待命
+	var inside = null
+	for c in HexGrid.cells_within(queen.position, BattleAI.QUEEN_RADIUS):
+		if c != queen.position and HexGrid.is_in_radius(c) and not st.has_unit_at(c):
+			inside = c
+			break
+	_ok(inside != null, "女王圈里有空格")
+	if inside != null:
+		st.move_unit(defender.id, inside)
+		_ok(BattleAI._defender_move(g, st, defender).is_empty(), "圈内的防守者原地待命")
+
+	# ③ 女王带队：落点罩住的友军只会更多，且最终停下
+	st.move_unit(defender.id, far)
+	var guard := 0
+	while guard < 8:
+		guard += 1
+		var qm: Dictionary = BattleAI._queen_move(g, st, queen)
+		if qm.is_empty():
+			break
+		var cur_score: float = BattleAI._queen_cell_score(st, queen, queen.position)
+		var to := Vector2i(int(qm["action"]["to"][0]), int(qm["action"]["to"][1]))
+		_ok(BattleAI._queen_cell_score(st, queen, to) > cur_score, "女王只走向严格更好的落点")
+		st.move_unit(queen.id, to)
+	_ok(guard < 8, "女王走位会收敛（不来回横跳）")
+
+	# ④ 反击只为击杀：敌人要走一步才打得到时，普通一击不出圈，能打死才出圈
+	st.move_unit(defender.id, queen.position + Vector2i(1, 0) if not st.has_unit_at(queen.position + Vector2i(1, 0)) else inside)
+	var reach := 1
+	if str(UnitData.get_unit(defender.unit_id).get("attack_type", "melee")) == UnitData.ATTACK_RANGED:
+		reach = Stats.effective_range(defender, st)
+	var foe_cell = null
+	for c in HexGrid.cells_within(defender.position, reach + 1):
+		if HexGrid.is_in_radius(c) and not st.has_unit_at(c) and HexGrid.distance(c, defender.position) == reach + 1:
+			foe_cell = c
+			break
+	_ok(foe_cell != null, "找到「要走一步才打得到」的格子")
+	if foe_cell != null:
+		st.move_unit(dboss.id, foe_cell)
+		dboss.hp = dboss.max_hp()
+		var sortie: Dictionary = BattleAI._best_move_then_attack(g, st, [defender.id])
+		_ok(sortie.is_empty(), "打不死人就不出圈")
+		dboss.hp = 1
+		sortie = BattleAI._best_move_then_attack(g, st, [defender.id])
+		_ok(not sortie.is_empty(), "能一击必杀就出圈")
+
+	# ⑤ 龙族主将不再原地待命；有护卫时不冲在最前面
+	var g2 = _mk(29)
+	var st2: BattleState = g2.state
+	var boss2 = _find_unit(st2, 0, "mechanical_dragon_lord")
+	_ok(boss2 != null, "找到龙王")
+	if boss2 != null:
+		var ids2: Array = st2.units.keys()
+		ids2.sort()
+		var escorts: Array = []
+		for id in ids2:
+			var u = st2.units[id]
+			if u.owner == 0 and u.id != boss2.id:
+				escorts.append(u.id)
+		var front := BattleAI._front_distance(st2, boss2)
+		_ok(front > 0, "有护卫时前线距离有效（%d）" % front)
+		var adv: Dictionary = BattleAI._advance_move(g2, st2, boss2)
+		if not adv.is_empty():
+			var to2 := Vector2i(int(adv["action"]["to"][0]), int(adv["action"]["to"][1]))
+			_ok(BattleAI._nearest_enemy_distance(st2, 0, to2) >= front, "龙王不越过己方最前线")
+		for id in escorts:
+			st2.remove_unit(id)
+		_ok(BattleAI._front_distance(st2, boss2) == -1, "护卫死光后不再限制")
+		var free_adv: Dictionary = BattleAI._advance_move(g2, st2, boss2)
+		_ok(not free_adv.is_empty(), "没有护卫时龙王主动前压，不再龟缩")
+
+	# ⑥ 阵型改造后同种子整回合依旧一致
+	BattleAI.disabled_features = {}
+	var a1 = _mk(31)
+	var a2 = _mk(31)
+	BattleAI.play_turn(a1)
+	BattleAI.play_turn(a2)
+	BattleAI.play_turn(a1)
+	BattleAI.play_turn(a2)
+	_ok(a1.to_json() == a2.to_json(), "阵型改造后两回合快照仍然确定")
 
 
 ## 让指定玩家结束回合（AI 用例里用它把回合交到玩家 1 手上）。

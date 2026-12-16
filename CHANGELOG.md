@@ -3,6 +3,13 @@
 > 机械魔法战棋电子化 · Godot 4.7.2 / GDScript
 > 按**里程碑批次**记录可玩的进展；契约细节见 `docs/`，待办见 `docs/todo.md`。
 
+## AI v4：种族阵型取代 boss_hold（2026-12-17）
+
+- 删除 `boss_hold`。龙族进攻（含主将）；精灵普通单位以女王 3 格圈为防线，只为「一击必杀」出圈；女王挑罩住最多友军的落点；龙族主将跟随前线不单骑突进（`boss_follow`）。
+- 新增消融开关 `formation` / `defender` / `queen` / `boss_follow`；`tests/selfplay_ablation.gd` 重写为两个座位顺序各 40 局，排除先手优势。
+- 结果：龙胜率 v3 约 82% → v4 约 23%。极端翻转说明自博弈比例不是平衡依据，龙族数值是否回调仍待设计者判断。
+- 测试：test_ai 34 → 56；合计 **1491 项断言**。
+
 ## 表现层增量：叙述日志 / 命中率 / 动画 / 音效 / 结算 / 字体修复（2026-12-17）
 
 - 新增 `src/render/narrator.gd`（日志人话化 + 命中概率）、`scenes/battle_fx.gd`（动画 + 合成音效）、`scripts/subset_font.py`。
