@@ -79,7 +79,7 @@ func build(ghost_factory: Callable) -> void:
 	panel.add_child(gem_wrap)
 
 	var gem_h := 150.0
-	var gem_w := gem_h * 90.0 / 128.0           # 105.5：保持样稿 90:128
+	var gem_w := gem_h * 3.0 / 4.0              # 112.5：即梦水晶 3:4（原程序化六边形是 90:128）
 	var halo_side := gem_h * 260.0 / 128.0      # 304.7：光晕与晶石同比例
 	var halo := _make_centered_tex("res://assets/ui/crystal_halo.png", halo_side, halo_side)
 	halo.pivot_offset = Vector2(halo_side, halo_side) * 0.5
