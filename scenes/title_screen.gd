@@ -1,0 +1,372 @@
+extends Node
+## 标题画面 + 玩法说明面板。从 main.gd 拆出（2026-12-17）。
+##
+## 只负责「画」：选阵营 / 打开玩法说明通过信号交还给主场景，这里不碰对局状态。
+## 主场景用 `layer` / `panel` / `rules_panel` 控制显隐与淡入。
+
+const UnitData = preload("res://src/core/unit_data.gd")
+const UiKit = preload("res://scenes/ui_kit.gd")
+
+signal faction_chosen(race: String)
+signal rules_toggled
+
+var layer: CanvasLayer
+var panel: VBoxContainer
+var rules_panel: PanelContainer
+## 中文字体（主场景载入后赋值，标题字渐变用得到）。
+var font: Font = null
+
+var _ghost_factory: Callable
+
+# 标题画面视觉规范（改这里之前先读）：
+#   ① 单一焦点：「标题 + 晶石」居中最亮、对比最高；立绘是氛围层（压暗、底部渐隐进背景）；
+#      世界观一句话并入标题组当 tagline，玩法说明 / 快速模式收到右上角工具条（最低权重）。
+#   ② 阵营色彩编码：冷青 #6fd4e8 = 机械龙族（左侧立绘光、龙族按钮），
+#      暖金 #e6c476 = 魔法精灵族（右侧立绘光、精灵按钮），紫 #b48ae8 = 晶石魔力（中央）。
+#      同一种颜色只表达一个意思，不再引入新色。
+#   ③ 排版阶梯（自上而下的阅读顺序：名字 → 讲什么 → 晶石 → 选边）：
+#      标题 56 / 按钮 22 / 副标 15 / tagline 13 / 分隔小标 13 / 角落工具条 12–9px；
+#      组内间距 4–14，组间 14–18。中文小标一律加宽字距（每字之间留空格）。
+#   ④ 形状语言区分阵营：龙族 = 菱形棱角（贴图），精灵族 = 圆润胶囊（圆角 48）。
+#   ⑤ 贴图由 scripts/gen_crystal.py、scripts/gen_title_assets.py 生成，别手改形状/颜色。
+
+func build(ghost_factory: Callable) -> void:
+	_ghost_factory = ghost_factory
+	layer = CanvasLayer.new()
+	layer.layer = 10
+	add_child(layer)
+
+	# ① 背景：夜空渐变 + 三色氛围光 + 星点 + 暗角 + 底部 scrim（16:9 贴图，铺满裁切）
+	var bg := TextureRect.new()
+	bg.texture = load("res://assets/ui/title_bg.png")
+	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	bg.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	bg.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	layer.add_child(bg)
+
+	# ② 阵营氛围光：左冷青 / 右暖金，在立绘背后托出轮廓，把两侧「染」成各自阵营的色温
+	_place_tex(layer, "res://assets/ui/glow_soft.png", Vector2(0.10, 0.80), 760.0, 760.0, Color(UiKit.TITLE_CYAN, 0.34))
+	_place_tex(layer, "res://assets/ui/glow_soft.png", Vector2(0.90, 0.80), 760.0, 760.0, Color(UiKit.TITLE_GOLD, 0.28))
+
+	# ③ 立绘（清理版贴图：去掉了脚下的灰白地面）：压暗 + 微色调，退到氛围层
+	layer.add_child(_make_char("res://assets/ui/title_dragon.png", true, Color(0.78, 0.84, 0.93, 0.94)))
+	layer.add_child(_make_char("res://assets/ui/title_elf.png", false, Color(0.86, 0.82, 0.78, 0.92)))
+
+	# ④ 中央列：标题组 → 晶石组 → 选择组（VBox，用固定间隔控制节奏）
+	panel = VBoxContainer.new()
+	panel.set_anchors_preset(Control.PRESET_CENTER)
+	panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	panel.grow_vertical = Control.GROW_DIRECTION_BOTH
+	panel.alignment = BoxContainer.ALIGNMENT_CENTER
+	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	layer.add_child(panel)
+
+	panel.add_child(_make_title_text())
+	panel.add_child(UiKit.vspace(4))
+	panel.add_child(UiKit.label("机 械 魔 法 战 棋", 15, UiKit.TITLE_TEXT_DIM))
+	# 世界观一句话：作为标题组的「副标 tagline」紧贴在标题下方（自上而下读：名字 → 讲什么 → 晶石 → 选边）
+	panel.add_child(UiKit.vspace(8))
+	panel.add_child(UiKit.label(
+		"时空裂隙开启，能源枯竭的机械龙族闯入精灵世界，争夺那能提供无限能源的魔法晶石。",
+		13, UiKit.TITLE_TEXT_FAINT))
+
+	# 晶石：竖六边形晶体 + 呼吸光晕（规范见 sketches/002-soft-fusion/index.html）
+	panel.add_child(UiKit.vspace(14))
+	var gem_wrap := Control.new()
+	gem_wrap.custom_minimum_size = Vector2(0, 150)
+	gem_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	panel.add_child(gem_wrap)
+
+	var gem_h := 150.0
+	var gem_w := gem_h * 90.0 / 128.0           # 105.5：保持样稿 90:128
+	var halo_side := gem_h * 260.0 / 128.0      # 304.7：光晕与晶石同比例
+	var halo := _make_centered_tex("res://assets/ui/crystal_halo.png", halo_side, halo_side)
+	halo.pivot_offset = Vector2(halo_side, halo_side) * 0.5
+	# 晶石背后再垫一层柔光（bloom）：给焦点一点「在发光」的体积感，不抢形状
+	var bloom := _make_centered_tex("res://assets/ui/glow_soft.png", 320.0, 320.0)
+	bloom.modulate = Color(0.72, 0.84, 1.0, 0.42)
+	gem_wrap.add_child(bloom)
+	gem_wrap.add_child(halo)
+	gem_wrap.add_child(_make_centered_tex("res://assets/ui/crystal.png", gem_w, gem_h))
+
+	# 呼吸动画：scale 0.96↔1.04、透明度 0.8↔1.0，4s 一循环（样稿 @keyframes breathe）
+	var breathe := halo.create_tween().set_loops().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	breathe.tween_property(halo, "scale", Vector2(1.04, 1.04), 2.0).from(Vector2(0.96, 0.96))
+	breathe.parallel().tween_property(halo, "modulate:a", 1.0, 2.0).from(0.8)
+	breathe.tween_property(halo, "scale", Vector2(0.96, 0.96), 2.0)
+	breathe.parallel().tween_property(halo, "modulate:a", 0.8, 2.0)
+
+	# 选择组：细分隔线 + 小标 → 两个阵营按钮
+	panel.add_child(UiKit.vspace(12))
+	panel.add_child(UiKit.divider("选 择 你 的 阵 营"))
+	panel.add_child(UiKit.vspace(14))
+
+	var btns := HBoxContainer.new()
+	btns.alignment = BoxContainer.ALIGNMENT_CENTER
+	btns.add_theme_constant_override("separation", 28)
+	panel.add_child(btns)
+
+	# 机械龙族：菱形棱角贴图；hover 提亮 + 冷青外发光（gen_title_assets.py 生成的三态贴图）
+	var dragon := _make_faction_button("机械龙族", "MECHANICAL DRAGONS", Vector2(250, 104),
+		Color(0.87, 0.96, 0.98), Color(0.55, 0.80, 0.88))
+	dragon.add_theme_stylebox_override("normal", _btn_tex("res://assets/ui/btn_dragon.png"))
+	dragon.add_theme_stylebox_override("hover", _btn_tex("res://assets/ui/btn_dragon_hover.png"))
+	dragon.add_theme_stylebox_override("pressed", _btn_tex("res://assets/ui/btn_dragon_pressed.png"))
+	dragon.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+	dragon.pressed.connect(faction_chosen.emit.bind(UnitData.RACE_DRAGON))
+	btns.add_child(dragon)
+
+	# 魔法精灵族：圆润胶囊（圆角 48）+ 暖金描边与柔光
+	var elf := _make_faction_button("魔法精灵族", "MAGICAL ELVES", Vector2(250, 96),
+		Color(0.97, 0.92, 0.81), Color(0.80, 0.66, 0.34))
+	var esb := StyleBoxFlat.new()
+	esb.bg_color = Color(0.12, 0.16, 0.10, 0.96)
+	esb.border_color = Color(0.54, 0.48, 0.24)
+	esb.set_border_width_all(1)
+	esb.set_corner_radius_all(48)
+	esb.shadow_color = Color(UiKit.TITLE_GOLD, 0.16)
+	esb.shadow_size = 12
+	elf.add_theme_stylebox_override("normal", esb)
+	var esb_h: StyleBoxFlat = esb.duplicate()
+	esb_h.bg_color = Color(0.18, 0.24, 0.14, 0.98)
+	esb_h.border_color = Color(0.90, 0.76, 0.44)
+	esb_h.shadow_color = Color(UiKit.TITLE_GOLD, 0.42)
+	esb_h.shadow_size = 18
+	elf.add_theme_stylebox_override("hover", esb_h)
+	var esb_p: StyleBoxFlat = esb.duplicate()
+	esb_p.bg_color = Color(0.10, 0.13, 0.08, 0.98)
+	esb_p.border_color = Color(0.70, 0.60, 0.34)
+	esb_p.shadow_color = Color(UiKit.TITLE_GOLD, 0.10)
+	elf.add_theme_stylebox_override("pressed", esb_p)
+	elf.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+	elf.pressed.connect(faction_chosen.emit.bind(UnitData.RACE_ELF))
+	btns.add_child(elf)
+
+	# ⑤ 次级工具条（右上角）：玩法说明。不属于「选阵营」的主决策路径，放角落、12px 弱色。
+	#    快速模式不在这里 —— 它是开局布阵的选项，挪到布阵界面（见 _build_ui 里的 _quick_toggle）。
+	var util := HBoxContainer.new()
+	util.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	util.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	util.offset_left = -140.0
+	util.offset_right = -16.0
+	util.offset_top = 12.0
+	util.offset_bottom = 44.0
+	util.alignment = BoxContainer.ALIGNMENT_END
+	util.add_theme_constant_override("separation", 8)
+	layer.add_child(util)
+
+	var rules: Button = _ghost_factory.call("玩法说明")
+	rules.pressed.connect(rules_toggled.emit)
+	util.add_child(rules)
+
+	# ⑥ 玩法说明面板（浮在标题之上）：深色底 + 细描边，压住背后的立绘保证正文可读
+	rules_panel = PanelContainer.new()
+	rules_panel.set_anchors_preset(Control.PRESET_CENTER)
+	rules_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	rules_panel.grow_vertical = Control.GROW_DIRECTION_BOTH
+	var psb := StyleBoxFlat.new()
+	psb.bg_color = Color(0.055, 0.075, 0.11, 0.96)
+	psb.border_color = Color(0.30, 0.38, 0.48, 0.9)
+	psb.set_border_width_all(1)
+	psb.set_corner_radius_all(10)
+	psb.content_margin_left = 28.0
+	psb.content_margin_right = 28.0
+	psb.content_margin_top = 20.0
+	psb.content_margin_bottom = 20.0
+	rules_panel.add_theme_stylebox_override("panel", psb)
+	rules_panel.visible = false
+	layer.add_child(rules_panel)
+
+	var rv := VBoxContainer.new()
+	rv.add_theme_constant_override("separation", 10)
+	rules_panel.add_child(rv)
+
+	var rt := UiKit.label("玩法说明", 24, UiKit.TITLE_TEXT)
+	rv.add_child(rt)
+
+	var rb := Label.new()
+	rb.text = _rules_text()
+	rb.add_theme_font_size_override("font_size", 14)
+	rb.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	rb.custom_minimum_size = Vector2(560, 0)
+	rv.add_child(rb)
+
+	var close: Button = _ghost_factory.call("返回")
+	close.custom_minimum_size = Vector2(120, 36)
+	close.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	close.pressed.connect(rules_toggled.emit)
+	rv.add_child(close)
+
+
+## 标题字：逐字染成「冷青 → 近白 → 暖金」渐变（Label 只能单色；Label 着色器会按单个字形
+## 平铺，所以用 BBCode 逐字上色最稳），加轻微暗色投影保证任何背景上可读。
+func _make_title_text() -> RichTextLabel:
+	var words := "Magic & Machines"
+	var n := words.length()
+	var mid := Color(0.93, 0.97, 0.99)
+	var bb := "[center]"
+	for i in n:
+		var t := float(i) / float(max(n - 1, 1))
+		var c := UiKit.TITLE_CYAN.lerp(mid, t / 0.46) if t < 0.46 else mid.lerp(UiKit.TITLE_GOLD, (t - 0.46) / 0.54)
+		bb += "[color=#%s]%s[/color]" % [c.to_html(false), words[i]]
+	bb += "[/center]"
+
+	var rt := RichTextLabel.new()
+	rt.bbcode_enabled = true
+	rt.fit_content = true
+	rt.scroll_active = false
+	rt.autowrap_mode = TextServer.AUTOWRAP_OFF
+	rt.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	if font != null:
+		# 字重加粗（FontVariation.variation_embolden）：标题要像「游戏 Logo」，与按钮/副标拉开层级
+		var fv := FontVariation.new()
+		fv.base_font = font
+		fv.variation_embolden = 0.55
+		rt.add_theme_font_override("normal_font", fv)
+	rt.add_theme_font_size_override("normal_font_size", 56)
+	rt.add_theme_color_override("font_shadow_color", Color(0.0, 0.0, 0.0, 0.55))
+	rt.add_theme_constant_override("shadow_offset_x", 0)
+	rt.add_theme_constant_override("shadow_offset_y", 3)
+	rt.text = bb
+	return rt
+
+
+## 阵营按钮：中文主标 22px + 英文小标 9px（Button 只支持单一字号，用内嵌 VBox 承载两行；
+## 子节点全设 mouse_filter=IGNORE，点击落在按钮本身）。悬停统一加一点放大反馈。
+func _make_faction_button(cn: String, en: String, min_size: Vector2, fg: Color, tag_color: Color) -> Button:
+	var b := Button.new()
+	b.text = ""
+	b.custom_minimum_size = min_size
+	b.focus_mode = Control.FOCUS_NONE
+	var box := VBoxContainer.new()
+	box.set_anchors_preset(Control.PRESET_FULL_RECT)
+	box.offset_left = 0.0
+	box.offset_right = 0.0
+	box.offset_top = 0.0
+	box.offset_bottom = 0.0
+	box.alignment = BoxContainer.ALIGNMENT_CENTER
+	box.add_theme_constant_override("separation", 1)
+	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	b.add_child(box)
+	box.add_child(UiKit.label(cn, 22, fg))
+	box.add_child(UiKit.label(en, 9, tag_color, false))
+	_wire_hover_motion(b)
+	return b
+
+
+## 9-slice 贴图样式（菱形按钮贴图直接铺满控件矩形）。
+func _btn_tex(tex_path: String) -> StyleBoxTexture:
+	var sb := StyleBoxTexture.new()
+	sb.texture = load(tex_path)
+	return sb
+
+
+## 悬停微动：以中心为轴放大 3.5%，鼠标离开回 1.0。
+func _wire_hover_motion(b: Button) -> void:
+	b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	b.resized.connect(func() -> void: b.pivot_offset = b.size * 0.5)
+	b.mouse_entered.connect(_pop_button.bind(b, 1.035))
+	b.mouse_exited.connect(_pop_button.bind(b, 1.0))
+
+
+func _pop_button(b: Button, target: float) -> void:
+	b.pivot_offset = b.size * 0.5
+	if b.has_meta(&"_pop_tween"):
+		var old: Tween = b.get_meta(&"_pop_tween")
+		if old != null and old.is_valid():
+			old.kill()
+	var t := b.create_tween().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	t.tween_property(b, "scale", Vector2(target, target), 0.14)
+	b.set_meta(&"_pop_tween", t)
+
+
+## 把贴图按「归一化锚点 = 贴图中心 + 固定像素尺寸」摆到父节点上（父节点是 CanvasLayer 时，
+## 锚点相对整个视口）。四个 offset 必须设齐，否则会算成负宽不渲染。
+func _place_tex(parent: Node, tex_path: String, anchor: Vector2, w: float, h: float, tint: Color = Color.WHITE) -> TextureRect:
+	var tr := TextureRect.new()
+	tr.texture = load(tex_path)
+	tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tr.anchor_left = anchor.x
+	tr.anchor_right = anchor.x
+	tr.anchor_top = anchor.y
+	tr.anchor_bottom = anchor.y
+	tr.offset_left = -w * 0.5
+	tr.offset_right = w * 0.5
+	tr.offset_top = -h * 0.5
+	tr.offset_bottom = h * 0.5
+	tr.modulate = tint
+	parent.add_child(tr)
+	return tr
+
+
+## 以父 Control 中心为基准摆放的贴图（晶石/光晕用）。
+## 注意：TextureRect 尺寸完全由锚点 + 四个 offset 决定，必须设齐，否则会算成负宽不渲染。
+func _make_centered_tex(tex_path: String, w: float, h: float) -> TextureRect:
+	var tr := TextureRect.new()
+	tr.texture = load(tex_path)
+	tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tr.set_anchors_preset(Control.PRESET_CENTER)
+	tr.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	tr.grow_vertical = Control.GROW_DIRECTION_BOTH
+	tr.offset_left = -w * 0.5
+	tr.offset_right = w * 0.5
+	tr.offset_top = -h * 0.5
+	tr.offset_bottom = h * 0.5
+	return tr
+
+
+## 标题界面左右阵营角色立绘。贴底、占屏高约 460px（源图 450×600 等比），用 tint 压暗退到氛围层。
+## 注意：TextureRect 直接挂在 CanvasLayer 下，尺寸完全由锚点+offset 决定，
+## 四个 offset 必须都设齐，否则宽度/高度会算成 0 或负数、纹理不渲染。
+func _make_char(tex_path: String, left: bool, tint: Color = Color.WHITE) -> TextureRect:
+	var tr := TextureRect.new()
+	tr.texture = load(tex_path)
+	tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tr.modulate = tint
+	var char_w := 345.0   # 450×600 立绘按 460 高等比
+	var char_h := 460.0
+	tr.set_anchor(SIDE_TOP, 1.0)
+	tr.set_anchor(SIDE_BOTTOM, 1.0)
+	tr.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	if left:
+		tr.set_anchor(SIDE_LEFT, 0.0)
+		tr.set_anchor(SIDE_RIGHT, 0.0)
+		tr.grow_horizontal = Control.GROW_DIRECTION_END
+		tr.offset_left = 8.0
+		tr.offset_right = 8.0 + char_w
+	else:
+		tr.set_anchor(SIDE_LEFT, 1.0)
+		tr.set_anchor(SIDE_RIGHT, 1.0)
+		tr.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+		tr.offset_left = -8.0 - char_w
+		tr.offset_right = -8.0
+	tr.offset_top = -char_h
+	tr.offset_bottom = 0.0
+	return tr
+
+
+func _rules_text() -> String:
+	return """【目标】消灭对方主将（机械龙王 / 精灵女王）即可获胜。
+
+【布阵】开始战斗前，把 6 个单位摆到己方亮起的部署格上，主将自动上场。
+
+【行动】每回合你有 3 点行动点（AP）：
+· 移动：选中己方单位 → 点绿色高亮格
+· 攻击：选中己方单位 → 点红色高亮的敌人
+· 技能：选中己方单位 → 点下方技能栏（★主动 / △被动）
+
+【充能】消灭敌方单位 → 己方主将 +1○；回合结束站在中央魔法晶石格 +1○。
+多数技能需要消耗 ○。
+
+【回合】点右上「结束回合」换对方行动（对方由 AI 托管）。
+
+【视角】滚轮缩放 · 右键/中键拖动或 WASD 平移 · Q/E 旋转 · F 对焦选中 · R 复位 · M 静音。
+
+【胜负】主将阵亡即输，消灭对方主将即赢。"""
