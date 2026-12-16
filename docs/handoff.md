@@ -1,6 +1,6 @@
 # 交接：下次从这里继续
 
-> 更新于布阵界面完成之后。分支 `main`，**1379 项断言全绿**。
+> 更新于布阵界面完成之后。分支 `main`，**1469 项断言全绿**。
 > 这份文档只回答一个问题：**下次打开项目，从哪一行接着写。**
 
 ## 一、一分钟恢复上下文
@@ -21,7 +21,14 @@ for t in test_all test_r1 test_r2 test_r3 test_fixes test_r4 test_serialization 
 done
 ```
 
-期望：98 / 73 / 19 / 195 / 470 / 129 / 72 / 130 / 66 / 93 / 34（合计 1379）。
+期望：98 / 73 / 19 / 195 / 470 / 129 / 72 / 130 / 66 / 93 / 34 / 40 / 50（合计 1469；后两套是 `test_narrator`、`test_fx_scene`，基线命令里要补上）。
+
+## 二（补）、2026-12-17 增量
+
+- `src/render/narrator.gd`：`events` → 人话日志（单位名取自 `main._names` 快照，阵亡单位 state 里已查不到）；`attack_odds()` 命中概率（彩色 1/3、黑色主将 1/6）。
+- `scenes/battle_fx.gd`：滑动 / 冲刺 / 受击闪红 / 浮动数字 / 阵亡淡出 + 代码合成音效（无音频文件）。`animations=false` 时瞬间完成，测试用。
+- `main.gd`：`_play_events()` 在 `_sync_pieces()` 之前播放；结算画面 `_show_result()`；骰面条；命中率浮窗；选中光环；M 键静音。
+- 修了一个字体坑：控件用的是默认主题字体，不是 `ThemeDB.fallback_font`，见 CLAUDE.md。
 
 ## 二、停在哪
 

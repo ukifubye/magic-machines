@@ -17,6 +17,8 @@ const Deployment = preload("res://src/core/deployment.gd")
 const ViewModel = preload("res://src/render/view_model.gd")
 const BattleAI = preload("res://src/ai/battle_ai.gd")
 const BattleState = preload("res://src/core/battle_state.gd")
+const Narrator = preload("res://src/render/narrator.gd")
+const BattleFx = preload("res://scenes/battle_fx.gd")
 
 ## 每局随机种子。原先写死常量会让每一局逐骰复现（同一布阵 → 同一结果），
 ## 评审玩第二遍就会发现「这游戏是脚本」。种子仍存进 `BattleState`，
@@ -45,12 +47,12 @@ const TITLE_TEXT_FAINT := Color(0.478, 0.533, 0.596) # #7a8898 弱文字
 ## 俯角 52° 是 3D 战棋的甜品区：能看出棋子体积，六边形也不会被压扁；FOV 46 少透视畸变。
 const CAM_FOV := 46.0
 const CAM_PITCH_DEG := 52.0
-const CAM_DIST_DEFAULT := 23.0
+const CAM_DIST_DEFAULT := 20.5
 const CAM_DIST_MIN := 11.0
 const CAM_DIST_MAX := 34.0
 const CAM_YAW_DEFAULT := 0.0
 ## 目标点略向镜头一侧 +z：棋盘因此落在屏幕中线上方，给底部名签/技能栏让出位置。
-const CAM_TARGET_DEFAULT := Vector3(0.0, 0.0, 2.3)
+const CAM_TARGET_DEFAULT := Vector3(0.9, 0.0, 2.3)   # x 略偏右 = 棋盘在屏幕上略偏左，给右侧卡牌面板让位
 const CAM_PAN_LIMIT := 9.5          # 目标点水平活动半径（世界单位，棋盘半径约 10）
 const CAM_ZOOM_STEP := 0.88         # 滚轮每一格缩放比例
 const CAM_ROTATE_STEP := 30.0       # Q / E 每次旋转角
@@ -202,16 +204,41 @@ var _pending_dir1 := Vector2i.ZERO
 # 状态栏动作记录（保留最近 LOG_HISTORY_MAX 条）
 var _log_history: Array[String] = []
 
+# ── 动画 / 音效 / 叙述
+var _fx: Node                              # BattleFx：棋子动画 + 合成音效
+var _names: Dictionary = {}                # instance_id -> 显示名（阵亡后 state 里查不到，所以提前存）
+var _stats := {"damage": [0, 0], "kills": [0, 0], "attacks": [0, 0]}   # 按玩家座位统计，结算画面用
+var _result_shown := false
+var _sound_button: Button
+var _sel_ring: MeshInstance3D
+var _dice_panel: PanelContainer
+var _dice_text: RichTextLabel
+var _dice_tween: Tween
+var _odds_panel: PanelContainer
+var _odds_label: Label
+var _result_layer: CanvasLayer
+var _result_title: Label
+var _result_sub: Label
+var _result_stats: Label
+
 
 func _ready() -> void:
 	_ui_font = _load_cjk_font()
 	if _ui_font != null:
 		ThemeDB.fallback_font = _ui_font
+		# 控件取字体走的是默认主题的 default_font，而不是 fallback_font。
+		# 只设 fallback_font 时，嵌入子集里的字形根本没人用，中文全靠系统字体回退——
+		# 本机看着正常，Web 导出（评审浏览器没有对应系统字体）就是满屏方框。
+		ThemeDB.get_default_theme().default_font = _ui_font
+	_fx = BattleFx.new()
+	_fx.name = "Fx"
+	add_child(_fx)
 	_build_materials()
 	_build_board()
 	_build_camera()
 	_build_light()
 	_build_ui()
+	_build_overlays()
 	_build_title_ui()
 	_show_title()
 
@@ -248,6 +275,7 @@ func _start_new_game() -> void:
 	_set_status_tip("", -1, Vector2.ZERO)
 	_seed = _new_seed()
 	_log_history.clear()
+	_reset_match_stats()
 
 	_deploy_picks = Deployment.default_lineup(_my_race)
 	_deploy_slots = Deployment.deploy_slots(2, 0)
@@ -358,6 +386,7 @@ func _on_deploy_cell(cell: Vector2i) -> void:
 	_deploy_assign[uid] = cell
 	_deploy_selected = ""
 	_log("%s → (%d, %d)。" % [_unit_name(uid), cell.x, cell.y])
+	_fx.play("click")
 	_auto_pick_next()
 	_rebuild_deploy_pieces()
 	_refresh_deploy_ui()
@@ -367,6 +396,7 @@ func _on_deploy_cell(cell: Vector2i) -> void:
 func _on_bench_unit(unit_id: String) -> void:
 	if _phase != PHASE_DEPLOY:
 		return
+	_fx.play("select")
 	if _deploy_assign.has(unit_id):
 		_deploy_assign.erase(unit_id)
 		_log("%s 已取回。" % _unit_name(unit_id))
@@ -554,6 +584,7 @@ func _refresh_battle_ui() -> void:
 	_refresh_sel_card()
 	_refresh_accent()
 	_refresh_hud()
+	_hint_label.text = "点一个己方单位开始行动 · 右键拖动平移 · 滚轮缩放 · Q / E 旋转 · M 静音"
 
 
 # ---------------------------------------------------------------- 棋盘
@@ -733,6 +764,8 @@ func _process(delta: float) -> void:
 		_anim_t += delta
 		_center_crystal_pivot.rotation.y = sin(_anim_t * 0.7) * 0.10
 		_center_crystal_pivot.scale = Vector3.ONE * (1.0 + 0.025 * sin(_anim_t * 1.5))
+	if _sel_ring != null and is_instance_valid(_sel_ring):
+		_sel_ring.scale = Vector3.ONE * (1.0 + 0.06 * sin(_anim_t * 4.0))
 	# 头顶信息牌「屏幕等大」：世界尺寸随镜头距离等比缩放 → 拉近拉远像素大小不变
 	_scale_plates()
 	_cam_keys_pan(delta)
@@ -965,6 +998,10 @@ func _build_ui() -> void:
 	_to_title_button = to_title
 	to_title.pressed.connect(_show_title)
 	right_col.add_child(to_title)
+
+	_sound_button = _make_ghost_button("音效：开")
+	_sound_button.pressed.connect(_toggle_sound)
+	right_col.add_child(_sound_button)
 
 	# ── 底部：选中名签 → 技能栏 / 板凳栏 → 提示（互斥区共用同一列，alignment=END 贴底）
 	var bottom_col := VBoxContainer.new()
@@ -1538,6 +1575,7 @@ func _update_hover(screen_pos: Vector2) -> void:
 			if id >= 0:
 				uid = str(_game.state.units[id].unit_id)
 	_set_hover_unit(uid)
+	_update_odds(cell, screen_pos)
 
 
 # ---------------------------------------------------------------- 标题 / 规则
@@ -1954,6 +1992,8 @@ func _show_title() -> void:
 	_start_button.visible = false
 	_restart_button.visible = false
 	_to_title_button.visible = false
+	_sound_button.visible = false
+	_result_hide()
 	_skill_panel.visible = false
 	_bench_panel.visible = false
 	_hint_label.visible = false
@@ -1985,6 +2025,7 @@ func _start_from_title(race: String = UnitData.RACE_DRAGON) -> void:
 	_hud_root.visible = true
 	_restart_button.visible = true
 	_to_title_button.visible = true
+	_sound_button.visible = true
 	_start_new_game()
 
 
@@ -2021,6 +2062,7 @@ func _rebuild_pieces() -> void:
 	if _game == null:
 		return
 	for p in ViewModel.pieces(_game):
+		_names[p["id"]] = str(p["name"])
 		_pieces[p["id"]] = _make_piece(p)
 
 
@@ -2042,6 +2084,7 @@ func _sync_pieces() -> void:
 	var alive := {}
 	for p in ViewModel.pieces(_game):
 		alive[p["id"]] = true
+		_names[p["id"]] = str(p["name"])
 		var node: Node3D = _pieces.get(p["id"])
 		if node == null:
 			_pieces[p["id"]] = _make_piece(p)   # 新单位（召唤 / 生产）
@@ -2053,13 +2096,17 @@ func _sync_pieces() -> void:
 			_pieces[p["id"]] = _make_piece(p)
 			continue
 		var cell := Vector2i(int(p["pos"][0]), int(p["pos"][1]))
-		node.position = HexLayout.axial_to_world(cell)
+		var dest: Vector3 = HexLayout.axial_to_world(cell)
+		# 逻辑位置变了才滑动；没变就别碰 position（否则会打断正在播放的冲刺 / 受击动画）
+		if not node.has_meta(&"rest") or (node.get_meta(&"rest") as Vector3) != dest:
+			node.set_meta(&"rest", dest)
+			_fx.slide(node, dest)
 		_refresh_plate(node, p)   # 头顶信息牌：血条 / 充能菱形 / 状态图标 原地刷新
 		_apply_spent(node, bool(p.get("spent", false)))
 	# 清理已阵亡的棋子
 	for id in _pieces.keys():
 		if not alive.has(id):
-			_pieces[id].queue_free()
+			_fx.fade_out(_pieces[id])
 			_pieces.erase(id)
 
 
@@ -2188,10 +2235,10 @@ const STATUS_INFO := {
 	"atk_down": ["攻击↓", "攻击力 -1"],
 	"atk_up": ["攻击↑", "攻击力 +1"],
 	"beast": ["荒野形态", "变成熊：移速 3、攻击 4，○ 可挡伤"],
-	"bleed": ["流血", "每回合准备阶段 ❤-1；生命回复可消除"],
+	"bleed": ["流血", "每回合准备阶段 ♥-1；生命回复可消除"],
 	"frost": ["冰冻弹", "本回合攻击命中 → 目标及相邻敌方禁足 1 回合"],
 	"guard": ["护盾", "每次受伤 -1"],
-	"illusion": ["幻象分身", "借用精灵王子数据的幻象（❤1）"],
+	"illusion": ["幻象分身", "借用精灵王子数据的幻象（♥1）"],
 	"incendiary": ["燃烧弹", "本回合攻击命中 → 目标及相邻敌方额外 +1 火伤"],
 	"invisible": ["隐匿", "不可被选为目标、不阻挡视线；攻击后解除"],
 	"move_down": ["移速↓", "移速 -1"],
@@ -2279,6 +2326,7 @@ func _make_piece(p: Dictionary) -> Node3D:
 	var root := Node3D.new()
 	var cell := Vector2i(int(p["pos"][0]), int(p["pos"][1]))
 	root.position = HexLayout.axial_to_world(cell)
+	root.set_meta(&"rest", root.position)
 	root.rotation.y = _facing_yaw(int(p.get("owner", 0)), str(p.get("unit_id", "")))   # 统一朝「正前方」= 己方主将 → 棋盘中心
 
 	var model_path: String = _model_path(str(p.get("unit_id", "")), p.get("statuses", []))
@@ -2532,6 +2580,8 @@ func _unhandled_input(event: InputEvent) -> void:
 				_cam_focus_selected()
 			KEY_R:
 				_cam_reset()
+			KEY_M:
+				_toggle_sound()
 
 
 ## 右键 / ESC：先取消「等输入的技能」，没有再取消选中。
@@ -2654,6 +2704,9 @@ func _select(unit_id: int) -> void:
 	_selected = unit_id
 	_selection_cache = {}
 	_clear_skill_buttons()
+	_update_sel_ring()
+	if unit_id >= 0:
+		_fx.play("select")
 	if unit_id < 0:
 		_refresh_hud()
 		_refresh_sel_card()
@@ -2683,6 +2736,27 @@ func _select(unit_id: int) -> void:
 		_hint_label.text = "绿格移动 · 红格攻击 · 或点下方技能（右键 / ESC 取消）"
 	else:
 		_hint_label.text = "绿格移动 · 红格攻击（右键 / ESC 取消）"
+
+
+## 选中光环：套在选中棋子脚下的细环，随棋子移动，轻微脉动。
+func _update_sel_ring() -> void:
+	if _sel_ring != null and is_instance_valid(_sel_ring):
+		_sel_ring.queue_free()
+	_sel_ring = null
+	if _selected < 0 or not _pieces.has(_selected):
+		return
+	var ring := MeshInstance3D.new()
+	ring.name = "SelRing"
+	var t := TorusMesh.new()
+	t.inner_radius = 0.80
+	t.outer_radius = 0.90
+	t.rings = 32
+	t.ring_segments = 8
+	ring.mesh = t
+	ring.material_override = _unshaded(Color(_accent(), 0.95))
+	ring.position = Vector3(0.0, BASE_TOP + 0.02, 0.0)
+	_pieces[_selected].add_child(ring)
+	_sel_ring = ring
 
 
 func _clear_highlights() -> void:
@@ -2906,10 +2980,12 @@ func _submit(partial: Dictionary) -> void:
 	action["player"] = _game.state.current_player
 	var r: Dictionary = _game.apply(action)
 	if not r["ok"]:
-		_log("✗ %s" % _error_text(r["error"]))
+		_log("× %s" % _error_text(r["error"]))
+		_fx.play("error")
 		_select(_selected)   # 刷新一次高亮（比如 AP 用完）
 		return
-	_log(_describe(r["events"]))
+	_log(Narrator.describe(r["events"], _names))
+	_play_events(r["events"])
 	_after_action()
 
 
@@ -2932,29 +3008,97 @@ func _error_text(code: String) -> String:
 		_: return code
 
 
-func _describe(events: Array) -> String:
-	var parts: Array = []
-	for ev in events:
-		match ev["type"]:
-			"moved": parts.append("移动")
-			"damaged":
-				if int(ev["amount"]) >= 0:
-					parts.append("造成 %d 点伤害" % int(ev["amount"]))
+## 事件 → 动画 / 音效 / 统计。只读 `events` 与棋子节点，不碰规则状态。
+## 在 `_sync_pieces()` 之前调用：此时攻击者与目标都还在原位，冲刺方向才对；
+## 滑动（移动 / 击退）与阵亡淡出则由随后的 `_sync_pieces()` 负责。
+func _play_events(events: Array) -> void:
+	if _game == null:
+		return
+	var st: BattleState = _game.state
+	var attacker := -1
+	var k: float = _cam_dist / CAM_DIST_DEFAULT
+	for i in events.size():
+		var ev: Dictionary = events[i]
+		match str(ev["type"]):
+			"moved":
+				_fx.play("move")
 			"dice":
-				if int(ev["hits"]) >= 0:
-					parts.append("命中 %d" % int(ev["hits"]))
-				parts.append("掷出 %s" % str(ev["dice"]))
-			"died": parts.append("单位阵亡")
-			"game_over": parts.append("对局结束，玩家 %d 获胜" % (int(ev["winner"]) + 1) if int(ev["winner"]) >= 0 else "对局结束")
-			"turn_end": parts.append("回合结束")
-			"skill": parts.append("发动技能")
-			"charged": parts.append("充能 +%d" % int(ev["amount"]))
-			"pushed": parts.append("击退")
-	return " · ".join(parts) if not parts.is_empty() else "已执行"
+				attacker = int(ev["unit"])
+				_fx.play("dice")
+				_show_dice(attacker, ev.get("dice", []))
+				if st.units.has(attacker):
+					var seat: int = st.units[attacker].owner
+					_stats["attacks"][seat] += 1
+				# 冲刺方向：这条 dice 之后第一个 damaged 的目标
+				for j in range(i + 1, events.size()):
+					if str(events[j]["type"]) == "damaged":
+						_lunge_at(attacker, int(events[j]["target"]))
+						break
+					if str(events[j]["type"]) == "dice":
+						break
+			"damaged":
+				var amt := int(ev["amount"])
+				var tnode: Node3D = _pieces.get(int(ev["target"]))
+				if tnode == null:
+					continue
+				var rest: Vector3 = tnode.get_meta(&"rest", tnode.position)
+				if amt > 0:
+					_fx.play("hit")
+					_fx.hit_flash(tnode, rest)
+					_fx.float_text(self, rest, "-%d" % amt, Color(1.0, 0.45, 0.38), _ui_font, k)
+					if attacker >= 0 and st.units.has(attacker):
+						_stats["damage"][st.units[attacker].owner] += amt
+				elif amt == 0:
+					_fx.play("miss")
+					_fx.float_text(self, rest, "未命中", Color(0.75, 0.80, 0.86), _ui_font, k)
+			"charged":
+				var cnode: Node3D = _pieces.get(int(ev["unit"]))
+				if cnode != null:
+					_fx.float_text(self, cnode.get_meta(&"rest", cnode.position),
+						"+%d ○" % int(ev["amount"]), TITLE_VIOLET, _ui_font, k)
+			"skill":
+				_fx.play("skill")
+			"died":
+				_fx.play("die")
+				var ko := int(ev.get("killer_owner", -1))
+				if ko >= 0 and ko < 2:
+					_stats["kills"][ko] += 1
+			"turn_end":
+				_fx.play("turn")
+
+
+func _lunge_at(attacker_id: int, target_id: int) -> void:
+	var a: Node3D = _pieces.get(attacker_id)
+	var t: Node3D = _pieces.get(target_id)
+	if a == null or t == null:
+		return
+	_fx.lunge(a, a.get_meta(&"rest", a.position), t.get_meta(&"rest", t.position))
+
+
+## 顶部居中的骰面条：谁掷了什么。约 2 秒后淡出。
+func _show_dice(unit_id: int, dice: Array) -> void:
+	if _dice_panel == null or dice.is_empty():
+		return
+	_dice_text.text = "[center]%s  掷出  %s[/center]" % [str(_names.get(unit_id, "单位")), Narrator.dice_bbcode(dice)]
+	_dice_panel.visible = true
+	_dice_panel.modulate.a = 1.0
+	if _dice_tween != null and _dice_tween.is_valid():
+		_dice_tween.kill()
+	if not _fx.animations:
+		return
+	_dice_tween = _dice_panel.create_tween()
+	_dice_tween.tween_interval(1.6)
+	_dice_tween.tween_property(_dice_panel, "modulate:a", 0.0, 0.4)
+	_dice_tween.tween_callback(func() -> void: _dice_panel.visible = false)
 
 
 func _after_action() -> void:
 	_sync_pieces()
+	if _game != null and _game.state.game_over and not _result_shown:
+		_result_shown = true
+		_show_result_later()
+	if _odds_panel != null:
+		_odds_panel.visible = false
 	# 单位可能阵亡：选中失效就清掉
 	if _selected >= 0 and not _game.state.units.has(_selected):
 		_selected = -1
@@ -3016,7 +3160,8 @@ func _run_ai_turn() -> void:
 			# AI 与动作层口径不一致是缺陷，不重试，直接把回合交还
 			_log("AI 动作被拒：%s" % _error_text(str(r["error"])))
 			break
-		_log("AI：" + _describe(r["events"]))
+		_log("AI：" + Narrator.describe(r["events"], _names))
+		_play_events(r["events"])
 		_after_action()
 		var done: bool = str(a["type"]) == "end_turn" or _game.state.game_over
 		if done:
@@ -3027,3 +3172,189 @@ func _run_ai_turn() -> void:
 			await get_tree().process_frame
 	_ai_running = false
 	_after_action()
+
+
+# ---------------------------------------------------------------- 叠加层：骰面条 / 命中率 / 结算
+
+func _build_overlays() -> void:
+	var layer := CanvasLayer.new()
+	layer.layer = 5
+	add_child(layer)
+
+	# 骰面条：顶部居中，战斗时掷骰才出现
+	_dice_panel = PanelContainer.new()
+	_dice_panel.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	_dice_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_dice_panel.offset_left = -190.0
+	_dice_panel.offset_right = 190.0
+	_dice_panel.offset_top = 52.0
+	_dice_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_dice_panel.add_theme_stylebox_override("panel", _sb_card(Color(0.75, 0.80, 0.88), 0.92, 0.35))
+	_dice_panel.visible = false
+	layer.add_child(_dice_panel)
+	_dice_text = RichTextLabel.new()
+	_dice_text.bbcode_enabled = true
+	_dice_text.fit_content = true
+	_dice_text.scroll_active = false
+	_dice_text.custom_minimum_size = Vector2(360, 26)
+	_dice_text.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_dice_text.add_theme_font_size_override("normal_font_size", 16)
+	_dice_text.add_theme_color_override("default_color", TITLE_TEXT)
+	_dice_panel.add_child(_dice_text)
+
+	# 命中率浮窗：悬停红色目标时跟着鼠标
+	_odds_panel = PanelContainer.new()
+	_odds_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_odds_panel.add_theme_stylebox_override("panel", _sb_card(Color(0.95, 0.45, 0.40), 0.95, 0.55, 10.0))
+	_odds_panel.visible = false
+	_odds_panel.z_index = 5
+	layer.add_child(_odds_panel)
+	_odds_label = Label.new()
+	_odds_label.add_theme_font_size_override("font_size", 13)
+	_odds_label.add_theme_color_override("font_color", TITLE_TEXT)
+	_odds_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_odds_panel.add_child(_odds_label)
+
+	# 结算画面
+	_result_layer = CanvasLayer.new()
+	_result_layer.layer = 10
+	_result_layer.visible = false
+	add_child(_result_layer)
+	var dim := ColorRect.new()
+	dim.color = Color(0.02, 0.03, 0.05, 0.62)
+	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_result_layer.add_child(dim)
+	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_result_layer.add_child(center)
+	var card := PanelContainer.new()
+	card.custom_minimum_size = Vector2(440, 0)
+	card.add_theme_stylebox_override("panel", _sb_card(_accent(), 0.97, 0.6, 28.0))
+	center.add_child(card)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 10)
+	card.add_child(v)
+	_result_title = _make_label("", 44, TITLE_TEXT)
+	_result_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(_result_title)
+	_result_sub = _make_label("", 15, TITLE_TEXT_DIM, false)
+	_result_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(_result_sub)
+	v.add_child(_make_divider("对局统计"))
+	_result_stats = _make_label("", 14, TITLE_TEXT, false)
+	_result_stats.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(_result_stats)
+	v.add_child(_vspace(6))
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 10)
+	v.add_child(row)
+	var again := _make_accent_button("再来一局")
+	again.custom_minimum_size = Vector2(120, 38)
+	again.pressed.connect(func() -> void:
+		_result_hide()
+		_start_new_game())
+	row.add_child(again)
+	var look := _make_ghost_button("查看棋盘")
+	look.custom_minimum_size = Vector2(110, 38)
+	look.pressed.connect(_result_hide)
+	row.add_child(look)
+	var home := _make_ghost_button("返回标题")
+	home.custom_minimum_size = Vector2(110, 38)
+	home.pressed.connect(func() -> void:
+		_result_hide()
+		_show_title())
+	row.add_child(home)
+
+
+func _reset_match_stats() -> void:
+	_stats = {"damage": [0, 0], "kills": [0, 0], "attacks": [0, 0]}
+	_names.clear()
+	_result_shown = false
+	_result_hide()
+
+
+func _result_hide() -> void:
+	if _result_layer != null:
+		_result_layer.visible = false
+
+
+## 终局后先等死亡动画播完再弹结算。期间若重开 / 回标题（_game 变了）就放弃。
+func _show_result_later() -> void:
+	var g = _game
+	if _fx.animations:
+		await get_tree().create_timer(1.1).timeout
+	if _game != g or _phase != PHASE_BATTLE:
+		return
+	_show_result()
+
+
+func _show_result() -> void:
+	if _game == null or not _game.state.game_over:
+		return
+	var st: BattleState = _game.state
+	var winner: int = st.winner
+	var human_win: bool = winner == 0
+	_style_accent_button_all_result()
+	if winner < 0:
+		_result_title.text = "平局"
+		_result_sub.text = "双方主将同时倒下"
+	elif _ai_enabled:
+		_result_title.text = "胜利" if human_win else "失败"
+		_result_title.add_theme_color_override("font_color", TITLE_GOLD if human_win else Color(0.90, 0.42, 0.38))
+		var wr: String = _race_name(_my_race) if human_win else _race_name(_enemy_race())
+		_result_sub.text = "%s获胜 · 敌方主将已阵亡" % wr if human_win else "%s获胜 · 己方主将已阵亡" % wr
+	else:
+		_result_title.text = "玩家 %d 获胜" % (winner + 1)
+		_result_sub.text = ""
+	var alive := [0, 0]
+	for id in st.units.keys():
+		var o: int = st.units[id].owner
+		if o >= 0 and o < 2:
+			alive[o] += 1
+	_result_stats.text = "共 %d 回合 · 种子 %06d\n己方  造成伤害 %d · 击杀 %d · 发动攻击 %d 次 · 存活 %d\n敌方  造成伤害 %d · 击杀 %d · 发动攻击 %d 次 · 存活 %d" % [
+		st.turn_number, _seed,
+		_stats["damage"][0], _stats["kills"][0], _stats["attacks"][0], alive[0],
+		_stats["damage"][1], _stats["kills"][1], _stats["attacks"][1], alive[1]]
+	_result_layer.visible = true
+	_fx.play("win" if (winner == 0 or not _ai_enabled) else "lose")
+
+
+## 结算卡的强调色跟随当前阵营（换阵营后重绘一次）。
+func _style_accent_button_all_result() -> void:
+	var card := _result_layer.get_child(1).get_child(0) as PanelContainer
+	if card != null:
+		card.add_theme_stylebox_override("panel", _sb_card(_accent(), 0.97, 0.6, 28.0))
+
+
+## 悬停红色目标：显示命中概率。只做换算展示，合法性仍由 available_for 给出的 attack_targets 决定。
+func _update_odds(cell: Vector2i, screen_pos: Vector2) -> void:
+	if _odds_panel == null:
+		return
+	_odds_panel.visible = false
+	if _phase != PHASE_BATTLE or _game == null or _ai_running or _selected < 0 or _pending_skill != "":
+		return
+	if cell.x == -999 or not _game.state.units.has(_selected):
+		return
+	var targets: Dictionary = _selection_cache.get("attack_targets", {})
+	if not targets.has(cell):
+		return
+	var tid := int(targets[cell])
+	if not _game.state.units.has(tid):
+		return
+	var odds: Dictionary = Narrator.attack_odds(_game.state.units[_selected], _game.state.units[tid])
+	_odds_label.text = "攻击 %s\n%s" % [str(_names.get(tid, "单位")), Narrator.odds_text(odds)]
+	_odds_panel.visible = true
+	var vp := get_viewport().get_visible_rect().size
+	_odds_panel.reset_size()
+	var pos := screen_pos + Vector2(18.0, 18.0)
+	pos.x = minf(pos.x, vp.x - _odds_panel.size.x - 8.0)
+	pos.y = minf(pos.y, vp.y - _odds_panel.size.y - 8.0)
+	_odds_panel.position = pos
+
+
+func _toggle_sound() -> void:
+	_fx.muted = not _fx.muted
+	_sound_button.text = "音效：关" if _fx.muted else "音效：开"
+	if not _fx.muted:
+		_fx.play("click")

@@ -6,7 +6,12 @@ GDScript 项目（Godot 4.7）。Hex 战棋桌游的电子化版：`src/core/` �
 ## 当前进度
 
 **R3 技能 + R4 动作层 + 序列化 + 装配层 + 表现层 + AI v3 + 16 单位 3D 模型 + 阵营选择全部完成。
-下一步：AI 阵型改造 / 卡面接入技能面板 / 胜负结算 / 音频 / 联网（R6），顺序见 `docs/todo.md`。**
+下一步：AI 阵型改造 / 技能面板展示效果摘要 / 联网（R6），顺序见 `docs/todo.md`。
+已完成：胜负结算画面、命中率浮窗、叙述式日志、棋子动画、合成音效（`scenes/battle_fx.gd`）。**
+
+字体：`assets/fonts/CJK.ttf` 是 Noto Sans SC 子集（SIL OFL）。新增中文文案后跑
+`python3 scripts/subset_font.py <NotoSansSC-Regular.ttf>` 重新裁剪；字体必须设为默认主题字体
+（`ThemeDB.get_default_theme().default_font`），只设 `fallback_font` 会让 Web 版缺字。
 
 恢复上下文只需读 `docs/handoff.md`（停点、下一步的具体实现顺序、已知陷阱都在里面）。
 任务队列见 `docs/todo.md`。
@@ -15,13 +20,18 @@ GDScript 项目（Godot 4.7）。Hex 战棋桌游的电子化版：`src/core/` �
 
 ```bash
 for t in test_all test_r1 test_r2 test_r3 test_fixes test_r4 \
-         test_serialization test_game test_view_model test_main_scene test_ai; do
+         test_serialization test_game test_view_model test_main_scene test_ai \
+         test_narrator test_fx_scene; do
   printf "%-20s " "$t"
   godot --headless --path . --script res://tests/$t.gd 2>&1 | grep -E "通过|失败" | tail -1
 done
 ```
 
-期望 98 / 73 / 19 / 195 / 470 / 129 / 72 / 130 / 66 / 93 / 34，合计 **1379**。
+期望 98 / 73 / 19 / 195 / 470 / 129 / 72 / 130 / 66 / 93 / 34 / 40 / 50，合计 **1469**。
+
+> macOS 没有 `timeout` 命令；`godot` 出致命错误时会弹模态框并无限挂起，建议用
+> `perl -e 'alarm shift; exec @ARGV' 300 godot ...` 兜底。
+> 看真实画面：非 headless 运行带 `--resolution 1280x720 --script <capture.gd>`，脚本里 `root.get_texture().get_image().save_png()`。
 
 ## 不可违反的约束
 
