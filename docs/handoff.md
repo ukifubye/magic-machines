@@ -23,6 +23,12 @@ done
 
 期望：98 / 73 / 19 / 195 / 470 / 129 / 72 / 130 / 66 / 93 / 56 / 40 / 50 / 172（合计 1663；基线命令还要补 `test_skill_text`；后两套是 `test_narrator`、`test_fx_scene`，基线命令里要补上）。
 
+## 二（补）、main.gd 拆分进度（2026-12-17）
+
+3413 → 约 2900 行。已拆：`scenes/camera_rig.gd`（轨道相机，主场景只转交输入）、`scenes/title_screen.gd`（标题 + 玩法说明，选阵营 / 开说明走信号）、`scenes/ui_kit.gd`（配色常量 + label / vspace / divider）。
+**没拆**：棋子视图（`_make_piece` / `_refresh_plate` / 材质 / 状态图集，约 300 行，测试直接引用 `main._make_piece` 等）、HUD（约 500 行）、事件播放。拆这些要先决定材质 / 纹理怎么传，建议做成持有这些资源的 `PieceFactory`，`main` 留一行委托让测试不用改。
+原则：只搬代码不改行为；每步全套测试 + 截图对比 + 单独提交。
+
 ## 二（补）、技能面板效果摘要（2026-12-17）
 
 `src/render/skill_text.gd`：24 个技能各一句效果 + 操作提示 + 「为什么暂时不能用」。`ViewModel.selection` 新增 `locked_skills`（灰显按钮）；悬停按钮在上方弹出浮窗（费用 / 效果 / 操作 / 原因 / 每回合 1 个★）。**新增技能必须在 `SkillText.TEXT` 补一条**，`test_skill_text` 会逐个检查。

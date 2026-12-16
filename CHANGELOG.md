@@ -3,6 +3,13 @@
 > 机械魔法战棋电子化 · Godot 4.7.2 / GDScript
 > 按**里程碑批次**记录可玩的进展；契约细节见 `docs/`，待办见 `docs/todo.md`。
 
+## main.gd 拆分（第一批，2026-12-17）
+
+- `scenes/camera_rig.gd`：轨道相机（目标点 / 偏航 / 距离、阻尼、键盘与拖动平移、缩放、复位）。
+- `scenes/title_screen.gd`：标题画面 + 玩法说明，通过 `faction_chosen` / `rules_toggled` 信号交还主场景。
+- `scenes/ui_kit.gd`：配色常量与 label / vspace / divider。
+- `main.gd` 3413 → 约 2900 行，行为不变（全套测试 + 截图核对）；测试里仅 4 行相机引用改为 `main._rig.*`。
+
 ## 技能面板效果摘要（2026-12-17）
 
 - 新增 `src/render/skill_text.gd`：24 个技能的一句话效果 + 操作提示（对照卡牌原文与实现，有出入以实现为准）。
