@@ -38,6 +38,11 @@
 - [ ] 触屏 / 移动端（itch.io 桌面评审为主）
 - [ ] 主题叙事扩充（教学关包装成第一章）
 
+## 导出体检（每次导出 Web 版都做）
+
+- [ ] `bash scripts/verify_export.sh` 输出「导出体检通过」（只用 .pck 验证字体字形 / 音频 / 场景 / 贴图 / 模型能加载）。
+- [ ] 在自己的 Chrome 里用本地服务打开（`cd build/web && python3 -m http.server 8000`），过一遍标题 → 布阵 → 战斗 → 结算，确认中文与音频。
+
 ## 授权提醒
 
 - ✅ 字体已换成 Noto Sans SC 子集（SIL OFL，可再分发），`assets/fonts/CJK.ttf`；重新裁剪用 `scripts/subset_font.py`。

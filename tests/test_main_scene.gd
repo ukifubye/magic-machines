@@ -25,6 +25,16 @@ func _run() -> void:
 	main._start_from_title()
 	await process_frame
 
+	# ── 字体：嵌入的 CJK 子集必须真的有字形，且是控件实际用到的默认主题字体
+	#    （导出环境下用 load_dynamic_font 读 res:// 会得到空字体，见 scenes/main.gd 的 _load_cjk_font）
+	var probe_chars := "击敌方主将阵亡胜利失败技能行动点"
+	var all_present := true
+	for ch in probe_chars:
+		if not main._ui_font.has_char(ch.unicode_at(0)):
+			all_present = false
+	_ok(main._ui_font != null and all_present, "嵌入字体含常用中文字形")
+	_ok(ThemeDB.get_default_theme().default_font == main._ui_font, "默认主题字体就是嵌入的 CJK 字体")
+
 	# ── ① 布阵阶段
 	_ok(main._phase == "deploy", "启动后进入布阵阶段")
 	_ok(main._game == null, "布阵阶段还没有对局")

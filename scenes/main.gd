@@ -234,9 +234,14 @@ func _ready() -> void:
 ## 子集来源：Noto Sans SC（SIL OFL，可再分发），只保留项目实际用到的 1115 个字符。
 ## 旧版是 macOS Hiragino 的子集——Apple 授权不可再分发，已替换。
 func _load_cjk_font() -> Font:
-	var f := FontFile.new()
-	if f.load_dynamic_font("res://assets/fonts/CJK.ttf") == OK:
-		return f
+	# 必须用 load()，不能用 FontFile.load_dynamic_font("res://….ttf")：
+	# 导出后 res:// 里只有导入后的副本（.godot/imported/*.fontdata），没有原始 .ttf，
+	# load_dynamic_font 读不到文件却仍返回 OK，得到一个**空字体**——本机编辑器里读得到源文件所以看不出来，
+	# Web / 桌面导出里中文就全没了。load() 走资源重映射，两边都对。
+	var res = load("res://assets/fonts/CJK.ttf")
+	if res is Font and (res as Font).has_char(0x4E2D):   # 「中」：确认字形真的在
+		return res
+	# 开发机兜底：读系统字体（只在编辑器里有意义）
 	for path in ["/System/Library/Fonts/Hiragino Sans GB.ttc", "/System/Library/Fonts/STHeiti Light.ttc"]:
 		if FileAccess.file_exists(path):
 			var ff := FontFile.new()

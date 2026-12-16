@@ -9,6 +9,11 @@ GDScript 项目（Godot 4.7）。Hex 战棋桌游的电子化版：`src/core/` �
 下一步：继续拆 main.gd（棋子视图 / HUD / 事件播放） / BGM / 联网（R6），顺序见 `docs/todo.md`。
 已完成：浅灰白棋盘、合成 BGM（`scripts/gen_bgm.py`）、main.gd 拆出 `camera_rig.gd` / `title_screen.gd` / `ui_kit.gd`（3413 → 约 2900 行）、技能面板效果摘要（`src/render/skill_text.gd`，新增技能必须补文案）、AI v4 种族阵型、胜负结算画面、命中率浮窗、叙述式日志、棋子动画、合成音效（`scenes/battle_fx.gd`）。**
 
+**导出前后行为不一样的坑**：导出包里没有原始 `res://…/*.ttf` 等源文件，只有导入后的副本。
+凡是 `FileAccess` / `FontFile.load_dynamic_font("res://…")` / `Image.load("res://…")` 直接读源文件的代码，
+编辑器里一切正常，导出后会读不到（`load_dynamic_font` 甚至返回 OK 却给一个空字体）。**一律用 `load()`**。
+改完导出相关内容后跑 `bash scripts/verify_export.sh`：它导出 Web 版，再把 `.pck` 复制到没有项目文件的临时目录里只用 `.pck` 跑探针。
+
 字体：`assets/fonts/CJK.ttf` 是 Noto Sans SC 子集（SIL OFL）。新增中文文案后跑
 `python3 scripts/subset_font.py <NotoSansSC-Regular.ttf>` 重新裁剪；字体必须设为默认主题字体
 （`ThemeDB.get_default_theme().default_font`），只设 `fallback_font` 会让 Web 版缺字。
@@ -27,7 +32,7 @@ for t in test_all test_r1 test_r2 test_r3 test_fixes test_r4 \
 done
 ```
 
-期望 98 / 73 / 19 / 195 / 470 / 129 / 72 / 130 / 66 / 93 / 56 / 40 / 63 / 172，合计 **1676**。
+期望 98 / 73 / 19 / 195 / 470 / 129 / 72 / 130 / 66 / 95 / 56 / 40 / 63 / 172，合计 **1678**。
 
 > macOS 没有 `timeout` 命令；`godot` 出致命错误时会弹模态框并无限挂起，建议用
 > `perl -e 'alarm shift; exec @ARGV' 300 godot ...` 兜底。

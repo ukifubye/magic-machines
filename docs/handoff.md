@@ -1,6 +1,6 @@
 # 交接：下次从这里继续
 
-> 更新于布阵界面完成之后。分支 `main`，**1676 项断言全绿**。
+> 更新于布阵界面完成之后。分支 `main`，**1678 项断言全绿**。
 > 这份文档只回答一个问题：**下次打开项目，从哪一行接着写。**
 
 ## 一、一分钟恢复上下文
@@ -21,7 +21,12 @@ for t in test_all test_r1 test_r2 test_r3 test_fixes test_r4 test_serialization 
 done
 ```
 
-期望：98 / 73 / 19 / 195 / 470 / 129 / 72 / 130 / 66 / 93 / 56 / 40 / 63 / 172（合计 1676；基线命令还要补 `test_skill_text`；后两套是 `test_narrator`、`test_fx_scene`，基线命令里要补上）。
+期望：98 / 73 / 19 / 195 / 470 / 129 / 72 / 130 / 66 / 95 / 56 / 40 / 63 / 172（合计 1678；基线命令还要补 `test_skill_text`；后两套是 `test_narrator`、`test_fx_scene`，基线命令里要补上）。
+
+## 二（补）、导出环境字体 bug（2026-12-17）
+
+Web 版中文显示异常的根因：`_load_cjk_font` 用 `load_dynamic_font("res://assets/fonts/CJK.ttf")`，导出后 `res://` 里没有原始 `.ttf`（只有导入副本），读文件失败却仍返回 OK，得到空字体；上一轮又把它设成默认主题字体，所以整个界面没字形。改为 `load()` 并校验「中」字真的在。
+防回归：`test_main_scene` 断言字体含常用字形；`scripts/verify_export.sh` + `scripts/export_probe.gd` 在「只有 .pck」的环境里体检（旧的坏包上会报失败）。**涉及导出的改动都要跑它**，编辑器里测不出这类问题。
 
 ## 二（补）、浅色棋盘与 BGM（2026-12-17）
 
