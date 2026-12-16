@@ -46,7 +46,8 @@
 | test_ai（贪心 AI，含技能评估 / 种族阵型） | 56 |
 | test_narrator（战斗叙述 / 命中概率） | 40 |
 | test_fx_scene（动画 / 音效 / 结算画面冒烟） | 50 |
-| **合计** | **1491** |
+| test_skill_text（技能面板文案 / 灰显原因） | 172 |
+| **合计** | **1663** |
 
 运行：`godot --headless --path . --script res://tests/<file>.gd`
 

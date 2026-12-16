@@ -15,6 +15,7 @@ const UnitInstance = preload("res://src/core/unit_instance.gd")
 const UnitData = preload("res://src/core/unit_data.gd")
 const HexGrid = preload("res://src/core/hex_grid.gd")
 const Skills = preload("res://src/core/skills.gd")
+const SkillText = preload("res://src/render/skill_text.gd")
 
 ## 阵营配色：0 = 机械龙族（暖红），1 = 精灵（冷蓝）。
 const OWNER_COLORS := [
@@ -195,7 +196,26 @@ static func selection(game, unit_id: int) -> Dictionary:
 			"cost": int(Skills.skill_meta(sid).get("charge_cost", 0)),
 			"ap_cost": int(Skills.skill_meta(sid).get("ap_cost", 1)),
 			"input": str(SKILL_INPUT.get(sid, "none")),
+			"summary": SkillText.summary(sid),
+			"how": SkillText.how(sid),
 		})
+
+	# 暂时用不了的技能也列出来（灰显 + 原因），玩家才知道这个单位到底有哪些技能、差什么条件。
+	# 是否可用仍以 Skills.can_use 为准；这里只负责把「为什么不行」翻成人话。
+	var locked: Array = []
+	if not st.game_over and u.owner == st.current_player:
+		for sid in Skills.instance_skills(u):
+			if avail["skill"].has(sid):
+				continue
+			locked.append({
+				"id": sid,
+				"name": str(Skills.skill_meta(sid).get("name", sid)),
+				"cost": int(Skills.skill_meta(sid).get("charge_cost", 0)),
+				"ap_cost": int(Skills.skill_meta(sid).get("ap_cost", 1)),
+				"summary": SkillText.summary(sid),
+				"how": SkillText.how(sid),
+				"reason": SkillText.locked_reason(u, sid),
+			})
 
 	return {
 		"unit_id": unit_id,
@@ -204,6 +224,7 @@ static func selection(game, unit_id: int) -> Dictionary:
 		"attack_targets": attack_targets,
 		"pierce_dirs": pierce_dirs,
 		"skills": skills,
+		"locked_skills": locked,
 		"has_attacked": u.has_attacked,
 		"has_moved": u.has_moved,
 	}

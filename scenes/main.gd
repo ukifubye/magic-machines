@@ -19,6 +19,7 @@ const BattleAI = preload("res://src/ai/battle_ai.gd")
 const BattleState = preload("res://src/core/battle_state.gd")
 const Narrator = preload("res://src/render/narrator.gd")
 const BattleFx = preload("res://scenes/battle_fx.gd")
+const SkillText = preload("res://src/render/skill_text.gd")
 
 ## 每局随机种子。原先写死常量会让每一局逐骰复现（同一布阵 → 同一结果），
 ## 评审玩第二遍就会发现「这游戏是脚本」。种子仍存进 `BattleState`，
@@ -211,6 +212,7 @@ var _stats := {"damage": [0, 0], "kills": [0, 0], "attacks": [0, 0]}   # 按玩�
 var _result_shown := false
 var _sound_button: Button
 var _sel_ring: MeshInstance3D
+var _skill_tip_active := false            # 技能按钮浮窗正在显示（此时状态图标浮窗逻辑别把它收掉）
 var _dice_panel: PanelContainer
 var _dice_text: RichTextLabel
 var _dice_tween: Tween
@@ -1531,6 +1533,8 @@ func _set_status_tip(key: String, unit_db_id: int, at: Vector2) -> void:
 ## 鼠标位置 → 是否悬停在某个状态图标上（先测底部名签的 2D 图标，再测棋盘上的 3D 图标）。
 ## 悬停到 → 出说明浮窗；否则收起。每帧鼠标移动调用（不拦截任何点击）。
 func _update_status_tip(screen_pos: Vector2) -> void:
+	if _skill_tip_active:
+		return   # 技能按钮的浮窗优先，别被「没悬停在状态图标上」收掉
 	# 1) 底部选中名签里的 2D 状态图标（TextureRect 命中矩形）
 	for ic in _sel_status_icons:
 		if not ic.visible:
@@ -2725,7 +2729,7 @@ func _select(unit_id: int) -> void:
 	if u.has_trait(UnitData.TRAIT_PIERCE_LASER):
 		for d in _selection_cache.get("pierce_dirs", []):
 			_set_tile(u.position + Vector2i(int(d[0]), int(d[1])), _mat_dir)
-	_build_skill_buttons(_selection_cache.get("skills", []))
+	_build_skill_buttons(_selection_cache.get("skills", []), _selection_cache.get("locked_skills", []))
 	_refresh_hud()
 	_refresh_sel_card()
 	_refresh_info_labels()
@@ -2769,35 +2773,83 @@ func _set_tile(cell: Vector2i, mat: StandardMaterial3D) -> void:
 		_tiles[cell].material_override = mat
 
 
-func _build_skill_buttons(skills: Array) -> void:
+func _build_skill_buttons(skills: Array, locked: Array = []) -> void:
+	_hide_skill_tip()
 	for child in _skill_panel.get_children():
 		_skill_panel.remove_child(child)
 		child.queue_free()
-	if skills.is_empty():
+	if skills.is_empty() and locked.is_empty():
 		return
 	for s in skills:
-		var b := Button.new()
-		b.text = ""
-		b.custom_minimum_size = Vector2(128, 52)
-		_style_skill_button(b)
-		var vb := VBoxContainer.new()
-		vb.set_anchors_preset(Control.PRESET_FULL_RECT)
-		vb.offset_left = 0.0
-		vb.offset_right = 0.0
-		vb.offset_top = 0.0
-		vb.offset_bottom = 0.0
-		vb.alignment = BoxContainer.ALIGNMENT_CENTER
-		vb.add_theme_constant_override("separation", 1)
-		vb.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		b.add_child(vb)
-		vb.add_child(_make_label(str(s["name"]), 14, Color(0.88, 0.93, 0.97), false))
-		var cost_parts: Array[String] = ["%d AP" % int(s.get("ap_cost", 1))]
-		var charge_cost: int = int(s["cost"])
-		if charge_cost > 0:
-			cost_parts.append("○%d" % charge_cost)
-		vb.add_child(_make_label(" · ".join(cost_parts), 11, TITLE_TEXT_DIM, false))
+		_skill_panel.add_child(_make_skill_button(s, false))
+	# 暂时用不了的技能：灰显，悬停说明差什么条件
+	for s in locked:
+		_skill_panel.add_child(_make_skill_button(s, true))
+
+
+func _make_skill_button(s: Dictionary, is_locked: bool) -> Button:
+	var b := Button.new()
+	b.text = ""
+	b.custom_minimum_size = Vector2(128, 52)
+	_style_skill_button(b)
+	var vb := VBoxContainer.new()
+	vb.set_anchors_preset(Control.PRESET_FULL_RECT)
+	vb.offset_left = 0.0
+	vb.offset_right = 0.0
+	vb.offset_top = 0.0
+	vb.offset_bottom = 0.0
+	vb.alignment = BoxContainer.ALIGNMENT_CENTER
+	vb.add_theme_constant_override("separation", 1)
+	vb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	b.add_child(vb)
+	vb.add_child(_make_label(str(s["name"]), 14, Color(0.88, 0.93, 0.97), false))
+	var cost_parts: Array[String] = ["%d AP" % int(s.get("ap_cost", 1))]
+	var charge_cost: int = int(s["cost"])
+	if charge_cost > 0:
+		cost_parts.append("○%d" % charge_cost)
+	vb.add_child(_make_label(" · ".join(cost_parts), 11, TITLE_TEXT_DIM, false))
+	if is_locked:
+		b.disabled = true
+		b.modulate = Color(1.0, 1.0, 1.0, 0.45)
+	else:
 		b.pressed.connect(_on_skill_chosen.bind(s))
-		_skill_panel.add_child(b)
+	b.mouse_entered.connect(_show_skill_tip.bind(s, b))
+	b.mouse_exited.connect(_hide_skill_tip)
+	return b
+
+
+## 悬停技能按钮：在按钮上方弹出「效果摘要 + 费用 + 怎么操作（+ 为什么暂时不能用）」。
+## 复用状态说明浮窗的那块面板，位置放在按钮正上方，不遮住按钮本身。
+func _show_skill_tip(s: Dictionary, button: Control) -> void:
+	if _tip_panel == null or not is_instance_valid(button):
+		return
+	_skill_tip_active = true
+	_tip_key = ""
+	_tip_title.text = "%s    %s" % [str(s["name"]), SkillText.cost_text(int(s.get("ap_cost", 1)), int(s.get("cost", 0)))]
+	_tip_desc.text = str(s.get("summary", ""))
+	var foot := "操作：%s" % str(s.get("how", ""))
+	if s.has("reason"):
+		foot = "× %s" % str(s["reason"])
+	foot += "\n" + SkillText.FOOTER
+	_tip_turns.text = foot
+	_tip_turns.visible = true
+	_tip_panel.visible = true
+	_tip_panel.reset_size()
+	var sz: Vector2 = _tip_panel.size
+	var vp: Vector2 = get_viewport().get_visible_rect().size
+	var rect: Rect2 = button.get_global_rect()
+	var pos := Vector2(rect.position.x, rect.position.y - sz.y - 8.0)
+	pos.x = clampf(pos.x, 8.0, maxf(8.0, vp.x - sz.x - 8.0))
+	pos.y = maxf(8.0, pos.y)
+	_tip_panel.position = pos
+
+
+func _hide_skill_tip() -> void:
+	if not _skill_tip_active:
+		return
+	_skill_tip_active = false
+	if _tip_panel != null:
+		_tip_panel.visible = false
 
 
 ## 技能卡片：深底卡片 + 名字（14）/ 花费（11：AP 与 ○ 消耗）；hover 用阵营色描边 + 柔光。
@@ -2827,6 +2879,7 @@ func _style_skill_button(b: Button) -> void:
 
 
 func _clear_skill_buttons() -> void:
+	_hide_skill_tip()
 	for child in _skill_panel.get_children():
 		_skill_panel.remove_child(child)
 		child.queue_free()

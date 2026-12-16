@@ -16,7 +16,7 @@
 - [x] **中文字体嵌入**：`assets/fonts/CJK.otf`（351KB 子集，覆盖 1087 汉字），
       `_load_cjk_font()` 读 res:// + `ThemeDB.fallback_font`。✅ 已提交
 - [x] **标题 / 玩法说明画面**：`_build_title_ui()` / `_show_title()` / `_rules_text()`。✅ 已提交
-- [ ] **卡面接入技能面板**：`assets/cards/Slide25–47.png`（24 张）已备但 `scenes/main.gd` 未用。
+- [x] **技能面板效果摘要**（2026-12-17，悬停浮窗 + 灰显原因）。原条目：卡面接入技能面板：`assets/cards/Slide25–47.png`（24 张）已备但 `scenes/main.gd` 未用。
       技能面板 `_skill_panel` 应展示卡面 / 技能说明，让玩家看懂每个技能。
 - [x] **胜负结算画面**：胜负标题 + 对局统计（伤害 / 击杀 / 攻击 / 存活）+ 再来一局 / 查看棋盘 / 返回标题。✅
 - [x] **单位 3D 模型**：16 个可玩单位已接入 Tripo 图生3D 的 GLB 模型（`assets/units/`，约 1 单位、原点在脚底），
