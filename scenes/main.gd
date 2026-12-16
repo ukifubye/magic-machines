@@ -751,13 +751,17 @@ func _build_title_ui() -> void:
 	rv.add_child(close)
 
 
-## 标题界面左右阵营角色立绘。贴底、占据屏高约 430px。
+## 标题界面左右阵营角色立绘。贴底、占屏高约 430px。
+## 注意：TextureRect 直接挂在 CanvasLayer 下，尺寸完全由锚点+offset 决定，
+## 四个 offset 必须都设齐，否则宽度/高度会算成 0 或负数、纹理不渲染。
 func _make_char(tex_path: String, left: bool) -> TextureRect:
 	var tr := TextureRect.new()
 	tr.texture = load(tex_path)
 	tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var char_w := 322.0   # 450×600 立绘按 430 高等比
+	var char_h := 430.0
 	tr.set_anchor(SIDE_TOP, 1.0)
 	tr.set_anchor(SIDE_BOTTOM, 1.0)
 	tr.grow_vertical = Control.GROW_DIRECTION_BEGIN
@@ -765,14 +769,16 @@ func _make_char(tex_path: String, left: bool) -> TextureRect:
 		tr.set_anchor(SIDE_LEFT, 0.0)
 		tr.set_anchor(SIDE_RIGHT, 0.0)
 		tr.grow_horizontal = Control.GROW_DIRECTION_END
-		tr.offset_left = 10
+		tr.offset_left = 10.0
+		tr.offset_right = 10.0 + char_w
 	else:
 		tr.set_anchor(SIDE_LEFT, 1.0)
 		tr.set_anchor(SIDE_RIGHT, 1.0)
 		tr.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-		tr.offset_right = -10
-	tr.offset_top = -430
-	tr.offset_bottom = 0
+		tr.offset_left = -10.0 - char_w
+		tr.offset_right = -10.0
+	tr.offset_top = -char_h
+	tr.offset_bottom = 0.0
 	return tr
 
 
