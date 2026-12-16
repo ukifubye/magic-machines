@@ -15,12 +15,6 @@ run/main_scene="res://scenes/main.tscn"
 config/features=PackedStringArray("4.7", "GL Compatibility")
 config/icon="res://icon.svg"
 
-[autoload]
-
-MCPRuntimeBridge="*res://addons/godot_mcp/services/mcp_runtime_bridge.gd"
-MCPInputBridge="*res://addons/godot_mcp/services/mcp_input_bridge.gd"
-MCPScreenshotBridge="*res://addons/godot_mcp/services/mcp_screenshot_bridge.gd"
-
 [display]
 
 window/stretch/mode="canvas_items"
@@ -42,4 +36,4 @@ renderer/rendering_method.mobile="gl_compatibility"
 
 [tripo_bridge]
 
-last_cleanup="2026-12-14T21:09:01"
+last_cleanup="2026-12-16T10:22:15"

@@ -12,8 +12,9 @@
 | [rules.md](rules.md) | 规则裁定记录（20 条，优先级最高；冲突时以本文为准） |
 | [roadmap.md](roadmap.md) | 项目目标 + 里程碑进度（M0–R6）+ 测试统计 |
 | [units.md](units.md) | 22 单位速查表（数值/颜色/技能/扩展包） |
-| [r3-progress.md](r3-progress.md) | R3 技能系统进度清单 |
-| [engine-gaps.md](engine-gaps.md) | 引擎层已知缺口（动作层/序列化/胜负接线/表现层 + 已修缺陷） |
+| [gdd.md](gdd.md) | **游戏设计文档（GDD）**：愿景 / 核心循环 / 阵营对立 / 平衡 / 视觉方向 |
+| [archive/r3-progress.md](archive/r3-progress.md) | 〔归档〕R3 技能系统进度清单 |
+| [archive/engine-gaps.md](archive/engine-gaps.md) | 〔归档〕引擎层已知缺口 |
 | [action-layer.md](action-layer.md) | **动作层契约（R4）**：动作格式 / 执行管线 / 错误码 / 实现顺序 |
 | [card-text.md](card-text.md) | 24 页卡牌原文（含扩展包标注） |
 | [deployment.md](deployment.md) | 部署规则 + **2 人局可选位坐标（已从 PPT 还原）** |
@@ -54,13 +55,14 @@
 
 | 文件 | 覆盖 |
 |---|---|
-| `test_all.gd` | core（几何/战斗/数据）87 |
-| `test_r1.gd` | 回合/部署/部署位 65 |
+| `test_all.gd` | core（几何/战斗/数据）98 |
+| `test_r1.gd` | 回合/部署/部署位 73 |
 | `test_r2.gd` | 移动/攻击 19 |
 | `test_r3.gd` | 技能 195 |
 | `test_fixes.gd` | P1–P19 缺陷回归 470 |
 | `test_r4.gd` | 动作层（R4.1–R4.4）129 |
 | `test_serialization.gd` | 序列化与重放一致性（R4.5）72 |
 | `test_game.gd` | 开局装配层（T2）130 |
-| `test_view_model.gd` | 表现层视图模型（T3）55 |
-| `test_main_scene.gd` | 场景冒烟：真实实例化 main.tscn（T3）12 |
+| `test_view_model.gd` | 表现层视图模型（T3）66 |
+| `test_main_scene.gd` | 场景冒烟：真实实例化 main.tscn（T3）46 |
+| `test_ai.gd` | AI 贪心（v3）34 |

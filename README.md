@@ -42,7 +42,7 @@ tests/           无头测试（11 套，共 1332 项断言）
 docs/            项目文档（见 docs/README.md 索引）
 ```
 
-规则设计决定见 `docs/rules.md`；开发计划见 `docs/roadmap.md`；单位/素材速查见
+规则设计决定见 `docs/rules.md`；游戏设计总览见 `docs/gdd.md`；开发计划见 `docs/roadmap.md`；单位/素材速查见
 `docs/units.md` 与 `docs/assets.md`。
 
 ## 本地开发
