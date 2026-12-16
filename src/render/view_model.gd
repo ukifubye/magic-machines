@@ -193,6 +193,7 @@ static func selection(game, unit_id: int) -> Dictionary:
 			"id": sid,
 			"name": str(Skills.skill_meta(sid).get("name", sid)),
 			"cost": int(Skills.skill_meta(sid).get("charge_cost", 0)),
+			"ap_cost": int(Skills.skill_meta(sid).get("ap_cost", 1)),
 			"input": str(SKILL_INPUT.get(sid, "none")),
 		})
 

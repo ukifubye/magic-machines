@@ -19,6 +19,7 @@
 | [card-text.md](card-text.md) | 24 页卡牌原文（含扩展包标注） |
 | [deployment.md](deployment.md) | 部署规则 + **2 人局可选位坐标（已从 PPT 还原）** |
 | [assets.md](assets.md) | 视觉素材索引（已入库 `assets/`，含 文件 → 单位 对照） |
+| [ui-combat-info.md](ui-combat-info.md) | 战斗信息呈现设计依据（血条 / 名称 / 状态图标；参考游戏 + 五条原则 + 实现对照） |
 
 ## 根目录
 
@@ -64,5 +65,5 @@
 | `test_serialization.gd` | 序列化与重放一致性（R4.5）72 |
 | `test_game.gd` | 开局装配层（T2）130 |
 | `test_view_model.gd` | 表现层视图模型（T3）66 |
-| `test_main_scene.gd` | 场景冒烟：真实实例化 main.tscn（T3）46 |
+| `test_main_scene.gd` | 场景冒烟：真实实例化 main.tscn（T3）93 |
 | `test_ai.gd` | AI 贪心（v3）34 |

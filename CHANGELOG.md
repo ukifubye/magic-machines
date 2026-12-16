@@ -15,9 +15,66 @@
 - 引擎：R1–R4 规则 / 24 主动技能 / 动作层 / 序列化 / 开局装配层
 - 表现层：3D 灰盒棋盘、选中高亮、技能输入、HUD、布阵界面、标题 / 玩法说明画面、中文字体嵌入
 - AI：贪心 v3（24 个主动技能全量 + 速射分骰 / 击退方向 / 游侠风筝 / 主将不冒进 / 两步评估），自博弈龙 : 精灵约 6 : 1（v2 反转，见下）
-- 基线：11 套测试、**1332 项断言**
+- 基线：11 套测试、**1379 项断言**
 
 已知短板：两族平衡待设计者判断（消融定位：boss_hold AI 策略缺陷 + 龙族基础数值偏强）；AI 阵型改造待落地；联网（R6）未开始；德鲁伊「荒野形态」变形切熊模型待接。发布前待办见 `docs/release-checklist.md`。
+
+## 战斗信息牌三项打磨：状态 tooltip / 「+N」溢出角标 / 收紧显隐（2026-12-16）
+
+- **状态说明浮窗**（`_set_status_tip` / `_update_status_tip` / `_tip_panel`）：悬停 3D 头顶状态图标（`cam.unproject_position` + 12px 半径）或底部名签 2D 状态图标（`get_global_rect`）→ 紫色细边浮窗：名称 + 说明 + 剩余回合（`<0` → 「直到被消除」）；独立 CanvasLayer、不拦鼠标、自动贴边。文案表 `STATUS_INFO`（17 条，源自 `unit_instance.gd` STATUS_* 注释）。图标 `meta["status_key"]` / 信息牌 `meta["unit_db_id"]` 供命中回查。
+- **「+N」溢出角标**：有效状态 > 5 个 → 前 4 个图标 + `Label3D "More"`「+N」；底部名签同步 `_sel_status_more`。
+- **收紧显隐规则**（`_refresh_plate`）：血条仅在 `hp<max` / 主将 / 选中 时显示；充能菱形仅在 `charges>0` / 主将 / 选中 时显示；无血条时其余行向中轴收拢。
+- **补齐 illusion 图标**：`STATUS_ICON_INDEX` 增 `illusion`（幻象分身，精灵王子技能会加）→ 图集改为 9 列 × 2 行 17 图标（`STATUS_ICON_COLS=9`），`scripts/gen_status_icons.py` 同步。
+- 断言：test_main_scene 85 → 93（满血有充能只出菱形、选中满血显示条+点、7 状态→4 图标+「+3」、浮窗显示/隐藏、图集 9 列区域），合计 **1379**。
+- 文档：`docs/devlog.md` 增补 **Day 8（2026-12-16）** 小节 + 6 张截图（`docs/screenshots/2026-12-16_01…06`，1280×720），并同步到 Notion 页面「机械魔法战棋devlog」（追加 Day 8 块 + 6 张图片 + 勾选「卡面接入」「单位指示物」待办 + 断言数 1379）。
+
+## 战斗信息呈现改版：图形化头顶信息牌 + 状态图标（2026-12-16）
+
+> 设计依据与参考见 `docs/ui-combat-info.md`。旧版是 Label3D 一行文字「❤6/6  1/3 眩血」+ 底部名签「充能 1/3 眩血」，小、挤、叠字。
+
+- **头顶信息牌 `Plate`**（`_make_piece` / `_refresh_plate` / `_scale_plates`）——纯图形，不写名字不写数字：
+  - 状态图标行（上，Sprite3D 取自图集 `assets/ui/status_icons.png`，按 key 字母序最多 5 个）＋ 血条（中，Billboard Quad 左对齐收缩，三段色与名签同一套 `_hp_color`）＋ 充能菱形（下，3 颗 `pip_on/off`，0 充能时整行不出现）。
+  - 按需出现：`hp<max` / `charges>0` / 主将 / 选中 才显示血条+充能；有状态即显示图标；否则整块隐藏。`plate.rotation.y = -root.rotation.y` 抵消棋子朝向（否则 x 偏移会斜排）。
+  - 屏幕等大：`_process` 里按 `_cam_dist / CAM_DIST_DEFAULT` 等比缩放（`_scale_plates`，布阵预览一起）。
+  - 删除旧 `Label3D "Info"`、`_piece_short_text`、`_info_label_visible`、`STATUS_GLYPH`、`_status_glyphs`；主将名 `Title` 移到 `PLATE_TITLE_Y = 2.45`。
+- **底部名签 `_sel_card`**：「充能 1/3 眩血」文字串 → 3 颗充能菱形（TextureRect，紫=充能）＋ 状态图标（2D AtlasTexture，20px）。保留 名字 / 血条 / `2/4`。
+- **状态图标图集** `scripts/gen_status_icons.py` → `assets/ui/status_icons.png`（8×2×96px，16 个纯图形图标）＋ `pip_on.png` / `pip_off.png`。四色分类：琥珀=控制、红=减益、绿=增益、紫=特殊；索引常量 `STATUS_ICON_INDEX` 与脚本 KEYS 一致（字母序）。
+- 新增文档 `docs/ui-combat-info.md`（参考 Into the Breach / Subway Legibility / Tactics Ogre Reborn / Gears Tactics / Ajai Raj 等，五条原则 + 实现对照 + 可调旋钮）。
+- 断言：test_main_scene 76 → 85（血条比例/低血配色、充能亮暗、状态帧位与顺序、满血隐藏、图集区域），合计 **1371**。
+
+## 棋子默认朝向 + 中心格魔法水晶纹章（2026-12-16）
+
+- **棋子朝向**（`_facing_yaw(owner)`，`_make_piece` 设 `root.rotation.y`）：所有棋子默认「正前方」= 己方主将 → 棋盘中心的向量方向。
+  - 龙族（owner 0，主将 (0,5)）→ 方向 (−0.5, 0, −0.866)；精灵（owner 1）→ 反向。该向量正好是六边形的一条轴，六边形底座转过去仍与棋格对齐。
+  - **修正**：17 个 GLB 实测原生正面默认是本地 **+X**（四视图逐模型核对，见 `docs/assets.md`）；两个例外由设计者核对：**剑甲龙 = +Z、木精灵游侠 = −Z**。
+  - `_facing_yaw(owner, unit_id)` 按 unit_id 取偏移：默认 `-PI/2`（+X），`MODEL_FRONT_YAW_OVERRIDE` 里剑甲龙 0°、木精灵游侠 180°；默认单位龙族 yaw = −240°、精灵 −60°，剑甲龙 −150°、游侠 210°，双方互为反向。
+  - 召唤 / 生产出来的棋子同样走 `_make_piece`，自动同朝向。
+- **中心格魔法水晶纹章**：
+  - 新贴图 `assets/ui/center_crystal.png`（512×512 RGBA，生成脚本 `scripts/gen_center_tile.py`）：竖立六棱晶石 + 双环 + 12 刻度 + 虚弧 + 碎晶 + 星光，只用晶石紫（#b48ae8 系）。
+  - `_build_board` 在 `HexGrid.CENTER` 上方 0.012 处放 1.72×1.72 水平 Quad（`_mat_center_crystal`，Unshaded + ALPHA），内容收在半径 0.74 内不溢出邻格；枢轴 `_center_crystal_pivot` 在 `_process` 里做轻摆（±0.10 rad）+ 呼吸（±2.5%）。
+  - 中心格底色定为深紫石质（一色一义：紫=晶石）；布阵期「主将预览位」原借用 `_mat_center` 暖橙，拆成 `_mat_boss_slot` 保持原样。
+- 断言：test_main_scene 66 → 76（朝向角度含 ±180° 互反、默认/剑甲龙/游侠三种偏移、棋子落地即朝向、纹章挂载与材质、贴图路径），合计 **1362**。
+
+## 单位底座（阵营形状编码）+ 单位卡牌侧边栏（2026-12-16）
+
+- **单位底座**（`_add_unit_base`，替代原 `_add_owner_ring` 红/蓝色环）：
+  - 机械龙族 = **六边形黑色底座**（复用棋盘格六棱柱网格缩放，哑光黑 + 外圈冷青细环 `_mat_base_rim_cyan`）
+  - 魔法精灵族 = **圆形白色底座**（白色圆盘 `_mat_base_white` 微自发光 + 外圈暖金细环 `_mat_base_rim_gold`）
+  - 主将底座大一号；模型/占位圆柱/名签统一抬高 `BASE_TOP = 0.08` 站在底座顶面；`_apply_spent` 改按 `Base` / `Rim` 节点压暗与还原（原材质存 `meta["base_mat"]`）。
+- **右侧单位卡牌侧边栏**（`_card_panel`）：悬停或选中单位时出现原版卡面（`UNIT_CARDS` ← `assets/cards/SlideNN.png`，映射见 `docs/assets.md`）；
+  - 显示优先级 `_display_unit_id()`：鼠标悬停 > 战斗期选中 > 布阵期手上单位；无目标自动隐藏。
+  - HUD 装饰：阵营色细边 + 顶部「机械龙族 / 魔法精灵族」标签（按单位种族着色）+ 主将标 + 底部一行实时状态（战斗期 生命 x/y · 充能 z/3；布阵期 生命/攻击/移动）。
+  - 悬停来源：3D 棋盘射线（`_cell_at` 从 `_pick` 抽出复用 → `_update_hover`）+ 板凳按钮 `mouse_entered/exited`；`_set_hover_unit` 同时把鼠标切成手型。
+- 断言：test_main_scene 59 → 66（底座材质 / 卡牌显隐与映射 / 标题隐藏卡牌），合计 **1352**。
+
+## 标题 / 布阵 / 战斗界面视觉 + 轨道相机（2026-12-16）：对齐设计规范
+
+- **标题画面**（对齐 `sketches/002-soft-fusion`）：竖六边形晶体（`scripts/gen_crystal.py` 按样稿 CSS 生成）+ 呼吸光晕 + bloom；夜景背景贴图（`scripts/gen_title_assets.py`：三色氛围光 / 星点 / 暗角 / 底部 scrim）；立绘清理版（`title_dragon.png` / `title_elf.png` 去掉脚下灰白地面 + 底部渐隐）压暗退为氛围层；标题字逐字渐变加粗（冷青→近白→暖金）；「—— 选择你的阵营 ——」分隔小标；阵营按钮三态（菱形棱角贴图 vs 圆角胶囊）；世界观一句话并入标题组当 tagline；右上角只留「玩法说明」。
+- **快速模式移到布阵界面**：`_quick_toggle`（顶部居中卡片）只在 PHASE_DEPLOY 显示；切换时多摆的单位按槽位顺序退回板凳（`_on_quick_mode_toggled`）。
+- **轨道相机**（`_build_camera` / `_apply_camera` / `_process`）：目标点 + 偏航 + 固定 52° 俯角 + 距离，指数阻尼；滚轮缩放（11–34）、右键/中键拖拽或 WASD/方向键平移（半径限幅 9.5）、Q/E 旋转 30°、F 对焦选中、R 复位；左键点选不变，右键「点一下」仍是取消（位移 ≥ 6px 才算拖拽）。默认取景上移给底部 HUD 让位，FOV 46。
+- **战斗 / 布阵 HUD**（对齐 `sketches/003-battle-hud`）：统一深色卡片底座 + 阵营强调色（`_accent()`：龙青 / 精灵金，`_refresh_accent()` 随阵营切换）；左上状态卡 + AP 圆点 + 日志卡；右上 accent 实心「结束回合 / 开始战斗」+ 幽灵「重开一局 / 返回标题」；底部选中名签（名字 / 血条绿黄红 / 充能 x/3 / 状态字）+ 技能卡片（名字 + `1 AP · ○1`）+ 提示行；`ViewModel.selection` 技能项补 `ap_cost`。
+- **棋盘可读性**：每格缩到 0.94 留缝露出网格线；底色压暗；头顶名签只在「受伤 / 主将 / 选中」显示（`_info_label_visible`）。
+- 断言：test_main_scene 46 → 59（快速模式切换 / 相机缩放复位 / 标题隐藏 HUD），合计 **1345**。
 
 ## 全量单位模型接入（2026-12-14）：16 个可玩单位 + 德鲁伊熊形态
 

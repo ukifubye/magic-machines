@@ -42,9 +42,9 @@
 | test_serialization（R4.5 序列化/重放） | 72 |
 | test_game（开局装配层） | 130 |
 | test_view_model（视图模型） | 66 |
-| test_main_scene（场景冒烟，含布阵 / AI 托管） | 46 |
+| test_main_scene（场景冒烟，含布阵 / AI 托管） | 93 |
 | test_ai（贪心 AI，含技能评估） | 34 |
-| **合计** | **1332** |
+| **合计** | **1379** |
 
 运行：`godot --headless --path . --script res://tests/<file>.gd`
 

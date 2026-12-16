@@ -91,3 +91,17 @@ assets/
 `Magic_Machine_v10.pptx`（13 MB）与 `卡牌.pptx`（12 MB）留在桌面，未提交。规则原文已提取为
 `docs/rules-reference.md` 与 `docs/card-text.md`，卡面已导出为 `assets/cards/`，因此仓库不依赖 pptx 也能读懂全部内容。
 若希望仓库完全自包含（换机器 / 备份），可以再单独提交这两个文件，代价是仓库体积翻倍。
+
+## GLB 模型正面朝向（2026-12-16 实测）
+
+17 个单位 GLB（16 可玩 + `druid_beast.glb`）里，**15 个原生正面 = 模型本地 +X 轴**（不是 Godot/glTF 文档常说的 +Z），
+**两个例外（设计者核对）：剑甲龙 `sword_armor_dragon.glb` = +Z、木精灵游侠 `wood_elf_ranger.glb` = −Z**。
+默认 +X 的依据：
+把每个模型从 +Z / +X / −Z / −X 四个方位各渲染一张对比，脸 / 胸口反应堆 / 弓口 / 盾面 / 炮口 都只在「相机位于 +X」那一张朝向镜头；
+体型数据也佐证（如 `wolf_spirit` 包围盒 1.00×0.51×0.27，长轴在 X）。
+- 影响：渲染层 `scenes/main.gd` 按 `unit_id` 取偏移（`MODEL_FRONT_YAW_OVERRIDE`，默认 `-PI/2`）：
+  - 正面 +X（默认）→ 偏移 −90°：`yaw = atan2(dir.x, dir.z) − 90°`
+  - 剑甲龙（+Z）→ 偏移 0°：`yaw = atan2(dir.x, dir.z)`
+  - 木精灵游侠（−Z）→ 偏移 180°
+  漏掉偏移会让棋子横着朝侧方；配色子必须按 unit_id（`_facing_yaw(owner, unit_id)`，`_make_piece` 传入 `p["unit_id"]`）。
+- 复查脚本思路：临时 SceneTree 脚本把模型归一化到高 1.3、相机绕 Y 每 90° 拍一张（见 CHANGELOG 2026-12-16 条目）。新增 GLB 时先这样拍四视图再接入。
