@@ -174,6 +174,8 @@ var _ui_font: Font = null
 # 待完成的技能输入
 var _pending_skill := ""
 var _pending_input := ""
+var _left_dragging := false      # 左键是否处于按住拖动（位移超阈值后转旋转视角）
+var _left_drag_moved := 0.0      # 本次左键按下累计位移（像素）
 var _pending_from := -1
 ## dir2 输入（双管齐下）暂存第一个方向；ZERO 表示还没选。
 var _pending_dir1 := Vector2i.ZERO
@@ -2061,10 +2063,23 @@ func _unhandled_input(event: InputEvent) -> void:
 			if _rig.on_drag_button(event.button_index, event.pressed):
 				_cancel_or_deselect()
 			return
-		if event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
-			_pick(event.position)
-		return
+		if event.button_index == MOUSE_BUTTON_LEFT:
+			if event.pressed:
+				_left_dragging = true
+				_left_drag_moved = 0.0
+			else:
+				# 松开：位移 < 阈值才是「点击」；超过阈值这一下是拖动旋转，不触发选择
+				if _left_dragging and _left_drag_moved < CameraRig.DRAG_THRESHOLD:
+					_pick(event.position)
+				_left_dragging = false
+			return
 	if event is InputEventMouseMotion:
+		if _left_dragging:
+			# 左键按住拖动：超过阈值后按水平位移旋转视角，期间不做悬停检测
+			_left_drag_moved += event.relative.length()
+			if _left_drag_moved >= CameraRig.DRAG_THRESHOLD:
+				_rig.rotate_drag(event.relative.x)
+			return
 		if not _rig.on_motion(event.relative):
 			_update_hover(event.position)      # 悬停单位 → 侧边栏卡牌
 			_update_status_tip(event.position)  # 悬停状态图标 → 说明浮窗

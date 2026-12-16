@@ -20,6 +20,7 @@ const TARGET_DEFAULT := Vector3(0.9, 0.0, 2.3)
 const PAN_LIMIT := 9.5          # 目标点水平活动半径（世界单位，棋盘半径约 10）
 const ZOOM_STEP := 0.88         # 滚轮每一格缩放比例
 const ROTATE_STEP := 30.0       # Q / E 每次旋转角
+const DRAG_ROTATE_DEG_PER_PX := 0.22   # 左键拖动旋转：每像素约 0.22°（拖 ~136px = 一次 Q/E）
 const SMOOTH := 12.0            # 阻尼速度（越大越跟手；指数平滑，帧率无关）
 const DRAG_THRESHOLD := 6.0     # 右键拖动超过这么多像素才算平移，否则算一次右键点击
 
@@ -125,6 +126,11 @@ func wheel(up: bool) -> void:
 
 func rotate_by(step_deg: float) -> void:
 	yaw_desired = wrapf(yaw_desired + step_deg, -180.0, 180.0)
+
+
+## 左键按住拖动旋转：水平位移按比例转偏航（往右拖 = E 键方向，往左拖 = Q 方向）。
+func rotate_drag(rel_x: float) -> void:
+	yaw_desired = wrapf(yaw_desired + rel_x * DRAG_ROTATE_DEG_PER_PX, -180.0, 180.0)
 
 
 ## 把镜头目标点移到某一格（地面平面 y=0）。
