@@ -1,6 +1,6 @@
 # 交接：下次从这里继续
 
-> 更新于布阵界面完成之后。分支 `main`，**1663 项断言全绿**。
+> 更新于布阵界面完成之后。分支 `main`，**1676 项断言全绿**。
 > 这份文档只回答一个问题：**下次打开项目，从哪一行接着写。**
 
 ## 一、一分钟恢复上下文
@@ -21,7 +21,12 @@ for t in test_all test_r1 test_r2 test_r3 test_fixes test_r4 test_serialization 
 done
 ```
 
-期望：98 / 73 / 19 / 195 / 470 / 129 / 72 / 130 / 66 / 93 / 56 / 40 / 50 / 172（合计 1663；基线命令还要补 `test_skill_text`；后两套是 `test_narrator`、`test_fx_scene`，基线命令里要补上）。
+期望：98 / 73 / 19 / 195 / 470 / 129 / 72 / 130 / 66 / 93 / 56 / 40 / 63 / 172（合计 1676；基线命令还要补 `test_skill_text`；后两套是 `test_narrator`、`test_fx_scene`，基线命令里要补上）。
+
+## 二（补）、浅色棋盘与 BGM（2026-12-17）
+
+棋盘底色 `_mat_default` 改为浅灰白 `Color(0.71, 0.70, 0.69)`（渲染后约 #BDBDBF）。别再调亮：象牙白精灵底座会和底色糊在一起；别再调暗：黑色龙族底座的轮廓对比会下降。
+BGM：`python3 scripts/gen_bgm.py` 合成 `assets/audio/bgm_title.wav` / `bgm_battle.wav`（22.05 kHz 16 位 PCM，导入设置整段正向循环，`compress/mode=0`——不要用默认的 QOA 压缩）。`BattleFx.play_music()` / `stop_music()`；静音是暂停而非停止。**BGM 只做了结构性核对（和弦 / 无削波 / 循环缝），没人耳审校。**
 
 ## 二（补）、main.gd 拆分进度（2026-12-17）
 

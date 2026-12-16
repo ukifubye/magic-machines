@@ -48,6 +48,24 @@ func _run() -> void:
 	main._toggle_sound()
 	_ok(not fx.muted and main._sound_button.text == "音效：开", "取消静音")
 
+	# ── 背景音乐：两首都能加载、会循环；换曲 / 静音 / 结算淡出都按预期
+	for track in fx.MUSIC.keys():
+		var ms: AudioStreamWAV = load(fx.MUSIC[track])
+		_ok(ms != null and ms.data.size() > 500000, "背景音乐 %s 已导入且不是空文件" % track)
+		_ok(ms.mix_rate == 22050 and ms.format == AudioStreamWAV.FORMAT_16_BITS, "背景音乐 %s 是 22.05kHz 16 位" % track)
+	_ok(fx.current_music() == "title", "进入布阵后放标题曲（实际 %s）" % fx.current_music())
+	fx.play_music("battle")
+	var cur: AudioStreamWAV = fx._music.stream
+	_ok(cur.loop_mode == AudioStreamWAV.LOOP_FORWARD and cur.loop_end == int(round(cur.get_length() * cur.mix_rate)), "曲子整段循环")
+	fx.play_music("不存在")
+	_ok(fx.current_music() == "battle", "未知曲名不打断当前音乐")
+	fx.play_music("title")
+	_ok(fx.current_music() == "title", "切回标题曲")
+	main._toggle_sound()
+	_ok(fx._music.stream_paused, "静音时背景音乐暂停")
+	main._toggle_sound()
+	_ok(not fx._music.stream_paused, "取消静音后继续播放")
+
 	# ── 摆满开战
 	for i in main._deploy_picks.size():
 		main._on_bench_unit(main._deploy_picks[i])
@@ -55,6 +73,7 @@ func _run() -> void:
 	main._begin_battle()
 	await process_frame
 	_ok(main._phase == "battle", "进入战斗")
+	_ok(fx.current_music() == "battle", "开战后换成战斗曲（实际 %s）" % fx.current_music())
 	_ok(main._names.size() == main._game.state.units.size(), "名字快照覆盖全部单位")
 	_ok(main._result_layer.visible == false, "开局不显示结算")
 
@@ -146,6 +165,7 @@ func _run() -> void:
 	_ok(main._result_shown, "终局标记已置")
 	main._show_result()
 	_ok(main._result_layer.visible, "结算画面可见")
+	_ok(fx.current_music() == "", "结算时背景音乐淡出停止")
 	_ok(main._result_title.text == "胜利", "玩家 0 获胜 → 胜利：" + main._result_title.text)
 	main._result_hide()
 	_ok(not main._result_layer.visible, "结算可关闭")
@@ -157,10 +177,13 @@ func _run() -> void:
 	# 重开：结算收起、统计清零
 	main._start_new_game()
 	_ok(not main._result_layer.visible and not main._result_shown, "重开一局收起结算")
+	_ok(fx.current_music() == "title", "重开后回到标题曲")
 	_ok(main._stats["damage"][0] == 0 and main._stats["kills"][0] == 0, "重开一局统计清零")
 
+	cur = null                  # 测试里持有的曲子引用也要放掉
+	fx.release()                # 释放全部音频流引用，退出时才不会报「资源仍在使用」
 	main.queue_free()
-	await process_frame
+	await create_timer(0.8).timeout    # 给音频线程几个混音周期，放掉播放实例对音频流的引用
 	print("")
 	print("==================================================")
 	if _fail == 0:

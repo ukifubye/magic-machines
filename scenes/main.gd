@@ -262,6 +262,7 @@ func _start_new_game() -> void:
 	_seed = _new_seed()
 	_log_history.clear()
 	_reset_match_stats()
+	_fx.play_music("title")
 
 	_deploy_picks = Deployment.default_lineup(_my_race)
 	_deploy_slots = Deployment.deploy_slots(2, 0)
@@ -328,6 +329,7 @@ func _begin_battle() -> void:
 	_clear_pieces()          # 丢掉全部布阵预览（含主将幽灵）
 	_rebuild_pieces()
 	_refresh_battle_ui()
+	_fx.play_music("battle")
 	_log("战斗开始（种子 %06d）。" % _seed)
 
 
@@ -576,8 +578,11 @@ func _refresh_battle_ui() -> void:
 # ---------------------------------------------------------------- 棋盘
 
 func _build_materials() -> void:
-	# 棋盘底色压暗（石板蓝灰）：高亮色（走/打/选中/方向）才跳得出来，也不和 HUD 抢亮度
-	_mat_default = _mat(Color(0.20, 0.23, 0.30))
+	# 棋盘底色：偏冷的浅灰白（石灰岩）。棋子才是主角——黑色六边形底座（龙族）压在浅灰上
+	# 轮廓最锐，象牙白圆底座（精灵）靠金色外环和投影与底色分开；底色再亮就会和白底座糊在一起。
+	# 格间缝隙透出深色背景，网格线自然显出来。高亮色（走 / 打 / 选中 / 方向）是饱和色，
+	# 在中性浅灰上仍然最跳。
+	_mat_default = _mat(Color(0.71, 0.70, 0.69))
 	# 一色一义：紫=晶石。中心格是「魔法水晶」的底座色（深紫石质，微弱自发光），水晶纹章叠在上面
 	_mat_center = _mat(Color(0.27, 0.20, 0.42), Color(0.13, 0.08, 0.24))
 	_mat_boss_slot = _mat(Color(0.93, 0.58, 0.2), Color(0.42, 0.20, 0.02))
@@ -1480,6 +1485,7 @@ func _show_title() -> void:
 	_title.layer.visible = true
 	_title.panel.visible = true
 	_title.rules_panel.visible = false
+	_fx.play_music("title")
 	_hud_root.visible = false
 	_sel_card.visible = false
 	_quick_toggle.visible = false
@@ -2856,6 +2862,7 @@ func _show_result() -> void:
 		_stats["damage"][0], _stats["kills"][0], _stats["attacks"][0], alive[0],
 		_stats["damage"][1], _stats["kills"][1], _stats["attacks"][1], alive[1]]
 	_result_layer.visible = true
+	_fx.stop_music(1.0)
 	_fx.play("win" if (winner == 0 or not _ai_enabled) else "lose")
 
 

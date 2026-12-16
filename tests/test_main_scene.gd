@@ -306,8 +306,9 @@ func _run() -> void:
 	_ok(not main._hud_root.visible, "标题界面隐藏战斗 HUD")
 	_ok(not main._card_panel.visible, "标题界面隐藏单位卡牌")
 
+	main._fx.release()                 # 放掉音频流引用，退出时才不会报「资源仍在使用」
 	main.queue_free()
-	await process_frame
+	await create_timer(0.8).timeout    # 给音频线程几个混音周期
 	_report()
 
 

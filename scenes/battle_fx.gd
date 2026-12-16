@@ -9,13 +9,29 @@ const SAMPLE_RATE := 22050
 const POOL_SIZE := 6
 
 var animations := true
-var muted := false
+## 静音同时作用于音效与背景音乐。背景音乐是「暂停」而不是停掉，取消静音后接着放。
+var muted := false:
+	set(v):
+		muted = v
+		if _music != null:
+			_music.stream_paused = v
 var volume_db := -8.0
+## 背景音乐比音效轻得多：它是氛围，不能盖过命中 / 骰子的反馈。
+var music_volume_db := -17.0
+
+## 背景音乐（scripts/gen_bgm.py 合成）：曲名 -> 资源路径。
+const MUSIC := {
+	"title": "res://assets/audio/bgm_title.wav",
+	"battle": "res://assets/audio/bgm_battle.wav",
+}
 
 var _streams: Dictionary = {}    # 音效名 -> AudioStreamWAV
 var _pool: Array[AudioStreamPlayer] = []
 var _next := 0
 var _hit_overlay: StandardMaterial3D
+var _music: AudioStreamPlayer
+var _music_name := ""
+var _music_tween: Tween
 
 
 func _ready() -> void:
@@ -24,6 +40,9 @@ func _ready() -> void:
 		p.volume_db = volume_db
 		add_child(p)
 		_pool.append(p)
+	_music = AudioStreamPlayer.new()
+	_music.volume_db = -80.0
+	add_child(_music)
 	_build_sounds()
 	_hit_overlay = StandardMaterial3D.new()
 	_hit_overlay.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -44,6 +63,67 @@ func play(sound: String) -> void:
 	p.stream = s
 	p.volume_db = volume_db
 	p.play()
+
+
+## 切换背景音乐。同一首正在放就什么都不做；换曲时旧曲淡出、新曲淡入。
+func play_music(track: String, fade: float = 0.8) -> void:
+	if not MUSIC.has(track):
+		return
+	if track == _music_name and _music.playing:
+		return
+	_music_name = track
+	var stream: AudioStreamWAV = load(MUSIC[track])
+	if stream == null:
+		return
+	# 循环点由合成脚本保证无缝（尾音已环绕叠回开头），这里只需整段循环
+	stream.loop_mode = AudioStreamWAV.LOOP_FORWARD
+	stream.loop_begin = 0
+	stream.loop_end = int(round(stream.get_length() * stream.mix_rate))   # 总采样数（与压缩格式无关）
+	_kill_music_tween()
+	_music.stream = stream
+	_music.stream_paused = muted
+	_music.volume_db = -80.0 if (animations and fade > 0.0) else music_volume_db
+	_music.play()
+	if animations and fade > 0.0 and _music.is_inside_tree():
+		_music_tween = create_tween()
+		_music_tween.tween_property(_music, "volume_db", music_volume_db, fade)
+
+
+## 淡出并停止背景音乐（结算时用，让胜负音效单独站出来）。
+func stop_music(fade: float = 1.0) -> void:
+	_music_name = ""
+	_kill_music_tween()
+	if not _music.playing:
+		return
+	if animations and fade > 0.0 and _music.is_inside_tree():
+		_music_tween = create_tween()
+		_music_tween.tween_property(_music, "volume_db", -80.0, fade)
+		_music_tween.tween_callback(_music.stop)
+	else:
+		_music.stop()
+
+
+func current_music() -> String:
+	return _music_name if _music != null and _music.playing else ""
+
+
+func _kill_music_tween() -> void:
+	if _music_tween != null and _music_tween.is_valid():
+		_music_tween.kill()
+	_music_tween = null
+
+
+## 放掉所有音频流引用（停音乐、清空播放池与合成缓存）。无头测试在退出前调用，
+## 否则引擎会报「资源仍在使用」；正式运行退出时由引擎统一回收，不需要调。
+func release() -> void:
+	_music_name = ""
+	_kill_music_tween()
+	_music.stop()
+	_music.stream = null
+	for p in _pool:
+		p.stop()
+		p.stream = null
+	_streams.clear()
 
 
 func has_sound(sound: String) -> bool:

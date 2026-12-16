@@ -36,9 +36,11 @@ addons/          引擎插件（提交入库，保证 clone 即用）
 src/
   core/          规则引擎（纯逻辑层，可无头测试）
   render/        表现层（棋盘布局 / 视图模型）
-  ai/            AI 对手（贪心 v3：24 技能全量 + 战术）
+  ai/            AI 对手（v4：24 技能全量 + 战术 + 种族阵型）
 scenes/          场景（完整可玩：标题选阵营/布阵/战斗/AI 托管/3D 模型/德鲁伊变形）
-tests/           无头测试（14 套，共 1663 项断言）
+tests/           无头测试（14 套，共 1676 项断言）
+assets/audio/    背景音乐（scripts/gen_bgm.py 合成，无外部素材）
+scripts/         生成脚本（字体子集 / BGM / 贴图）
 docs/            项目文档（见 docs/README.md 索引）
 ```
 
@@ -58,3 +60,13 @@ docs/            项目文档（见 docs/README.md 索引）
 - [Godogen](https://github.com/htdt/godogen) —— Claude Code 技能包（`engine-guide` / `asset-gen`）
 - [godot-mcp](https://github.com/mkdevkit/godot-mcp) —— 编辑器 MCP，173 个工具，WebSocket 6505
 - [Tripo3D](https://tripo3d.ai) —— 3D 模型生成
+
+## 音频资产
+
+| 名称 | 说明 | 时长 / 用途 | 路径 | 来源 |
+|---|---|---|---|---|
+| bgm_title | 标题 / 布阵：A 小调 72 BPM，垫音 + 铃音琶音 | 8 小节 / 26.7 s 循环 | `assets/audio/bgm_title.wav` | `scripts/gen_bgm.py` 合成，免费 |
+| bgm_battle | 战斗：D 小调 96 BPM，低音脉冲 + 轻鼓点 + 弦乐 | 8 小节 / 20.0 s 循环 | `assets/audio/bgm_battle.wav` | `scripts/gen_bgm.py` 合成，免费 |
+| 12 种音效 | 点击 / 移动 / 骰子 / 命中 / 死亡 / 回合 / 胜负… | 0.1–0.8 s | 运行时由 `scenes/battle_fx.gd` 合成 | 代码合成，免费 |
+
+重新生成 BGM：`python3 scripts/gen_bgm.py`（需要 numpy），然后 `godot --headless --import`。

@@ -45,9 +45,9 @@
 | test_main_scene（场景冒烟，含布阵 / AI 托管） | 93 |
 | test_ai（贪心 AI，含技能评估 / 种族阵型） | 56 |
 | test_narrator（战斗叙述 / 命中概率） | 40 |
-| test_fx_scene（动画 / 音效 / 结算画面冒烟） | 50 |
+| test_fx_scene（动画 / 音效 / BGM / 结算画面冒烟） | 63 |
 | test_skill_text（技能面板文案 / 灰显原因） | 172 |
-| **合计** | **1663** |
+| **合计** | **1676** |
 
 运行：`godot --headless --path . --script res://tests/<file>.gd`
 
