@@ -20,6 +20,7 @@ const BattleState = preload("res://src/core/battle_state.gd")
 const Narrator = preload("res://src/render/narrator.gd")
 const BattleFx = preload("res://scenes/battle_fx.gd")
 const SkillText = preload("res://src/render/skill_text.gd")
+const CameraRig = preload("res://scenes/camera_rig.gd")
 
 ## 每局随机种子。原先写死常量会让每一局逐骰复现（同一布阵 → 同一结果），
 ## 评审玩第二遍就会发现「这游戏是脚本」。种子仍存进 `BattleState`，
@@ -42,23 +43,6 @@ const TITLE_VIOLET := Color(0.706, 0.541, 0.910)    # #b48ae8 晶石魔力
 const TITLE_TEXT := Color(0.914, 0.945, 0.969)      # #e9f1f7 主文字
 const TITLE_TEXT_DIM := Color(0.596, 0.651, 0.714)  # #98a6b6 次级文字
 const TITLE_TEXT_FAINT := Color(0.478, 0.533, 0.596) # #7a8898 弱文字
-
-## 战斗 / 布阵 HUD 与相机（改这里之前先读 sketches/003-battle-hud 的规范注释）：
-## 相机是「轨道相机」= 目标点 + 偏航(yaw) + 俯仰(固定) + 距离(dist)，全部带指数阻尼。
-## 俯角 52° 是 3D 战棋的甜品区：能看出棋子体积，六边形也不会被压扁；FOV 46 少透视畸变。
-const CAM_FOV := 46.0
-const CAM_PITCH_DEG := 52.0
-const CAM_DIST_DEFAULT := 20.5
-const CAM_DIST_MIN := 11.0
-const CAM_DIST_MAX := 34.0
-const CAM_YAW_DEFAULT := 0.0
-## 目标点略向镜头一侧 +z：棋盘因此落在屏幕中线上方，给底部名签/技能栏让出位置。
-const CAM_TARGET_DEFAULT := Vector3(0.9, 0.0, 2.3)   # x 略偏右 = 棋盘在屏幕上略偏左，给右侧卡牌面板让位
-const CAM_PAN_LIMIT := 9.5          # 目标点水平活动半径（世界单位，棋盘半径约 10）
-const CAM_ZOOM_STEP := 0.88         # 滚轮每一格缩放比例
-const CAM_ROTATE_STEP := 30.0       # Q / E 每次旋转角
-const CAM_SMOOTH := 12.0            # 阻尼速度（越大越跟手；指数平滑，帧率无关）
-const CAM_DRAG_THRESHOLD := 6.0     # 右键拖动超过这么多像素才算平移，否则算一次右键点击
 
 ## 单位底座：顶面高出棋盘顶面的量（模型 / 占位圆柱 / 名签都以此为基准）。
 ## 底座是阵营识别的第一手段：机械龙族 = 六边形黑色底座，魔法精灵族 = 圆形白色底座。
@@ -177,15 +161,7 @@ var _card_boss: Label
 var _card_live: Label
 
 # 相机（轨道相机）
-var _cam: Camera3D
-var _cam_target := CAM_TARGET_DEFAULT
-var _cam_target_desired := CAM_TARGET_DEFAULT
-var _cam_yaw := CAM_YAW_DEFAULT
-var _cam_yaw_desired := CAM_YAW_DEFAULT
-var _cam_dist := CAM_DIST_DEFAULT
-var _cam_dist_desired := CAM_DIST_DEFAULT
-var _cam_drag_btn := MOUSE_BUTTON_NONE
-var _cam_drag_moved := 0.0
+var _rig: Node                      # CameraRig：轨道相机（缩放 / 旋转 / 平移 / 阻尼）
 
 # 标题 / 规则画面
 var _title_layer: CanvasLayer
@@ -237,7 +213,9 @@ func _ready() -> void:
 	add_child(_fx)
 	_build_materials()
 	_build_board()
-	_build_camera()
+	_rig = CameraRig.new()
+	_rig.name = "CameraRig"
+	add_child(_rig)
 	_build_light()
 	_build_ui()
 	_build_overlays()
@@ -267,7 +245,7 @@ func _load_cjk_font() -> Font:
 func _start_new_game() -> void:
 	_phase = PHASE_DEPLOY
 	_game = null
-	_cam_reset()                 # 新一局镜头回正（上一局的缩放/平移/旋转不带过来）
+	_rig.reset()                 # 新一局镜头回正（上一局的缩放/平移/旋转不带过来）
 	_selected = -1
 	_selection_cache = {}
 	_pending_skill = ""
@@ -739,27 +717,7 @@ func _build_hex_prism() -> ArrayMesh:
 	return arr
 
 
-func _build_camera() -> void:
-	_cam = Camera3D.new()
-	add_child(_cam)
-	_cam.fov = CAM_FOV
-	_cam.current = true
-	_apply_camera()
-
-
-## 把当前（已阻尼到位的）目标点/偏航/距离写成相机变换。
-## 相机 = 目标点 + 球面方向 * 距离；俯仰固定 CAM_PITCH_DEG（不开放自由俯仰，免得格子看不清）。
-func _apply_camera() -> void:
-	if _cam == null:
-		return
-	var y := deg_to_rad(_cam_yaw)
-	var p := deg_to_rad(CAM_PITCH_DEG)
-	var dir := Vector3(sin(y) * cos(p), sin(p), cos(y) * cos(p))
-	_cam.position = _cam_target + dir * _cam_dist
-	_cam.look_at(_cam_target, Vector3.UP)
-
-
-## 每帧：键盘平移（WASD/方向键）+ 向目标值做指数阻尼（帧率无关，不会过冲）。
+## 每帧：中心水晶 / 选中光环的脉动，信息牌屏幕等大补偿。相机自己在 CameraRig 里跑。
 func _process(delta: float) -> void:
 	# 中心格水晶纹章：极慢的轻摆 + 呼吸（和标题晶石的呼吸同语言；静止图案会像贴纸）
 	if _center_crystal_pivot != null:
@@ -768,33 +726,15 @@ func _process(delta: float) -> void:
 		_center_crystal_pivot.scale = Vector3.ONE * (1.0 + 0.025 * sin(_anim_t * 1.5))
 	if _sel_ring != null and is_instance_valid(_sel_ring):
 		_sel_ring.scale = Vector3.ONE * (1.0 + 0.06 * sin(_anim_t * 4.0))
+	_rig.keys_enabled = _phase != PHASE_TITLE
 	# 头顶信息牌「屏幕等大」：世界尺寸随镜头距离等比缩放 → 拉近拉远像素大小不变
 	_scale_plates()
-	_cam_keys_pan(delta)
-	if _cam == null:
-		return
-	var k: float = 1.0 - exp(-CAM_SMOOTH * delta)
-	var dirty := false
-	if not _cam_target.is_equal_approx(_cam_target_desired):
-		_cam_target = _cam_target.lerp(_cam_target_desired, k)
-		dirty = true
-	var dyaw: float = wrapf(_cam_yaw_desired - _cam_yaw, -180.0, 180.0)
-	if absf(dyaw) > 0.02:
-		_cam_yaw = wrapf(_cam_yaw + dyaw * k, -180.0, 180.0)
-		dirty = true
-	if absf(_cam_dist - _cam_dist_desired) > 0.02:
-		_cam_dist = lerpf(_cam_dist, _cam_dist_desired, k)
-		dirty = true
-	if dirty:
-		_apply_camera()
 
 
 ## 头顶信息牌的屏幕等大补偿：世界尺寸 = 基准 × (镜头距离 / 默认距离)。
 ## 拉近时信息牌不跟着放大（不挡模型），拉远时也不缩成看不清的小点。
 func _scale_plates() -> void:
-	if _cam == null:
-		return
-	var k: float = clampf(_cam_dist / CAM_DIST_DEFAULT, 0.35, 2.2)
+	var k: float = _rig.scale_k()
 	for node in _pieces.values():
 		var plate := (node as Node3D).get_node_or_null("Plate") as Node3D
 		if plate != null:
@@ -805,82 +745,12 @@ func _scale_plates() -> void:
 			plate.scale = Vector3.ONE * k
 
 
-## 键盘平移：WASD / 方向键，方向按当前镜头朝向换算（旋转了 90° 后 W 仍然是「屏幕上方」）。
-func _cam_keys_pan(delta: float) -> void:
-	if _phase == PHASE_TITLE:
-		return
-	var v := Vector2.ZERO
-	if Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT):
-		v.x -= 1.0
-	if Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT):
-		v.x += 1.0
-	if Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP):
-		v.y -= 1.0
-	if Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN):
-		v.y += 1.0
-	if v == Vector2.ZERO:
-		return
-	var yaw := deg_to_rad(_cam_yaw_desired)
-	var fwd := Vector3(-sin(yaw), 0.0, -cos(yaw))      # 屏幕上方 = 镜头朝向的水平投影
-	var right := Vector3(cos(yaw), 0.0, -sin(yaw))
-	var speed: float = 13.0 * (_cam_dist_desired / CAM_DIST_DEFAULT)   # 拉远时走得更快
-	_cam_target_desired += (right * v.x - fwd * v.y) * speed * delta
-	_clamp_cam_target()
-
-
-func _clamp_cam_target() -> void:
-	var flat := Vector2(_cam_target_desired.x, _cam_target_desired.z)
-	if flat.length() > CAM_PAN_LIMIT:
-		flat = flat.normalized() * CAM_PAN_LIMIT
-	_cam_target_desired.x = flat.x
-	_cam_target_desired.z = flat.y
-
-
-func _cam_zoom(factor: float) -> void:
-	_cam_dist_desired = clampf(_cam_dist_desired * factor, CAM_DIST_MIN, CAM_DIST_MAX)
-
-
-func _cam_rotate(step_deg: float) -> void:
-	_cam_yaw_desired = wrapf(_cam_yaw_desired + step_deg, -180.0, 180.0)
-
-
-## 把镜头目标点移到某一格（地面平面 y=0）。
-func _cam_focus_cell(cell: Vector2i) -> void:
-	var w := HexLayout.axial_to_world(cell)
-	_cam_target_desired = Vector3(w.x, 0.0, w.z)
-	_clamp_cam_target()
-
-
-## F：镜头对准选中单位；没选中就回棋盘中心。
+## F：镜头对准选中单位；没选中就回棋盘默认位置。
 func _cam_focus_selected() -> void:
 	if _phase == PHASE_BATTLE and _selected >= 0 and _game != null and _game.state.units.has(_selected):
-		_cam_focus_cell(_game.state.units[_selected].position)
+		_rig.focus_cell(_game.state.units[_selected].position)
 	else:
-		_cam_target_desired = CAM_TARGET_DEFAULT
-		_clamp_cam_target()
-
-
-## R：视角复位（回正、回默认距离与目标点）。
-func _cam_reset() -> void:
-	_cam_target_desired = CAM_TARGET_DEFAULT
-	_cam_yaw_desired = CAM_YAW_DEFAULT
-	_cam_dist_desired = CAM_DIST_DEFAULT
-
-
-## 拖动平移：把像素位移换算成地面位移（随相机距离缩放），方向与「拖地图」一致。
-func _cam_pan_drag(rel: Vector2) -> void:
-	if _cam == null:
-		return
-	var vp_h: float = get_viewport().get_visible_rect().size.y
-	if vp_h <= 0.0:
-		return
-	var units_per_px: float = 2.0 * _cam_dist * tan(deg_to_rad(_cam.fov * 0.5)) / vp_h
-	var b: Basis = _cam.global_transform.basis
-	var right := Vector3(b.x.x, 0.0, b.x.z).normalized()
-	var fwd := Vector3(-b.z.x, 0.0, -b.z.z).normalized()
-	_cam_target_desired -= right * rel.x * units_per_px    # 向右拖 → 画面跟着手走 → 目标点左移
-	_cam_target_desired += fwd * rel.y * units_per_px      # 向下拖 → 目标点往远处走
-	_clamp_cam_target()
+		_rig.focus_default()
 
 
 func _build_light() -> void:
@@ -2541,7 +2411,7 @@ func _refresh_info_labels() -> void:
 #   右键·中键拖动 或 WASD·方向键  平移          滚轮        缩放（每格 ×0.88）
 #   Q / E     绕目标点旋转 30°                 F          对焦选中单位（无选中回棋盘中心）
 #   R         视角复位                         ESC        取消
-# 右键「按下→松开」位移 < CAM_DRAG_THRESHOLD 像素才算点击，否则是平移，两者不打架。
+# 右键「按下→松开」位移 < CameraRig.DRAG_THRESHOLD 像素才算点击，否则是平移，两者不打架。
 
 func _unhandled_input(event: InputEvent) -> void:
 	if _phase == PHASE_TITLE:
@@ -2549,26 +2419,17 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton:
 		if event.button_index == MOUSE_BUTTON_WHEEL_UP or event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
 			if event.pressed:
-				_cam_zoom(CAM_ZOOM_STEP if event.button_index == MOUSE_BUTTON_WHEEL_UP else 1.0 / CAM_ZOOM_STEP)
+				_rig.wheel(event.button_index == MOUSE_BUTTON_WHEEL_UP)
 			return
 		if event.button_index == MOUSE_BUTTON_RIGHT or event.button_index == MOUSE_BUTTON_MIDDLE:
-			if event.pressed:
-				_cam_drag_btn = event.button_index
-				_cam_drag_moved = 0.0
-			elif _cam_drag_btn == event.button_index:
-				_cam_drag_btn = MOUSE_BUTTON_NONE
-				if event.button_index == MOUSE_BUTTON_RIGHT and _cam_drag_moved < CAM_DRAG_THRESHOLD:
-					_cancel_or_deselect()
+			if _rig.on_drag_button(event.button_index, event.pressed):
+				_cancel_or_deselect()
 			return
 		if event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
 			_pick(event.position)
 		return
 	if event is InputEventMouseMotion:
-		if _cam_drag_btn != MOUSE_BUTTON_NONE:
-			_cam_drag_moved += event.relative.length()
-			if _cam_drag_moved >= CAM_DRAG_THRESHOLD:
-				_cam_pan_drag(event.relative)
-		else:
+		if not _rig.on_motion(event.relative):
 			_update_hover(event.position)      # 悬停单位 → 侧边栏卡牌
 			_update_status_tip(event.position)  # 悬停状态图标 → 说明浮窗
 		return
@@ -2577,13 +2438,13 @@ func _unhandled_input(event: InputEvent) -> void:
 			KEY_ESCAPE:
 				_cancel_or_deselect()
 			KEY_Q:
-				_cam_rotate(-CAM_ROTATE_STEP)
+				_rig.rotate_by(-_rig.ROTATE_STEP)
 			KEY_E:
-				_cam_rotate(CAM_ROTATE_STEP)
+				_rig.rotate_by(_rig.ROTATE_STEP)
 			KEY_F:
 				_cam_focus_selected()
 			KEY_R:
-				_cam_reset()
+				_rig.reset()
 			KEY_M:
 				_toggle_sound()
 
@@ -3069,7 +2930,7 @@ func _play_events(events: Array) -> void:
 		return
 	var st: BattleState = _game.state
 	var attacker := -1
-	var k: float = _cam_dist / CAM_DIST_DEFAULT
+	var k: float = _rig.dist / _rig.DIST_DEFAULT
 	for i in events.size():
 		var ev: Dictionary = events[i]
 		match str(ev["type"]):

@@ -190,10 +190,10 @@ func _run() -> void:
 	_ok(main._deploy_assign.size() == 6, "切回标准后补满 6 个")
 
 	# ⑧ 相机（轨道）：缩放 / 复位
-	main._cam_zoom(0.5)
-	_ok(main._cam_dist_desired < main.CAM_DIST_DEFAULT, "滚轮缩放改变相机距离（拉近）")
-	main._cam_reset()
-	_ok(is_equal_approx(main._cam_dist_desired, main.CAM_DIST_DEFAULT), "R 复位相机距离")
+	main._rig.zoom(0.5)
+	_ok(main._rig.dist_desired < main._rig.DIST_DEFAULT, "滚轮缩放改变相机距离（拉近）")
+	main._rig.reset()
+	_ok(is_equal_approx(main._rig.dist_desired, main._rig.DIST_DEFAULT), "R 复位相机距离")
 
 	# ⑨ 单位底座：机械龙族 = 六边形黑色底座，魔法精灵族 = 圆形白色底座
 	main._start_new_game()

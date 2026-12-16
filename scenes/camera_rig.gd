@@ -1,0 +1,186 @@
+extends Node
+## 轨道相机：目标点 + 偏航(yaw) + 俯仰(固定) + 距离(dist)，全部带指数阻尼（帧率无关，不会过冲）。
+##
+## 从 main.gd 拆出（2026-12-17）。纯表现、不读规则状态：
+##   - 主场景只负责把输入转交过来（滚轮 / QE / F / R / 拖动），以及告诉它「现在能不能用键盘平移」；
+##   - 对准选中单位这类需要游戏状态的事，由主场景算出目标格再调 `focus_cell()`。
+## 俯角 52° 是 3D 战棋的甜品区：能看出棋子体积，六边形也不会被压扁；FOV 46 少透视畸变。
+
+const HexLayout = preload("res://src/render/hex_layout.gd")
+
+const FOV := 46.0
+const PITCH_DEG := 52.0
+const DIST_DEFAULT := 20.5
+const DIST_MIN := 11.0
+const DIST_MAX := 34.0
+const YAW_DEFAULT := 0.0
+## 目标点略向镜头一侧 +z：棋盘因此落在屏幕中线上方，给底部名签/技能栏让出位置。
+## x 略偏右 = 棋盘在屏幕上略偏左，给右侧卡牌面板让位。
+const TARGET_DEFAULT := Vector3(0.9, 0.0, 2.3)
+const PAN_LIMIT := 9.5          # 目标点水平活动半径（世界单位，棋盘半径约 10）
+const ZOOM_STEP := 0.88         # 滚轮每一格缩放比例
+const ROTATE_STEP := 30.0       # Q / E 每次旋转角
+const SMOOTH := 12.0            # 阻尼速度（越大越跟手；指数平滑，帧率无关）
+const DRAG_THRESHOLD := 6.0     # 右键拖动超过这么多像素才算平移，否则算一次右键点击
+
+var camera: Camera3D
+var target := TARGET_DEFAULT
+var target_desired := TARGET_DEFAULT
+var yaw := YAW_DEFAULT
+var yaw_desired := YAW_DEFAULT
+var dist := DIST_DEFAULT
+var dist_desired := DIST_DEFAULT
+## 键盘平移是否生效（标题画面不响应 WASD）。
+var keys_enabled := true
+
+var _drag_btn := MOUSE_BUTTON_NONE
+var _drag_moved := 0.0
+
+
+func _ready() -> void:
+	camera = Camera3D.new()
+	camera.fov = FOV
+	camera.current = true
+	add_child(camera)
+	apply()
+
+
+## 把当前（已阻尼到位的）目标点/偏航/距离写成相机变换。
+## 相机 = 目标点 + 球面方向 * 距离；俯仰固定（不开放自由俯仰，免得格子看不清）。
+func apply() -> void:
+	if camera == null:
+		return
+	var y := deg_to_rad(yaw)
+	var p := deg_to_rad(PITCH_DEG)
+	var dir := Vector3(sin(y) * cos(p), sin(p), cos(y) * cos(p))
+	camera.position = target + dir * dist
+	camera.look_at(target, Vector3.UP)
+
+
+## 每帧：键盘平移 + 向目标值做指数阻尼。
+func _process(delta: float) -> void:
+	_keys_pan(delta)
+	if camera == null:
+		return
+	var k: float = 1.0 - exp(-SMOOTH * delta)
+	var dirty := false
+	if not target.is_equal_approx(target_desired):
+		target = target.lerp(target_desired, k)
+		dirty = true
+	var dyaw: float = wrapf(yaw_desired - yaw, -180.0, 180.0)
+	if absf(dyaw) > 0.02:
+		yaw = wrapf(yaw + dyaw * k, -180.0, 180.0)
+		dirty = true
+	if absf(dist - dist_desired) > 0.02:
+		dist = lerpf(dist, dist_desired, k)
+		dirty = true
+	if dirty:
+		apply()
+
+
+## 屏幕等大补偿系数：世界尺寸 = 基准 × (镜头距离 / 默认距离)，夹在 [lo, hi]。
+func scale_k(lo: float = 0.35, hi: float = 2.2) -> float:
+	return clampf(dist / DIST_DEFAULT, lo, hi)
+
+
+## 键盘平移：WASD / 方向键，方向按当前镜头朝向换算（旋转了 90° 后 W 仍然是「屏幕上方」）。
+func _keys_pan(delta: float) -> void:
+	if not keys_enabled:
+		return
+	var v := Vector2.ZERO
+	if Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT):
+		v.x -= 1.0
+	if Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT):
+		v.x += 1.0
+	if Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP):
+		v.y -= 1.0
+	if Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN):
+		v.y += 1.0
+	if v == Vector2.ZERO:
+		return
+	var yw := deg_to_rad(yaw_desired)
+	var fwd := Vector3(-sin(yw), 0.0, -cos(yw))      # 屏幕上方 = 镜头朝向的水平投影
+	var right := Vector3(cos(yw), 0.0, -sin(yw))
+	var speed: float = 13.0 * (dist_desired / DIST_DEFAULT)   # 拉远时走得更快
+	target_desired += (right * v.x - fwd * v.y) * speed * delta
+	_clamp_target()
+
+
+func _clamp_target() -> void:
+	var flat := Vector2(target_desired.x, target_desired.z)
+	if flat.length() > PAN_LIMIT:
+		flat = flat.normalized() * PAN_LIMIT
+	target_desired.x = flat.x
+	target_desired.z = flat.y
+
+
+func zoom(factor: float) -> void:
+	dist_desired = clampf(dist_desired * factor, DIST_MIN, DIST_MAX)
+
+
+## 滚轮一格：向上拉近、向下拉远。
+func wheel(up: bool) -> void:
+	zoom(ZOOM_STEP if up else 1.0 / ZOOM_STEP)
+
+
+func rotate_by(step_deg: float) -> void:
+	yaw_desired = wrapf(yaw_desired + step_deg, -180.0, 180.0)
+
+
+## 把镜头目标点移到某一格（地面平面 y=0）。
+func focus_cell(cell: Vector2i) -> void:
+	var w := HexLayout.axial_to_world(cell)
+	target_desired = Vector3(w.x, 0.0, w.z)
+	_clamp_target()
+
+
+## 回棋盘默认目标点（不改缩放与旋转）。
+func focus_default() -> void:
+	target_desired = TARGET_DEFAULT
+	_clamp_target()
+
+
+## R：视角复位（回正、回默认距离与目标点）。
+func reset() -> void:
+	target_desired = TARGET_DEFAULT
+	yaw_desired = YAW_DEFAULT
+	dist_desired = DIST_DEFAULT
+
+
+## 拖动平移：把像素位移换算成地面位移（随相机距离缩放），方向与「拖地图」一致。
+func pan_drag(rel: Vector2) -> void:
+	if camera == null:
+		return
+	var vp_h: float = get_viewport().get_visible_rect().size.y
+	if vp_h <= 0.0:
+		return
+	var units_per_px: float = 2.0 * dist * tan(deg_to_rad(camera.fov * 0.5)) / vp_h
+	var b: Basis = camera.global_transform.basis
+	var right := Vector3(b.x.x, 0.0, b.x.z).normalized()
+	var fwd := Vector3(-b.z.x, 0.0, -b.z.z).normalized()
+	target_desired -= right * rel.x * units_per_px    # 向右拖 → 画面跟着手走 → 目标点左移
+	target_desired += fwd * rel.y * units_per_px      # 向下拖 → 目标点往远处走
+	_clamp_target()
+
+
+## 右键 / 中键的按下与松开。返回 true 表示「这次松开算一次右键点击」（位移没超过阈值），
+## 由主场景决定点击做什么（取消 / 取消选中）；拖动则在 on_motion 里平移。
+func on_drag_button(button: int, pressed: bool) -> bool:
+	if pressed:
+		_drag_btn = button
+		_drag_moved = 0.0
+		return false
+	if _drag_btn != button:
+		return false
+	_drag_btn = MOUSE_BUTTON_NONE
+	return button == MOUSE_BUTTON_RIGHT and _drag_moved < DRAG_THRESHOLD
+
+
+## 鼠标移动。正在拖动时平移并返回 true（主场景就别再做悬停检测）。
+func on_motion(rel: Vector2) -> bool:
+	if _drag_btn == MOUSE_BUTTON_NONE:
+		return false
+	_drag_moved += rel.length()
+	if _drag_moved >= DRAG_THRESHOLD:
+		pan_drag(rel)
+	return true
