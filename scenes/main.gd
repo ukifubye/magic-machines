@@ -63,6 +63,7 @@ const MODEL_FRONT_YAW_OVERRIDE := {
 var _my_race := UnitData.RACE_DRAGON   # 玩家阵营，标题界面选择
 var _quick_mode := false              # 快速模式：6 选 4，更快一局
 var _game_mode := "ai"                # ai / hotseat / online（标题菜单选择）
+var _enemy_race_override := ""        # 热座：玩家2 的种族；空串 = 自动取相反阵营
 
 ## 玩家 1 由 `BattleAI` 托管。每步之间留间隔，否则一回合瞬间打完看不清。
 const AI_PLAYER := 1
@@ -83,6 +84,8 @@ var _ai_step_delay := AI_STEP_DELAY
 var _deploy_picks: Array = []        # 固定阵容：6 个 unit_id
 var _deploy_slots: Array = []        # 己方 6 个 • 位（Vector2i）
 var _deploy_assign: Dictionary = {}  # unit_id -> Vector2i
+var _deploy_seat := 0                # 热座布阵：0=玩家1，1=玩家2
+var _deploy_assign_p0: Dictionary = {}  # 玩家1 的布阵（热座，切玩家2 时保存）
 var _deploy_selected := ""           # 拿起待落位的 unit_id，"" 表示没有
 var _deploy_pieces: Dictionary = {}  # unit_id -> Node3D（预览棋子）
 
@@ -276,6 +279,8 @@ func _start_new_game() -> void:
 	_deploy_picks = Deployment.default_lineup(_my_race)
 	_deploy_slots = Deployment.deploy_slots(2, 0)
 	_deploy_assign = {}
+	_deploy_seat = 0
+	_deploy_assign_p0 = {}
 	_deploy_selected = ""
 	_clear_pieces()
 	_rebuild_deploy_pieces()
@@ -310,22 +315,28 @@ func _begin_battle() -> void:
 		_log("还有 %d 个单位没摆。" % (count - _deploy_assign.size()))
 		return
 
-	# picks 与 slots 必须一一对应，所以按槽位顺序一次生成（也是确定性顺序）。
-	# 快速模式只摆 4 个，空槽跳过。
-	var picks: Array = []
-	var slots: Array = []
-	for cell in _deploy_slots:
-		var uid := _unit_at_slot(cell)
-		if uid != "":
-			picks.append(uid)
-			slots.append([cell.x, cell.y])
+	# 热座：玩家1 布阵完 → 保存并切换到玩家2 布阵
+	if _game_mode == "hotseat" and _deploy_seat == 0:
+		_deploy_assign_p0 = _deploy_assign.duplicate()
+		_start_deploy_seat(1)
+		return
 
-	var enemy_lineup: Array = _pick_lineup(_enemy_race(), count)
+	var p0_assign := _deploy_assign_p0 if _game_mode == "hotseat" else _deploy_assign
+	var p0: Dictionary = _deploy_result(p0_assign, Deployment.deploy_slots(2, 0))
+
+	var p1_picks: Array
+	var p1_slots: Array
+	if _game_mode == "hotseat":
+		var p1 := _deploy_result(_deploy_assign, Deployment.deploy_slots(2, 1))
+		p1_picks = p1["picks"]
+		p1_slots = p1["slots"]
+	else:
+		p1_picks = _pick_lineup(_enemy_race(), count)
+		p1_slots = _auto_slots(1)
+
 	var sides: Array = [
-		{"race": _my_race, "picks": picks, "slots": slots},
-		{"race": _enemy_race(),
-			"picks": enemy_lineup,
-			"slots": _auto_slots(1)},
+		{"race": _my_race, "picks": p0["picks"], "slots": p0["slots"]},
+		{"race": _enemy_race(), "picks": p1_picks, "slots": p1_slots},
 	]
 	var r: Dictionary = Game.start(_seed, sides, _quick_mode)
 	if not r["ok"]:
@@ -340,6 +351,43 @@ func _begin_battle() -> void:
 	_refresh_battle_ui()
 	_fx.play_music("battle")
 	_log("战斗开始（种子 %06d）。" % _seed)
+
+
+## 热座：切换布阵玩家（seat 0=玩家1，1=玩家2），重建该玩家的阵容与部署位。
+func _start_deploy_seat(seat: int) -> void:
+	_deploy_seat = seat
+	_deploy_assign = {}
+	_deploy_selected = ""
+	_deploy_picks = Deployment.default_lineup(_current_deploy_race())
+	_deploy_slots = Deployment.deploy_slots(2, seat)
+	_clear_pieces()
+	_rebuild_deploy_pieces()
+	_auto_pick_next()
+	_refresh_deploy_ui()
+	_log("玩家 %d 布阵：点下方单位选中，再点亮格落位。" % (seat + 1))
+
+
+func _current_deploy_race() -> String:
+	return _my_race if _deploy_seat == 0 else _enemy_race()
+
+
+## 从布阵字典 + 槽位列表提取 (picks, slots)，picks 与 slots 按槽位顺序一一对应。
+func _deploy_result(assign: Dictionary, slots: Array) -> Dictionary:
+	var picks: Array = []
+	var placed: Array = []
+	for cell in slots:
+		var uid := _unit_at_slot_in(assign, cell)
+		if uid != "":
+			picks.append(uid)
+			placed.append([cell.x, cell.y])
+	return {"picks": picks, "slots": placed}
+
+
+func _unit_at_slot_in(assign: Dictionary, cell: Vector2i) -> String:
+	for uid in assign:
+		if assign[uid] == cell:
+			return uid
+	return ""
 
 
 ## 敌方（2 号玩家）由机器自动摆成默认落位。将来 AI 接管时替换这一处即可。
@@ -527,7 +575,10 @@ func _refresh_deploy_ui() -> void:
 	_refresh_bench()
 	var total: int = Deployment.deploy_count(2, _quick_mode)
 	if _hud_label != null:
-		_hud_label.text = "布阵 · %s · 已放置 %d/%d" % [_race_name(), _deploy_assign.size(), total]
+		var who := ""
+		if _game_mode == "hotseat":
+			who = "玩家 %d · " % (_deploy_seat + 1)
+		_hud_label.text = "布阵 · %s%s · 已放置 %d/%d" % [who, _race_name(_current_deploy_race()), _deploy_assign.size(), total]
 	_hint_label.visible = true       # 从标题返回后曾被隐藏，这里必须设回
 	_ap_row.visible = false          # 布阵期没有行动点
 	_quick_toggle.visible = true
@@ -1518,6 +1569,8 @@ func _show_title() -> void:
 
 
 func _enemy_race() -> String:
+	if _enemy_race_override != "":
+		return _enemy_race_override
 	return UnitData.RACE_ELF if _my_race == UnitData.RACE_DRAGON else UnitData.RACE_DRAGON
 
 
@@ -1533,10 +1586,11 @@ func _new_seed() -> int:
 	return int(Time.get_ticks_usec() / 1000) % SEED_RANGE
 
 
-func _start_from_title(race: String = UnitData.RACE_DRAGON, mode: String = "ai") -> void:
-	_my_race = race
+func _start_from_title(race_p0: String = UnitData.RACE_DRAGON, race_p1: String = "", mode: String = "ai") -> void:
+	_my_race = race_p0
 	_game_mode = mode
-	_ai_enabled = mode != "hotseat"   # 热座下不托管，双方都是人（任务3补全）
+	_enemy_race_override = race_p1   # 热座：玩家2的种族；人机/联机空串 → 自动取相反阵营
+	_ai_enabled = mode != "hotseat"  # 热座下不托管，双方都是人
 	_title.layer.visible = false
 	_hud_root.visible = true
 	_restart_button.visible = true
@@ -1696,21 +1750,28 @@ func _add_cylinder(root: Node3D, p: Dictionary) -> void:
 func _add_unit_base(root: Node3D, p: Dictionary) -> void:
 	var race := str(UnitData.get_unit(str(p.get("unit_id", ""))).get("race", UnitData.RACE_DRAGON))
 	var is_boss: bool = bool(p.get("is_boss", false))
+	var owner_id := int(p.get("owner", 0))
 	var y0 := HexLayout.TILE_HEIGHT
+	# 底座颜色：人机/联机按阵营（龙黑精灵白）；热座按玩家（玩家0黑、玩家1白）。形状 + 外环始终按阵营。
+	var body_mat: Material
+	if _game_mode == "hotseat":
+		body_mat = _mat_base_black if owner_id == 0 else _mat_base_white
+	else:
+		body_mat = _mat_base_black if race == UnitData.RACE_DRAGON else _mat_base_white
 	if race == UnitData.RACE_ELF:
-		# 圆形白色底座：白色圆盘 + 外圈暖金细环
+		# 圆形底座（精灵）+ 外圈暖金细环
 		var rim := _make_cyl_base(0.74 if is_boss else 0.66, 0.056, y0 - 0.045, _mat_base_rim_gold)
 		rim.name = "Rim"
 		root.add_child(rim)
-		var body := _make_cyl_base(0.68 if is_boss else 0.60, 0.11, y0 - BASE_SINK, _mat_base_white)
+		var body := _make_cyl_base(0.68 if is_boss else 0.60, 0.11, y0 - BASE_SINK, body_mat)
 		body.name = "Base"
 		root.add_child(body)
 	else:
-		# 六边形黑色底座：黑色六棱柱 + 外圈冷青细环（复用棋盘格的六棱柱网格，缩放得到）
+		# 六边形底座（龙）+ 外圈冷青细环（复用棋盘格的六棱柱网格，缩放得到）
 		var rim := _make_hex_base(0.78 if is_boss else 0.70, 0.056, y0 - 0.045, _mat_base_rim_cyan)
 		rim.name = "Rim"
 		root.add_child(rim)
-		var body := _make_hex_base(0.72 if is_boss else 0.64, 0.11, y0 - BASE_SINK, _mat_base_black)
+		var body := _make_hex_base(0.72 if is_boss else 0.64, 0.11, y0 - BASE_SINK, body_mat)
 		body.name = "Base"
 		root.add_child(body)
 

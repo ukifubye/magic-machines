@@ -7,7 +7,7 @@ extends Node
 const UnitData = preload("res://src/core/unit_data.gd")
 const UiKit = preload("res://scenes/ui_kit.gd")
 
-signal faction_chosen(race: String, mode: String)
+signal faction_chosen(race_p0: String, race_p1: String, mode: String)
 signal rules_toggled
 signal quit_requested
 
@@ -24,6 +24,8 @@ var _crystal_hit: Control = null    # 水晶 hover 命中区
 var _close_tween: Tween = null
 var _menu_level := "main"           # main / mode / race
 var _pending_mode := ""             # ai / hotseat / online
+var _race_step := 0                 # 热座两轮：0=玩家1，1=玩家2
+var _p0_race := ""                  # 玩家1（owner 0）的种族
 
 # 标题画面视觉规范（改这里之前先读）：
 #   ① 单一焦点：「标题 + 晶石」居中最亮、对比最高；立绘是氛围层（压暗、底部渐隐进背景）；
@@ -235,6 +237,8 @@ func _on_menu_new() -> void:
 
 func _on_mode_pick(mode: String) -> void:
 	_pending_mode = mode
+	_race_step = 0
+	_p0_race = ""
 	_menu_level = "race"
 	_refresh_menu()
 
@@ -352,7 +356,15 @@ func _menu_button(cn: String, sub: String, enabled: bool, cb: Callable, icon: St
 
 
 ## 种族选择行：两个阵营按钮（复用原菱形 / 椭圆样式），确认后发 faction_chosen(race, mode)。
-func _race_row() -> HBoxContainer:
+func _race_row() -> VBoxContainer:
+	var vb := VBoxContainer.new()
+	vb.add_theme_constant_override("separation", 10)
+	# 选择者标题：热座两轮分别提示玩家 1 / 玩家 2
+	var title := "选择你的阵营"
+	if _pending_mode == "hotseat":
+		title = "玩家 %d · 选择阵营" % (_race_step + 1)
+	vb.add_child(UiKit.label(title, 14, UiKit.TITLE_TEXT_DIM))
+
 	var hb := HBoxContainer.new()
 	hb.alignment = BoxContainer.ALIGNMENT_CENTER
 	hb.add_theme_constant_override("separation", 10)
@@ -363,7 +375,7 @@ func _race_row() -> HBoxContainer:
 	dragon.add_theme_stylebox_override("hover", _btn_tex("res://assets/ui/btn_dragon_hover.png"))
 	dragon.add_theme_stylebox_override("pressed", _btn_tex("res://assets/ui/btn_dragon_pressed.png"))
 	dragon.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
-	dragon.pressed.connect(faction_chosen.emit.bind(UnitData.RACE_DRAGON, _pending_mode))
+	dragon.pressed.connect(_on_race_pick.bind(UnitData.RACE_DRAGON))
 	hb.add_child(dragon)
 
 	var elf := _make_faction_button("魔法精灵族", "", Vector2(150, 60),
@@ -388,9 +400,24 @@ func _race_row() -> HBoxContainer:
 	esb_p.shadow_color = Color(UiKit.TITLE_GOLD, 0.10)
 	elf.add_theme_stylebox_override("pressed", esb_p)
 	elf.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
-	elf.pressed.connect(faction_chosen.emit.bind(UnitData.RACE_ELF, _pending_mode))
+	elf.pressed.connect(_on_race_pick.bind(UnitData.RACE_ELF))
 	hb.add_child(elf)
-	return hb
+
+	vb.add_child(hb)
+	return vb
+
+
+## 选种族：热座两轮（玩家1 → 玩家2）；人机/联机单轮。
+func _on_race_pick(race: String) -> void:
+	if _pending_mode == "hotseat":
+		if _race_step == 0:
+			_p0_race = race
+			_race_step = 1
+			_refresh_menu()
+		else:
+			faction_chosen.emit(_p0_race, race, "hotseat")
+	else:
+		faction_chosen.emit(race, "", _pending_mode)
 
 
 ## 标题字：逐字染成「冷青 → 近白 → 暖金」渐变（Label 只能单色；Label 着色器会按单个字形
