@@ -4,9 +4,8 @@
 
 ## 在线试玩
 
-浏览器直接玩（无需下载）：**https://ukifubye.github.io/magic-machines/**
-
-> 每次 `git push main` 自动重新构建部署（GitHub Actions）。
+- **GitHub Pages**：https://ukifubye.github.io/magic-machines/ （每次 `git push main` 自动构建部署）
+- **itch.io**：https://ukifubye.itch.io/magic-machines/ （网页版，浏览器即玩）
 
 ## 核心设计决定
 

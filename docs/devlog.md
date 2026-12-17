@@ -1,5 +1,5 @@
 # 机械魔法战棋（Magic & Machines）GameJam 开发日志
-> 六边形战棋桌游的电子化。本届 GameJam 参赛作品，7 天（2026-12-08 \~ 12-14）从零搭建到可玩闭环 + 全量 3D 模型；12-16 追加表现层打磨（Day 8）、12-17 追加手感/可读性（Day 9）与上线冲刺（Day 10：压缩、标题水晶、菜单、热座、Steam 化、GitHub Pages）。
+> 六边形战棋桌游的电子化。本届 GameJam 参赛作品，7 天（2026-12-08 \~ 12-14）从零搭建到可玩闭环 + 全量 3D 模型；12-16 追加表现层打磨（Day 8）、12-17 追加手感/可读性（Day 9）与上线冲刺（Day 10：压缩、标题水晶、菜单、热座、Steam 化）。已上线 [itch.io](https://ukifubye.itch.io/magic-machines/) 与 [GitHub Pages](https://ukifubye.github.io/magic-machines/)。
 ## 项目简介
 - **类型**：回合制六边形战棋（Strategy / Tabletop）
 - **题材**：机械龙族 vs 魔法精灵，围绕中心魔法晶石争夺
@@ -185,8 +185,9 @@
 **⑥ 触控板捏合缩放修复**
 - 相机缩放原本只监听滚轮 `WHEEL_UP/DOWN`，漏掉 macOS 触控板「捏合」的 `InputEventMagnifyGesture` → 补 `_rig.zoom(event.factor)`（用户报「缩放消失」，滚轮代码其实是对的）。
 
-**⑦ GitHub Pages 上线**
-- 浏览器直接玩：**https://ukifubye.github.io/magic-machines/**（`index.pck` 48MB < GitHub 100MB 单文件上限）。
+**⑦ 上线：GitHub Pages + itch.io**
+- **GitHub Pages**：https://ukifubye.github.io/magic-machines/ （`index.pck` 48MB < GitHub 100MB 单文件上限）。
+- **itch.io**：https://ukifubye.itch.io/magic-machines/ （网页版，浏览器即玩）。
 - 仓库转 public + CI `deploy-web.yml`：每次 `push main` 自动导出 Web + 部署，免维护。
 
 **文档 / 测试**：新增 `test_hotseat`（14）、`test_save_load`（6），**16 套共 1698 项断言**全绿。
@@ -233,12 +234,12 @@ hover 水晶展开主菜单（新建/载入/设置/退出）：
 - ✅ 棋子默认朝向（主将 → 中心）+ 中心格魔法水晶纹章
 - ✅ 战斗信息图形化：头顶信息牌（状态图标 / 血条 / 充能菱形）+ 状态图标悬停说明 +「+N」溢出角标
 - ✅ Day 9：叙述日志 / 命中率浮窗 / 棋子动画 / 合成音效与 BGM / 结算画面 / 技能摘要 / 浅色棋盘 / 字体默认主题修复 / main.gd 拆分第一批
-- ✅ Day 10：Web 压缩 86MB / 即梦标题水晶 / hover 三层菜单 / 热座本地双人 / 设置+存档+桌面导出 / 触控板捏合缩放 / GitHub Pages 上线
+- ✅ Day 10：Web 压缩 86MB / 即梦标题水晶 / hover 三层菜单 / 热座本地双人 / 设置+存档+桌面导出 / 触控板捏合缩放 / GitHub Pages + itch.io 上线
 - ⏳ 联网对战（R6）未开始
 ## 发布前待办（GameJam 提交清单）
 > 除 3D 建模外，从「能玩」到「可发布」还差这些（按优先级）。
 **P0 上线门槛**
-- [x] [itch.io](http://itch.io) 上传（build/web 已导出；自动化浏览器被 Cloudflare 拦截，待手动传）
+- [x] [itch.io](https://ukifubye.itch.io/magic-machines/) 上传（已发布，2026-12-17）
 - [x] 重新导出 Web build（压缩后 86MB，`.pck` 48MB）
 **P1 评审能玩懂**
 - [x] 中文字体嵌入（CJK 子集 351KB，Web 中文不乱码）
