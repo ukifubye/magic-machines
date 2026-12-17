@@ -193,6 +193,10 @@ var _names: Dictionary = {}                # instance_id -> 显示名（阵亡�
 var _stats := {"damage": [0, 0], "kills": [0, 0], "attacks": [0, 0]}   # 按玩家座位统计，结算画面用
 var _result_shown := false
 var _sound_button: Button
+var _settings_panel: PanelContainer = null
+var _sfx_slider: HSlider = null
+var _music_slider: HSlider = null
+var _fullscreen_toggle: CheckButton = null
 var _sel_ring: MeshInstance3D
 var _skill_tip_active := false            # 技能按钮浮窗正在显示（此时状态图标浮窗逻辑别把它收掉）
 var _dice_panel: PanelContainer
@@ -233,7 +237,10 @@ func _ready() -> void:
 	_title.faction_chosen.connect(_start_from_title)
 	_title.rules_toggled.connect(_toggle_rules)
 	_title.quit_requested.connect(_on_quit)
+	_title.settings_requested.connect(_open_settings)
+	_title.load_requested.connect(_load_game)
 	_show_title()
+	_load_settings()
 
 
 ## 载入中文字体：优先用打进 res:// 的 CJK 子集（Web 导出时评审浏览器没有本机字体，
@@ -1156,6 +1163,184 @@ func _build_ui() -> void:
 	_tip_turns.add_theme_color_override("font_color", TITLE_TEXT_FAINT)
 	tip_v.add_child(_tip_turns)
 
+	# ── 设置面板（标题菜单「设置」打开）：音量滑条 + 全屏切换 + 关闭
+	_settings_panel = PanelContainer.new()
+	_settings_panel.set_anchors_preset(Control.PRESET_CENTER)
+	_settings_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_settings_panel.grow_vertical = Control.GROW_DIRECTION_BOTH
+	_settings_panel.custom_minimum_size = Vector2(420, 0)
+	_settings_panel.add_theme_stylebox_override("panel", _sb_card(TITLE_VIOLET, 0.97, 0.55, 22.0))
+	_settings_panel.visible = false
+	layer.add_child(_settings_panel)
+	var set_v := VBoxContainer.new()
+	set_v.add_theme_constant_override("separation", 12)
+	_settings_panel.add_child(set_v)
+	set_v.add_child(UiKit.label("设 置", 22, TITLE_TEXT))
+	_sfx_slider = _make_setting_slider()
+	_music_slider = _make_setting_slider()
+	_sfx_slider.value_changed.connect(_on_sfx_changed)
+	_music_slider.value_changed.connect(_on_music_changed)
+	set_v.add_child(_setting_row("音效音量", _sfx_slider))
+	set_v.add_child(_setting_row("音乐音量", _music_slider))
+	_fullscreen_toggle = CheckButton.new()
+	_fullscreen_toggle.text = "全屏显示"
+	_fullscreen_toggle.focus_mode = Control.FOCUS_NONE
+	_fullscreen_toggle.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	_fullscreen_toggle.add_theme_font_size_override("font_size", 15)
+	_fullscreen_toggle.add_theme_color_override("font_color", TITLE_TEXT_DIM)
+	_fullscreen_toggle.toggled.connect(_on_fullscreen_toggled)
+	set_v.add_child(_fullscreen_toggle)
+	var set_close := _make_ghost_button("关闭")
+	set_close.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	set_close.pressed.connect(_close_settings)
+	set_v.add_child(set_close)
+
+
+## ── 设置系统：音量 / 全屏，持久化到 user://settings.cfg ─────────────────────────
+
+const SETTINGS_PATH := "user://settings.cfg"
+const SFX_DB_MIN := -40.0
+const SFX_DB_MAX := 0.0
+
+
+func _make_setting_slider() -> HSlider:
+	var s := HSlider.new()
+	s.min_value = 0.0
+	s.max_value = 100.0
+	s.step = 1.0
+	s.custom_minimum_size = Vector2(200, 24)
+	s.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	s.focus_mode = Control.FOCUS_NONE
+	return s
+
+
+func _setting_row(title: String, slider: HSlider) -> HBoxContainer:
+	var hb := HBoxContainer.new()
+	hb.add_theme_constant_override("separation", 12)
+	var lbl := UiKit.label(title, 15, TITLE_TEXT_DIM)
+	lbl.custom_minimum_size = Vector2(80, 0)
+	hb.add_child(lbl)
+	hb.add_child(slider)
+	return hb
+
+
+func _db_to_percent(db: float) -> float:
+	return clampf((db - SFX_DB_MIN) / (SFX_DB_MAX - SFX_DB_MIN), 0.0, 1.0) * 100.0
+
+
+func _percent_to_db(p: float) -> float:
+	return lerpf(SFX_DB_MIN, SFX_DB_MAX, p / 100.0)
+
+
+func _is_fullscreen() -> bool:
+	return DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN
+
+
+func _apply_fullscreen(fs: bool) -> void:
+	DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN if fs else DisplayServer.WINDOW_MODE_WINDOWED)
+
+
+func _load_settings() -> void:
+	var cfg := ConfigFile.new()
+	if cfg.load(SETTINGS_PATH) != OK:
+		return
+	_fx.volume_db = float(cfg.get_value("audio", "sfx_db", _fx.volume_db))
+	_fx.music_volume_db = float(cfg.get_value("audio", "music_db", _fx.music_volume_db))
+	_fx.muted = bool(cfg.get_value("audio", "muted", false))
+	_apply_fullscreen(bool(cfg.get_value("display", "fullscreen", false)))
+	if _sfx_slider != null:
+		_sfx_slider.set_value_no_signal(_db_to_percent(_fx.volume_db))
+		_music_slider.set_value_no_signal(_db_to_percent(_fx.music_volume_db))
+		_fullscreen_toggle.set_pressed_no_signal(_is_fullscreen())
+
+
+func _save_settings() -> void:
+	var cfg := ConfigFile.new()
+	cfg.set_value("audio", "sfx_db", _fx.volume_db)
+	cfg.set_value("audio", "music_db", _fx.music_volume_db)
+	cfg.set_value("audio", "muted", _fx.muted)
+	cfg.set_value("display", "fullscreen", _is_fullscreen())
+	cfg.save(SETTINGS_PATH)
+
+
+func _on_sfx_changed(v: float) -> void:
+	_fx.volume_db = _percent_to_db(v)
+	_save_settings()
+
+
+func _on_music_changed(v: float) -> void:
+	_fx.music_volume_db = _percent_to_db(v)
+	_save_settings()
+
+
+func _on_fullscreen_toggled(on: bool) -> void:
+	_apply_fullscreen(on)
+	_save_settings()
+
+
+func _open_settings() -> void:
+	if _settings_panel != null:
+		_settings_panel.visible = true
+
+
+func _close_settings() -> void:
+	if _settings_panel != null:
+		_settings_panel.visible = false
+
+
+## ── 存档：保存 / 载入对局快照到 user://save.json ─────────────────────────────
+
+const SAVE_PATH := "user://save.json"
+
+
+func _save_game() -> void:
+	if _game == null:
+		return
+	var data := {
+		"my_race": _my_race,
+		"game_mode": _game_mode,
+		"enemy_race_override": _enemy_race_override,
+		"seed": _seed,
+		"quick_mode": _quick_mode,
+		"game": _game.snapshot(),
+	}
+	var f := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
+	if f != null:
+		f.store_string(JSON.stringify(data))
+		f.close()
+
+
+func _load_game() -> void:
+	if not FileAccess.file_exists(SAVE_PATH):
+		_log("没有存档。")
+		return
+	var data = JSON.parse_string(FileAccess.get_file_as_string(SAVE_PATH))
+	if not (data is Dictionary) or not data.has("game"):
+		_log("存档损坏。")
+		return
+	var g: Game = Game.from_snapshot(data["game"])
+	if g == null:
+		_log("存档无法恢复。")
+		return
+	_my_race = str(data.get("my_race", _my_race))
+	_game_mode = str(data.get("game_mode", _game_mode))
+	_enemy_race_override = str(data.get("enemy_race_override", ""))
+	_seed = int(data.get("seed", _seed))
+	_quick_mode = bool(data.get("quick_mode", false))
+	_ai_enabled = _game_mode != "hotseat"
+	_game = g
+	_phase = PHASE_BATTLE
+	_title.layer.visible = false
+	_hud_root.visible = true
+	_restart_button.visible = true
+	_to_title_button.visible = true
+	_sound_button.visible = true
+	_clear_pieces()
+	_rebuild_pieces()
+	_refresh_battle_ui()
+	_fx.play_music("battle")
+	_log("已载入存档（种子 %06d）。" % _seed)
+
 
 ## 当前阵营的强调色（龙族冷青 / 精灵暖金）。整套 HUD 的强调色只从这里取。
 func _accent() -> Color:
@@ -1539,6 +1724,8 @@ func _make_divider(text: String) -> HBoxContainer:
 
 
 func _show_title() -> void:
+	if _game != null and not _game.state.game_over:
+		_save_game()         # 从战斗中返回：先存盘，方便「载入游戏」接着打
 	_phase = PHASE_TITLE
 	_game = null            # 从战斗中返回：丢弃对局（AI 循环检测 _game==null 自行退出）
 	_clear_pieces()
@@ -1600,6 +1787,8 @@ func _start_from_title(race_p0: String = UnitData.RACE_DRAGON, race_p1: String =
 
 
 func _on_quit() -> void:
+	if _game != null and not _game.state.game_over:
+		_save_game()
 	if OS.has_feature("web"):
 		OS.alert("Web 版请直接关闭浏览器标签页", "退出游戏")
 	else:
@@ -2125,6 +2314,11 @@ func _refresh_info_labels() -> void:
 
 func _unhandled_input(event: InputEvent) -> void:
 	if _phase == PHASE_TITLE:
+		return
+	# 触控板捏合缩放（macOS trackpad pinch）—— Godot 把它当 MagnifyGesture，不是滚轮。
+	if event is InputEventMagnifyGesture:
+		if event.factor != 1.0:
+			_rig.zoom(event.factor)
 		return
 	if event is InputEventMouseButton:
 		if event.button_index == MOUSE_BUTTON_WHEEL_UP or event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
@@ -2994,5 +3188,6 @@ func _update_odds(cell: Vector2i, screen_pos: Vector2) -> void:
 func _toggle_sound() -> void:
 	_fx.muted = not _fx.muted
 	_sound_button.text = "音效：关" if _fx.muted else "音效：开"
+	_save_settings()
 	if not _fx.muted:
 		_fx.play("click")

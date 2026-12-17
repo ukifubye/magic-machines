@@ -4,8 +4,9 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://camd45ucua637"
 path.s3tc="res://.godot/imported/elf_prince_精灵王子3d模型_basecolor.jpg-f5792288c5e59872340fa027cf6e0302.s3tc.ctex"
+path.etc2="res://.godot/imported/elf_prince_精灵王子3d模型_basecolor.jpg-f5792288c5e59872340fa027cf6e0302.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
 }
 generator_parameters={
@@ -15,7 +16,7 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/units/elf_prince_精灵王子3d模型_basecolor.jpg"
-dest_files=["res://.godot/imported/elf_prince_精灵王子3d模型_basecolor.jpg-f5792288c5e59872340fa027cf6e0302.s3tc.ctex"]
+dest_files=["res://.godot/imported/elf_prince_精灵王子3d模型_basecolor.jpg-f5792288c5e59872340fa027cf6e0302.s3tc.ctex", "res://.godot/imported/elf_prince_精灵王子3d模型_basecolor.jpg-f5792288c5e59872340fa027cf6e0302.etc2.ctex"]
 
 [params]
 

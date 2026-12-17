@@ -10,6 +10,8 @@ const UiKit = preload("res://scenes/ui_kit.gd")
 signal faction_chosen(race_p0: String, race_p1: String, mode: String)
 signal rules_toggled
 signal quit_requested
+signal settings_requested
+signal load_requested
 
 var layer: CanvasLayer
 var panel: VBoxContainer
@@ -217,8 +219,8 @@ func _refresh_menu() -> void:
 	match _menu_level:
 		"main":
 			_menu_box.add_child(_menu_button("新建游戏", "", true, _on_menu_new))
-			_menu_box.add_child(_menu_button("载入游戏", "开发中", false, _on_menu_placeholder))
-			_menu_box.add_child(_menu_button("设置", "开发中", false, _on_menu_placeholder))
+			_menu_box.add_child(_menu_button("载入游戏", "", true, _on_menu_load))
+			_menu_box.add_child(_menu_button("设置", "", true, _on_menu_settings))
 			_menu_box.add_child(_menu_button("退出游戏", "", true, _on_menu_quit))
 		"mode":
 			_menu_box.add_child(_menu_button("人机模式", "", true, _on_mode_pick.bind("ai"), "res://assets/ui/icon_ai.png"))
@@ -258,6 +260,14 @@ func _on_menu_placeholder() -> void:
 
 func _on_menu_quit() -> void:
 	quit_requested.emit()
+
+
+func _on_menu_settings() -> void:
+	settings_requested.emit()
+
+
+func _on_menu_load() -> void:
+	load_requested.emit()
 
 
 func _on_hub_enter() -> void:
