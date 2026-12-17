@@ -201,6 +201,9 @@ static func deal_damage(state: BattleState, target: UnitInstance, amount: int, o
 ## 战意汹涌这类以「造成的伤害」计数的△需要的是扣减后的值，
 ## 不是掷出的命中数（减伤、荒野形态都可能把伤害吃掉）。
 static func deal_damage_ex(state: BattleState, target: UnitInstance, amount: int, owner: int) -> Dictionary:
+	# 0 命中 = 没有受到伤害：不触发光环 / 女王之怒 / 蓄能中断，也不消耗荒野形态的判定
+	if amount <= 0:
+		return {"actual": 0, "killed": false}
 	var actual := amount
 	# 荒野形态：每个○抵消 1 点伤害；○耗尽自动解除形态
 	if target.has_status(UnitInstance.STATUS_BEAST):

@@ -145,11 +145,18 @@ static func apply_action(state: BattleState, tm: TurnManager, action: Dictionary
 {type: "moved",      actor: 7, from: [0,0], to: [2,-1]}
 {type: "dice",       dice: [1,3,5], hits: 2, charges: 1}
 {type: "damaged",    target: 9, amount: 2, blocked: 0}
+{type: "damaged",    target: 4, amount: 1, indirect: true}   # 间接伤害（见下）
 {type: "died",       target: 9, killer_owner: 0}
 {type: "charged",    unit: 5, amount: 1}
 {type: "status",     unit: 9, status: "stun", turns: 1}
 {type: "game_over",  winner: 0, loser: 0}
 ```
+
+**间接伤害事件**：引燃 / 燃烧弹波及 / 践踏 / 震地波 / 撕咬 / 流血等伤害在规则层内部结算，
+没有各自的事件。`apply_action` 在动作结束时按「动作前后血量差」补发 `damaged`（带 `indirect: true`，
+`amount` 为实际扣掉的血），规则：已有 `damaged` 事件的目标不重复报；技能发动者自身的血量变化
+（叶木降林的代价）不算伤害；补发的事件排在第一个 `died` 之前，让表现层先飘字再淡出。
+注意直接攻击的 `damaged.amount` 仍是名义命中数（未扣减伤），与 `indirect` 事件口径不同。
 
 events 由推演派生，**不参与序列化**——对局状态只存「初始状态 + 动作序列」，
 事件随时可以重放出来。这是无状态同步的前提。
@@ -169,6 +176,7 @@ events 由推演派生，**不参与序列化**——对局状态只存「初始
 | `invalid_skill` | 技能不存在，或不属于该单位 |
 | `cannot_use_skill` | `Skills.can_use` 为假（充能不足等） |
 | `skill_failed` | 技能自身校验失败（目标不相邻 / 参数语义非法）——不扣 AP、不扣 ○、不占名额 |
+| `invalid_group` | `args.group` 含非法或**重复**成员（重复会让同一单位多位移 / 多攻击） |
 | `invalid_target` / `unreachable` / `bad_args` | ⑤ 目标或参数非法（`bad_args` 含 args 过线类型错误） |
 
 ## 九、与序列化 / 联网 / 回放

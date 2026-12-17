@@ -49,6 +49,26 @@ BGM：`python3 scripts/gen_bgm.py` 合成 `assets/audio/bgm_title.wav` / `bgm_ba
 消融开关 `disabled_features`：`formation` / `defender` / `queen` / `boss_follow` / `combo` / `kite`。
 **自博弈结果见 `tests/selfplay_ablation.gd`（两个座位顺序各 40 局）：龙胜率 v3 约 82% → v4 约 23%。AI 一改，两族胜率就整个翻转，说明自博弈比例不能当平衡依据。**
 
+## 二（补）、代码评审修复 + 精灵推进阵型（2026-12-17 晚）
+
+**评审修复（规则层，回归见 `test_fixes` P20，规则见 `rules.md` #30–#34）：**
+- `Rules.deal_damage_ex`：`amount<=0` 提前返回——0 命中曾让女王白得 ○、浪费光环名额、打断蓄能。
+- `ActionLayer._group_of`：拒绝重复成员（重复 id 曾让移动位移翻倍、1 AP 多攻击一次）。
+- `Skills._trex_trample`：终点必须在棋盘内；`_druid_summon`：荒野形态下失败。
+- `ActionLayer._finish`：两个主将同时阵亡 → `winner=-1`（平局），此前恒判玩家 1 胜。
+- `main._run_ai_turn`：AI 动作被拒时兜底发 `end_turn`，否则 `current_player` 仍是 AI，对局永久卡死。
+- `apply_action` 补发间接伤害 `damaged` 事件（`indirect: true`），自爆 / 引燃 / 践踏等的伤害此前画面上看不到。
+- 卡牌底部显示**有效移速**（与卡面不同时标「卡面 N」），并优先取选中的那一只单位。
+  「卡面速度 1 却走 2 格」多为传送门加速领域 / 鼓舞之歌，**不是引擎错误**。
+
+**AI v4.1 推进阵型**（`battle_ai.gd`，开关沿用 `formation` / `queen` / `defender`）：
+- 此前精灵在敌人远时**一步不动**（女王只找「覆盖更优」落点、队员在圈内就待命）。
+- 现在最近敌人离女王 > `ADVANCE_HOLD`(6) 时进入推进：`_queen_advance` 带队前压（允许 `ADVANCE_MAX_STRAGGLERS`=2 人暂时掉队、不贴脸、不进交战距离）；
+  `_defender_advance` 圈内队员向前贴近（不出圈、不进近战、远程守 `_standoff`）；圈外队员补位，离女王越远越优先（防高 id 被饿死）。
+  敌人进入 6 格后回到 v4 的防守反击。女王走位门槛提高到「至少多罩住 1 个友军」，避免来回踱步。
+- 德鲁伊周围 5 格无敌人时不再变身。
+- 已知：德鲁伊会在圈内外往返出击（沿用 v4「能击杀才出圈」），未处理。**胜率未重测**，见 `todo.md` §二。
+
 ## 二（补）、2026-12-17 增量
 
 - `src/render/narrator.gd`：`events` → 人话日志（单位名取自 `main._names` 快照，阵亡单位 state 里已查不到）；`attack_odds()` 命中概率（彩色 1/3、黑色主将 1/6）。

@@ -294,11 +294,27 @@ func _formation() -> void:
 			inside = c
 			break
 	_ok(inside != null, "女王圈里有空格")
-	if inside != null:
+	var engaged_cell = _cell_at_distance(st, queen.position, BattleAI.ADVANCE_HOLD)
+	_ok(engaged_cell != null, "找到离女王恰为交战距离的格子")
+	if inside != null and engaged_cell != null:
 		st.move_unit(defender.id, inside)
-		_ok(BattleAI._defender_move(g, st, defender).is_empty(), "圈内的防守者原地待命")
+		# 敌人还远（未交战）：圈内的防守者向前贴近，但不出圈、不进近战
+		_ok(not BattleAI._formation_engaged(st, queen), "敌人远时未交战")
+		var adv: Dictionary = BattleAI._defender_move(g, st, defender)
+		if not adv.is_empty():
+			var ato := Vector2i(int(adv["action"]["to"][0]), int(adv["action"]["to"][1]))
+			_ok(HexGrid.distance(ato, queen.position) <= BattleAI.QUEEN_RADIUS, "推进的队员不出女王圈")
+			_ok(BattleAI._nearest_enemy_distance(st, 1, ato) < BattleAI._nearest_enemy_distance(st, 1, inside),
+				"推进的队员比原位更靠近敌人")
+		# 敌人逼近到交战距离：圈内的防守者原地待命
+		var saved_boss: Vector2i = dboss.position
+		st.move_unit(dboss.id, engaged_cell)
+		_ok(BattleAI._formation_engaged(st, queen), "敌人进入交战距离")
+		_ok(BattleAI._defender_move(g, st, defender).is_empty(), "交战时圈内的防守者原地待命")
+		st.move_unit(dboss.id, saved_boss)
 
-	# ③ 女王带队：落点罩住的友军只会更多，且最终停下
+	# ③ 女王带队（交战时）：落点罩住的友军只会更多，且最终停下
+	st.move_unit(dboss.id, engaged_cell)
 	st.move_unit(defender.id, far)
 	var guard := 0
 	while guard < 8:
@@ -366,6 +382,35 @@ func _formation() -> void:
 	BattleAI.play_turn(a1)
 	BattleAI.play_turn(a2)
 	_ok(a1.to_json() == a2.to_json(), "阵型改造后两回合快照仍然确定")
+
+	# ⑦ 推进阵型：对手一动不动时，精灵整队前压，直到进入交战距离为止
+	var g3 = _mk(5)
+	var st3: BattleState = g3.state
+	var q3 = _find_unit(st3, 1, "elf_queen")
+	var start_gap := BattleAI._nearest_enemy_distance(st3, 1, q3.position)
+	var moved_cells := 0
+	for i in 8:
+		_end_turn(g3, 0)
+		BattleAI.play_turn(g3)
+	var end_gap := BattleAI._nearest_enemy_distance(st3, 1, q3.position)
+	_ok(start_gap > BattleAI.ADVANCE_HOLD, "开局双方不在交战距离（%d）" % start_gap)
+	_ok(end_gap < start_gap, "对手不动时女王带队前压（%d → %d）" % [start_gap, end_gap])
+	var lagging := 0
+	for id in st3.units.keys():
+		var u = st3.units[id]
+		if u.owner == 1 and u.id != q3.id and u.is_alive() and HexGrid.distance(u.position, q3.position) > 4:
+			lagging += 1
+	_ok(lagging <= 1, "推进后基本没有掉队的单位（掉队 %d）" % lagging)
+
+
+## 棋盘内、无单位、与 center 恰好相距 d 的格子（按 q, r 排序取第一个）；没有则 null。
+func _cell_at_distance(st, center: Vector2i, d: int):
+	for q in range(-5, 6):
+		for r in range(-5, 6):
+			var c := Vector2i(q, r)
+			if HexGrid.is_in_radius(c) and not st.has_unit_at(c) and HexGrid.distance(c, center) == d:
+				return c
+	return null
 
 
 ## 让指定玩家结束回合（AI 用例里用它把回合交到玩家 1 手上）。

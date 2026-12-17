@@ -244,6 +244,8 @@ static func _skill_candidate(st: BattleState, u: UnitInstance, sid: String, ap: 
 			var summon_id := "self_destruct_raptor" if sid == "factory_produce" else "wolf_spirit"
 			if u.charges < 1 or st.count_units(summon_id, u.owner) >= 3:
 				return {}
+			if u.has_status(UnitInstance.STATUS_BEAST):
+				return {}   # 荒野形态下不可召唤，否则必然被拒
 			if st.empty_neighbours(u.position).is_empty():
 				return {}
 			# 自爆迅龙只有 ❤2 ⚔1，生产它几乎不增加战力；消融实验里单关「生产」
@@ -704,6 +706,11 @@ static func _front_distance(st: BattleState, u: UnitInstance) -> int:
 
 ## 守御之歌 / 鼓舞之歌的作用半径，也是防线半径。
 const QUEEN_RADIUS := 3
+## 推进阵型：最近的敌人离女王超过这个格数时，精灵整队往前压；
+## 不超过则转入原有的「防守反击」（龙族移 2 + 射程 3 = 5，留 1 格余量）。
+const ADVANCE_HOLD := 6
+## 推进时女王最多允许几名队员暂时掉出歌声圈（他们会在随后的回合里补位）。
+const ADVANCE_MAX_STRAGGLERS := 2
 
 
 static func _is_queen(u: UnitInstance) -> bool:
@@ -755,9 +762,14 @@ static func _queen_cell_score(st: BattleState, q: UnitInstance, c: Vector2i) -> 
 
 ## 女王走位：只有找到「严格更好」的落点才动（停留也是一种选择）。收益 = 分差 / 10。
 static func _queen_move(game, st: BattleState, q: UnitInstance) -> Dictionary:
+	if not _formation_engaged(st, q):
+		var adv := _queen_advance(game, st, q)
+		if not adv.is_empty():
+			return adv
 	var cur := _queen_cell_score(st, q, q.position)
 	var best: Dictionary = {}
-	var best_score := cur
+	# 提升不足 1 个友军的收益不值得动：否则队员一调整位置，她就在两格之间来回踱步
+	var best_score := cur + 9.0
 	var cells: Array = game.available_for(q.id)["move"].duplicate()
 	cells.sort_custom(_cell_less)
 	for raw in cells:
@@ -779,7 +791,9 @@ static func _defender_move(game, st: BattleState, u: UnitInstance) -> Dictionary
 		return _advance_move(game, st, u)
 	var cur := HexGrid.distance(u.position, q.position)
 	if cur <= QUEEN_RADIUS:
-		return {}
+		if _formation_engaged(st, q):
+			return {}   # 敌人已逼近：圈内原地待命，等对方送上门
+		return _defender_advance(game, st, u, q)
 	var best: Dictionary = {}
 	var best_key := [-1, 0, 0]   # [是否进圈, -相邻敌人, -到女王距离]
 	var cells: Array = game.available_for(u.id)["move"].duplicate()
@@ -796,7 +810,69 @@ static func _defender_move(game, st: BattleState, u: UnitInstance) -> Dictionary
 	if best.is_empty():
 		return {}
 	var after := -int(best_key[2])
-	return {"action": best, "gain": float(cur - after)}
+	# 离女王越远越优先补位：同收益时若只按 id 排序，高 id 的单位会一直抢不到行动点
+	return {"action": best, "gain": float(cur - after) + float(cur) * 0.01}
+
+
+## 敌人是否已经逼近到需要转入防守反击（最近敌人离女王 ≤ ADVANCE_HOLD）。
+static func _formation_engaged(st: BattleState, q: UnitInstance) -> bool:
+	return _nearest_enemy_distance(st, q.owner, q.position) <= ADVANCE_HOLD
+
+
+## 推进时女王的落点：在不丢队的前提下尽量靠近敌人。
+## 「不丢队」= 落点歌声圈里的友军数 ≥ 友军总数 - ADVANCE_MAX_STRAGGLERS，且不贴脸。
+## 收益 = 与最近敌人距离缩短的格数；没有严格更近的落点就返回空（原地等队员补位）。
+static func _queen_advance(game, st: BattleState, q: UnitInstance) -> Dictionary:
+	var allies := 0
+	for id in _ids_sorted(st.units.keys()):
+		var t: UnitInstance = st.units[id]
+		if t.owner == q.owner and t.id != q.id and t.is_alive():
+			allies += 1
+	var need := maxi(allies - ADVANCE_MAX_STRAGGLERS, 0)
+	var cur := _nearest_enemy_distance(st, q.owner, q.position)
+	var best: Dictionary = {}
+	var best_d := cur
+	var cells: Array = game.available_for(q.id)["move"].duplicate()
+	cells.sort_custom(_cell_less)
+	for raw in cells:
+		var c := Vector2i(int(raw[0]), int(raw[1]))
+		var nd := _nearest_enemy_distance(st, q.owner, c)
+		if nd >= best_d or nd <= ADVANCE_HOLD - 2:
+			continue   # 必须严格更近，且推进阶段不冲进交战距离
+		if _adjacent_enemy_count(st, q.owner, c) > 0 or _queen_cover(st, q, c) < need:
+			continue
+		best_d = nd
+		best = {"type": "move", "actor": q.id, "to": [c.x, c.y]}
+	if best.is_empty():
+		return {}
+	return {"action": best, "gain": float(cur - best_d)}
+
+
+## 推进时的队员走位：只在女王歌声圈内向前贴近敌人（不出圈、不主动进入近战）。
+## 远程单位仍遵守站桩距离（_standoff），不会冲到坦克前面去。
+static func _defender_advance(game, st: BattleState, u: UnitInstance, q: UnitInstance) -> Dictionary:
+	var cur := _nearest_enemy_distance(st, u.owner, u.position)
+	var stand := _standoff(st, u)
+	if cur <= stand:
+		return {}
+	var best: Dictionary = {}
+	var best_gain := 0
+	var cells: Array = game.available_for(u.id)["move"].duplicate()
+	cells.sort_custom(_cell_less)
+	for raw in cells:
+		var c := Vector2i(int(raw[0]), int(raw[1]))
+		if HexGrid.distance(c, q.position) > QUEEN_RADIUS:
+			continue
+		if _adjacent_enemy_count(st, u.owner, c) > 0:
+			continue
+		var nd := _nearest_enemy_distance(st, u.owner, c)
+		var gain: int = maxi(cur - stand, 0) - maxi(nd - stand, 0)
+		if gain > best_gain:
+			best_gain = gain
+			best = {"type": "move", "actor": u.id, "to": [c.x, c.y]}
+	if best.is_empty():
+		return {}
+	return {"action": best, "gain": float(best_gain)}
 
 
 static func _key_greater(a: Array, b: Array) -> bool:

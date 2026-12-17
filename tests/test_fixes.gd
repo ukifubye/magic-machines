@@ -39,6 +39,7 @@ func _initialize() -> void:
 	_p17_invisible_advantage()
 	_p18_group_skill_is_atomic()
 	_p19_laser_member_choice()
+	_p20_review_fixes()
 	_edge_inputs()
 	_report()
 
@@ -900,6 +901,110 @@ func _pick_six(race: String) -> Array:
 		if not out.has(id):
 			out.append(id)
 	return out
+
+
+# ---------------------------------------------------------------- P20 代码评审修复回归
+
+func _p20_review_fixes() -> void:
+	_section = "P20"
+	var st := _mk()
+	var tm := TurnManager.new(st)
+	st.spawn_unit("mechanical_dragon_lord", 0, Vector2i(0, 5))
+	var qid := st.spawn_unit("elf_queen", 1, Vector2i(0, -5))
+	var q: UnitInstance = st.units[qid]
+	# ① 0 伤害不触发女王之怒 / 受伤标记
+	var c0 := q.charges
+	Rules.deal_damage_ex(st, q, 0, 0)
+	_eq(q.charges, c0, "0 伤害不触发女王之怒")
+	_ok(not q.damaged_this_round, "0 伤害不标记 damaged_this_round")
+	Rules.deal_damage_ex(st, q, 1, 0)
+	_eq(q.charges, c0 + 1, "真实伤害仍触发女王之怒")
+
+	# ② group 重复成员被拒，且不改状态
+	var pid := st.spawn_unit("elf_prince", 0, Vector2i(0, 2))
+	var iid := st.spawn_unit("elf_prince", 0, Vector2i(1, 1))
+	st.units[iid].is_illusion = true
+	tm.begin_turn()
+	var r: Dictionary = ActionLayer.apply_action(st, tm, {"type": "move", "seq": st.next_seq,
+		"player": 0, "actor": pid, "to": [0, 1], "args": {"group": [iid, iid]}})
+	_ok(not r["ok"] and r["error"] == "invalid_group", "重复 group 成员 → invalid_group")
+	_eq(st.units[iid].position, Vector2i(1, 1), "被拒后位置不变")
+	r = ActionLayer.apply_action(st, tm, {"type": "move", "seq": st.next_seq,
+		"player": 0, "actor": pid, "to": [0, 1], "args": {"group": [iid]}})
+	_ok(r["ok"], "正常 group 移动仍可用")
+	_eq(st.units[iid].position, Vector2i(1, 0), "同组按相同位移移动一次")
+
+	# ③ 践踏不能落到棋盘外
+	var st2 := _mk()
+	st2.spawn_unit("mechanical_dragon_lord", 0, Vector2i(0, 5))
+	st2.spawn_unit("elf_queen", 1, Vector2i(0, -5))
+	var tid := st2.spawn_unit("vibranium_t_rex", 0, Vector2i(0, 4))
+	var tr: UnitInstance = st2.units[tid]
+	tr.charges = 3
+	var res: Dictionary = Skills.use_skill(tr, "trex_trample", st2, {"dest": Vector2i(0, 6)})
+	_ok(not res["ok"], "践踏到棋盘外被拒")
+	_eq(tr.position, Vector2i(0, 4), "被拒后位置不变")
+	_eq(tr.charges, 3, "被拒后不扣 ○")
+
+	# ④ 荒野形态下不能召唤
+	var st3 := _mk()
+	st3.spawn_unit("mechanical_dragon_lord", 0, Vector2i(0, 5))
+	st3.spawn_unit("elf_queen", 1, Vector2i(0, -5))
+	var did := st3.spawn_unit("druid", 1, Vector2i(0, 3))
+	var dr: UnitInstance = st3.units[did]
+	dr.charges = 3
+	dr.add_status(UnitInstance.STATUS_BEAST, -1)
+	res = Skills.use_skill(dr, "druid_summon", st3, {"amount": 1})
+	_ok(not res["ok"], "荒野形态下召唤被拒")
+	_eq(dr.charges, 3, "被拒后不扣 ○")
+	dr.remove_status(UnitInstance.STATUS_BEAST)
+	res = Skills.use_skill(dr, "druid_summon", st3, {"amount": 1})
+	_ok(res["ok"], "非荒野形态可召唤")
+
+	# ⑤ 双方主将同时阵亡 → 平局
+	var st4 := _mk()
+	var b0 := st4.spawn_unit("mechanical_dragon_lord", 0, Vector2i(0, 1))
+	var b1 := st4.spawn_unit("elf_queen", 1, Vector2i(0, -1))
+	var raptor := st4.spawn_unit("self_destruct_raptor", 0, Vector2i(0, 0))
+	var tm4 := TurnManager.new(st4)
+	tm4.begin_turn()
+	st4.units[b0].hp = 1
+	st4.units[b1].hp = 1
+	var r4: Dictionary = ActionLayer.apply_action(st4, tm4, {"type": "skill", "seq": st4.next_seq,
+		"player": 0, "actor": raptor, "skill": "raptor_explode", "args": {}})
+	_ok(r4["ok"], "自爆可执行")
+	_ok(st4.game_over, "双主将阵亡 → 对局结束")
+	_eq(st4.winner, -1, "同时阵亡 → 平局 winner=-1")
+
+	# ⑥ 间接伤害要有 damaged 事件（否则画面上看不到自爆 / 引燃的伤害）
+	var st5 := _mk()
+	st5.spawn_unit("mechanical_dragon_lord", 0, Vector2i(0, 5))
+	st5.spawn_unit("elf_queen", 1, Vector2i(0, -5))
+	var rp := st5.spawn_unit("self_destruct_raptor", 0, Vector2i(0, 0))
+	var wolf := st5.spawn_unit("wolf_spirit", 1, Vector2i(1, 0))
+	var ally := st5.spawn_unit("wind_pterosaur", 0, Vector2i(0, 1))
+	var tm5 := TurnManager.new(st5)
+	tm5.begin_turn()
+	var hp_w: int = st5.units[wolf].hp
+	var r5: Dictionary = ActionLayer.apply_action(st5, tm5, {"type": "skill", "seq": st5.next_seq,
+		"player": 0, "actor": rp, "skill": "raptor_explode", "args": {}})
+	_ok(r5["ok"], "自爆可执行")
+	var dmg_targets := {}
+	var died_at := -1
+	var first_dmg := -1
+	for i in r5["events"].size():
+		var ev: Dictionary = r5["events"][i]
+		if ev["type"] == "damaged":
+			dmg_targets[int(ev["target"])] = int(ev["amount"])
+			if first_dmg < 0:
+				first_dmg = i
+		elif ev["type"] == "died" and died_at < 0:
+			died_at = i
+	_eq(dmg_targets.get(wolf, 0), 1, "相邻敌方单位有 damaged 事件（-1）")
+	_eq(dmg_targets.get(ally, 0), 1, "相邻友方单位也有 damaged 事件（引燃敌我皆伤）")
+	_eq(st5.units[wolf].hp, hp_w - 1, "事件与真实血量一致")
+	_ok(first_dmg >= 0 and (died_at < 0 or first_dmg < died_at), "damaged 事件排在 died 之前")
+	_ok(not dmg_targets.has(rp), "自爆者自身不报伤害")
 
 
 # ---------------------------------------------------------------- 汇总

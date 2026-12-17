@@ -38,19 +38,19 @@
 | test_r1（回合/部署/部署位） | 73 |
 | test_r2（移动/攻击） | 19 |
 | test_r3（技能） | 195 |
-| test_fixes（P1–P19 缺陷回归） | 470 |
+| test_fixes（P1–P20 缺陷回归） | 492 |
 | test_r4（动作层） | 129 |
 | test_serialization（R4.5 序列化/重放） | 72 |
 | test_game（开局装配层） | 130 |
 | test_view_model（视图模型） | 66 |
 | test_main_scene（场景冒烟，含布阵 / AI 托管 / 字体字形） | 95 |
-| test_ai（贪心 AI，含技能评估 / 种族阵型） | 56 |
+| test_ai（贪心 AI，含技能评估 / 种族阵型 / 推进阵型） | 72 |
 | test_narrator（战斗叙述 / 命中概率） | 40 |
 | test_fx_scene（动画 / 音效 / BGM / 结算画面冒烟） | 63 |
 | test_skill_text（技能面板文案 / 灰显原因） | 172 |
 | test_hotseat（热座本地双人） | 14 |
 | test_save_load（存档 / 读档） | 6 |
-| **合计** | **1698** |
+| **合计** | **1736** |
 
 运行：`godot --headless --path . --script res://tests/<file>.gd`
 

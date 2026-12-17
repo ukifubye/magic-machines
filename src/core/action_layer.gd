@@ -27,6 +27,7 @@ static func apply_action(state: BattleState, tm: TurnManager, action: Dictionary
 	var err := _precheck(state, action)
 	if err == "":
 		var events: Array = []
+		var hp_before := _hp_snapshot(state)
 		match str(action.get("type", "")):
 			"move":
 				err = _do_move(state, tm, action, events)
@@ -41,9 +42,50 @@ static func apply_action(state: BattleState, tm: TurnManager, action: Dictionary
 			_:
 				err = "bad_args"
 		if err == "":
+			_append_indirect_damage(hp_before, events, action)
 			_finish(state, events)
 			return {"ok": true, "error": "", "events": events}
 	return {"ok": false, "error": err, "events": []}
+
+
+## 动作前的血量快照：id -> [实例, hp]。事件补全只读它，不改状态。
+static func _hp_snapshot(state: BattleState) -> Dictionary:
+	var snap := {}
+	for id in state.units:
+		var inst: UnitInstance = state.units[id]
+		snap[id] = [inst, inst.hp]
+	return snap
+
+
+## 间接伤害（引燃 / 燃烧弹波及 / 践踏 / 震地波 / 流血等）规则层已经结算，
+## 但没有对应的 damaged 事件，表现层就看不到伤害。这里按血量差补发：
+## 已有 damaged 事件的目标不重复报；技能发动者自身的血量变化是技能代价（叶木降林），不算伤害。
+## 补发的事件放在第一个 died 之前，让画面先飘字再淡出。
+static func _append_indirect_damage(hp_before: Dictionary, events: Array, action: Dictionary) -> void:
+	var reported := {}
+	for ev in events:
+		if str(ev.get("type", "")) == "damaged":
+			reported[int(ev["target"])] = true
+	var actor := int(action.get("actor", -1)) if str(action.get("type", "")) == "skill" else -1
+	var extra: Array = []
+	var ids: Array = hp_before.keys()
+	ids.sort()
+	for id in ids:
+		if reported.has(id) or id == actor:
+			continue
+		var inst: UnitInstance = hp_before[id][0]
+		var loss: int = int(hp_before[id][1]) - maxi(inst.hp, 0)
+		if loss > 0:
+			extra.append({"type": "damaged", "target": id, "amount": loss, "indirect": true})
+	if extra.is_empty():
+		return
+	var at := events.size()
+	for i in events.size():
+		if str(events[i].get("type", "")) == "died":
+			at = i
+			break
+	for j in extra.size():
+		events.insert(at + j, extra[j])
 
 
 # ---------------------------------------------------------------- 只读校验
@@ -127,9 +169,13 @@ static func _group_of(state: BattleState, actor: UnitInstance, action: Dictionar
 		return [actor]
 	var g := UnitData.share_group(actor.unit_id)
 	var group: Array = [actor]
+	var seen := {actor.id: true}
 	for m in members:
 		if m.id == actor.id:
 			continue
+		if seen.has(m.id):
+			return null   # 重复成员：否则同一单位会被位移 / 攻击两次
+		seen[m.id] = true
 		if g.is_empty() or UnitData.share_group(m.unit_id) != g:
 			return null
 		if m.owner != actor.owner or m.has_status(UnitInstance.STATUS_STUN):
@@ -509,5 +555,7 @@ static func _finish(state: BattleState, events: Array) -> void:
 		return
 	state.game_over = true
 	# 2 人局可直接推胜者；多人模式同时阵亡的规则未定，留 -1 由上层裁定
-	state.winner = (1 - loser) if state.players.size() == 2 else -1
+	# 双方主将同时阵亡 = 平局（winner=-1，结算画面有对应分支）
+	var both_dead: bool = state.players.size() == 2 and not state.is_boss_alive(0) and not state.is_boss_alive(1)
+	state.winner = (1 - loser) if (state.players.size() == 2 and not both_dead) else -1
 	events.append({"type": "game_over", "loser": loser, "winner": state.winner})

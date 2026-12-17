@@ -269,6 +269,8 @@ static func _trex_trample(unit: UnitInstance, state: BattleState, args: Dictiona
 	var dest = _vec_arg(args, "dest")
 	if dest == null:
 		return {"ok": false, "error": "缺少目标格"}
+	if not HexGrid.is_in_radius(dest):
+		return {"ok": false, "error": "终点在棋盘外"}
 	if not HexGrid.same_line(unit.position, dest):
 		return {"ok": false, "error": "必须直线移动"}
 	var d: int = HexGrid.distance(unit.position, dest)
@@ -351,8 +353,10 @@ static func _factory_produce(unit: UnitInstance, state: BattleState, args: Dicti
 
 
 ## 野兽召唤：消耗 X○，在相邻空位召唤 X 只狼灵（场上总数不超过 3 只）。
-## TODO(R3)：荒野形态下不可召唤。
+## 荒野形态下不可召唤（卡面：在非荒野形态下）。
 static func _druid_summon(unit: UnitInstance, state: BattleState, args: Dictionary) -> Dictionary:
+	if unit.has_status(UnitInstance.STATUS_BEAST):
+		return {"ok": false, "error": "荒野形态下不能召唤"}
 	var x: int = _int_arg(args, "amount", 0)
 	if x <= 0:
 		return {"ok": false, "error": "数量无效"}

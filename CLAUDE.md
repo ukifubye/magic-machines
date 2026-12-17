@@ -32,7 +32,7 @@ for t in test_all test_r1 test_r2 test_r3 test_fixes test_r4 \
 done
 ```
 
-期望 98 / 73 / 19 / 195 / 470 / 129 / 72 / 130 / 66 / 95 / 56 / 40 / 63 / 172，合计 **1678**。
+期望 98 / 73 / 19 / 195 / 492 / 129 / 72 / 130 / 66 / 95 / 72 / 40 / 63 / 172，合计 **1716**。
 
 > macOS 没有 `timeout` 命令；`godot` 出致命错误时会弹模态框并无限挂起，建议用
 > `perl -e 'alarm shift; exec @ARGV' 300 godot ...` 兜底。

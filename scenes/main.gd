@@ -17,6 +17,8 @@ const Deployment = preload("res://src/core/deployment.gd")
 const ViewModel = preload("res://src/render/view_model.gd")
 const BattleAI = preload("res://src/ai/battle_ai.gd")
 const BattleState = preload("res://src/core/battle_state.gd")
+const Stats = preload("res://src/core/stats.gd")
+const UnitInstance = preload("res://src/core/unit_instance.gd")
 const Narrator = preload("res://src/render/narrator.gd")
 const BattleFx = preload("res://scenes/battle_fx.gd")
 const SkillText = preload("res://src/render/skill_text.gd")
@@ -1607,10 +1609,21 @@ func _refresh_unit_card() -> void:
 	# 底部一行：战斗期给实时数值（生命/充能），布阵期给卡面静态三维
 	var live := "生命 %d · 攻击 %d · 移动 %d" % [int(data.get("hp", 0)), int(data.get("attack", 0)), int(data.get("move", 0))]
 	if _phase == PHASE_BATTLE and _game != null:
-		for u in _game.state.units.values():
-			if str(u.unit_id) == uid:
-				live = "当前 生命 %d/%d · 充能 %d/%d" % [u.hp, u.max_hp(), u.charges, BattleState.MAX_CHARGES]
-				break
+		# 优先显示选中的那一只（场上可能有多只同名单位），否则取第一只同名单位
+		var shown: UnitInstance = null
+		if _game.state.units.has(_selected) and str(_game.state.units[_selected].unit_id) == uid:
+			shown = _game.state.units[_selected]
+		else:
+			for u in _game.state.units.values():
+				if str(u.unit_id) == uid:
+					shown = u
+					break
+		if shown != null:
+			var eff: int = Stats.effective_move(shown, _game.state)
+			var base: int = shown.base_move()
+			# 有效移速与卡面不同（传送门加速领域 / 鼓舞之歌 / 中毒等）时点明，避免"卡面 1 却走 2 格"的困惑
+			var mv := "移动 %d" % eff if eff == base else "移动 %d（卡面 %d）" % [eff, base]
+			live = "当前 生命 %d/%d · 充能 %d/%d · %s" % [shown.hp, shown.max_hp(), shown.charges, BattleState.MAX_CHARGES, mv]
 	_card_live.text = live
 	_card_panel.visible = true
 
@@ -2990,6 +3003,11 @@ func _run_ai_turn() -> void:
 		if not r["ok"]:
 			# AI 与动作层口径不一致是缺陷，不重试，直接把回合交还
 			_log("AI 动作被拒：%s" % _error_text(str(r["error"])))
+			# 兜底：改发 end_turn，否则 current_player 仍是 AI，对局永久卡死
+			var fb: Dictionary = {"type": "end_turn", "seq": _game.state.next_seq, "player": AI_PLAYER}
+			var fr: Dictionary = _game.apply(fb)
+			if fr["ok"]:
+				_play_events(fr["events"])
 			break
 		_log("AI：" + Narrator.describe(r["events"], _names))
 		_play_events(r["events"])

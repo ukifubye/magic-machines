@@ -43,7 +43,7 @@ src/
   render/        表现层（棋盘布局 / 视图模型）
   ai/            AI 对手（v4：24 技能全量 + 战术 + 种族阵型）
 scenes/          场景（完整可玩：标题选阵营/布阵/战斗/AI 托管/3D 模型/德鲁伊变形）
-tests/           无头测试（14 套，共 1678 项断言）
+tests/           无头测试（14 套，共 1716 项断言）
 assets/audio/    背景音乐（scripts/gen_bgm.py 合成，无外部素材）
 scripts/         生成脚本（字体子集 / BGM / 贴图）
 docs/            项目文档（见 docs/README.md 索引）
