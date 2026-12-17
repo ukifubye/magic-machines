@@ -1,6 +1,6 @@
 # 项目目标与开发计划
 
-> 机械魔法战棋电子化 · Godot 4.7.2 / GDScript · GitHub: ukifubye/magic-machines（私有）
+> 机械魔法战棋电子化 · Godot 4.7.2 / GDScript · GitHub: ukifubye/magic-machines（public）
 >
 > **当前停点与下一步做法见 [handoff.md](handoff.md)。**
 
@@ -26,6 +26,7 @@
 | R4 动作层 | ✅ 完成 | R4.1–R4.5 全部落地：统一入口 + 前置校验 + 五类动作 + 胜负接线 + 状态序列化/重放 |
 | R5 表现层 | ✅ 完成 | 可玩界面：标题选阵营/布阵/选中高亮/移动/攻击/技能/回合；16 单位 Tripo3D 模型 + 德鲁伊变形 |
 | R6 联网 | ⏳ 待做 | WebSocket 中转（房间/座位/动作序号/广播/历史补发） |
+| R7 移动端适配 | ⏳ 待做 | 触摸手势（单指平移/双指缩放/点击选择）+ UI 触屏化 + 性能降载（详见 todo T5） |
 
 > 动作层已收口五类动作，唯一状态变更入口成立；契约与分步验收见 [action-layer.md](action-layer.md)。
 
@@ -47,7 +48,9 @@
 | test_narrator（战斗叙述 / 命中概率） | 40 |
 | test_fx_scene（动画 / 音效 / BGM / 结算画面冒烟） | 63 |
 | test_skill_text（技能面板文案 / 灰显原因） | 172 |
-| **合计** | **1678** |
+| test_hotseat（热座本地双人） | 14 |
+| test_save_load（存档 / 读档） | 6 |
+| **合计** | **1698** |
 
 运行：`godot --headless --path . --script res://tests/<file>.gd`
 
