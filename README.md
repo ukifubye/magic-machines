@@ -2,6 +2,12 @@
 
 原创六边形战棋桌游的电子游戏版。目标形态：单机对战 + 联网对战。
 
+## 在线试玩
+
+浏览器直接玩（无需下载）：**https://ukifubye.github.io/magic-machines/**
+
+> 每次 `git push main` 自动重新构建部署（GitHub Actions）。
+
 ## 核心设计决定
 
 | 项目 | 决定 |
