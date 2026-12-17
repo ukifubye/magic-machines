@@ -62,6 +62,7 @@ const MODEL_FRONT_YAW_OVERRIDE := {
 
 var _my_race := UnitData.RACE_DRAGON   # 玩家阵营，标题界面选择
 var _quick_mode := false              # 快速模式：6 选 4，更快一局
+var _game_mode := "ai"                # ai / hotseat / online（标题菜单选择）
 
 ## 玩家 1 由 `BattleAI` 托管。每步之间留间隔，否则一回合瞬间打完看不清。
 const AI_PLAYER := 1
@@ -228,6 +229,7 @@ func _ready() -> void:
 	_title.build(_make_ghost_button)
 	_title.faction_chosen.connect(_start_from_title)
 	_title.rules_toggled.connect(_toggle_rules)
+	_title.quit_requested.connect(_on_quit)
 	_show_title()
 
 
@@ -1531,14 +1533,23 @@ func _new_seed() -> int:
 	return int(Time.get_ticks_usec() / 1000) % SEED_RANGE
 
 
-func _start_from_title(race: String = UnitData.RACE_DRAGON) -> void:
+func _start_from_title(race: String = UnitData.RACE_DRAGON, mode: String = "ai") -> void:
 	_my_race = race
+	_game_mode = mode
+	_ai_enabled = mode != "hotseat"   # 热座下不托管，双方都是人（任务3补全）
 	_title.layer.visible = false
 	_hud_root.visible = true
 	_restart_button.visible = true
 	_to_title_button.visible = true
 	_sound_button.visible = true
 	_start_new_game()
+
+
+func _on_quit() -> void:
+	if OS.has_feature("web"):
+		OS.alert("Web 版请直接关闭浏览器标签页", "退出游戏")
+	else:
+		get_tree().quit()
 
 
 func _toggle_rules() -> void:

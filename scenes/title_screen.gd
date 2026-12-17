@@ -7,8 +7,9 @@ extends Node
 const UnitData = preload("res://src/core/unit_data.gd")
 const UiKit = preload("res://scenes/ui_kit.gd")
 
-signal faction_chosen(race: String)
+signal faction_chosen(race: String, mode: String)
 signal rules_toggled
+signal quit_requested
 
 var layer: CanvasLayer
 var panel: VBoxContainer
@@ -17,6 +18,12 @@ var rules_panel: PanelContainer
 var font: Font = null
 
 var _ghost_factory: Callable
+var _menu: PanelContainer = null    # hover 水晶展开的菜单
+var _menu_box: VBoxContainer = null # 菜单按钮列表
+var _crystal_hit: Control = null    # 水晶 hover 命中区
+var _close_tween: Tween = null
+var _menu_level := "main"           # main / mode / race
+var _pending_mode := ""             # ai / hotseat / online
 
 # 标题画面视觉规范（改这里之前先读）：
 #   ① 单一焦点：「标题 + 晶石」居中最亮、对比最高；立绘是氛围层（压暗、底部渐隐进背景）；
@@ -63,23 +70,24 @@ func build(ghost_factory: Callable) -> void:
 	layer.add_child(panel)
 
 	panel.add_child(_make_title_text())
-	panel.add_child(UiKit.vspace(4))
-	panel.add_child(UiKit.label("机 械 魔 法 战 棋", 15, UiKit.TITLE_TEXT_DIM))
+	panel.add_child(UiKit.vspace(6))
+	panel.add_child(_make_cn_title_text())
 	# 世界观一句话：作为标题组的「副标 tagline」紧贴在标题下方（自上而下读：名字 → 讲什么 → 晶石 → 选边）
 	panel.add_child(UiKit.vspace(8))
 	panel.add_child(UiKit.label(
-		"时空裂隙开启，能源枯竭的机械龙族闯入精灵世界，争夺那能提供无限能源的魔法晶石。",
+		"时空裂隙开启，能源枯竭的机械龙族闯入精灵世界，\n争夺那能提供无限能源的魔法晶石。",
 		13, UiKit.TITLE_TEXT_FAINT))
 
-	# 晶石：竖六边形晶体 + 呼吸光晕（规范见 sketches/002-soft-fusion/index.html）
-	panel.add_child(UiKit.vspace(14))
+	# 晶石：即梦魔法水晶 + hover 展开菜单（水晶是「镇场」焦点，菜单从水晶下方展开）
+	panel.add_child(UiKit.vspace(44))
 	var gem_wrap := Control.new()
 	gem_wrap.custom_minimum_size = Vector2(0, 150)
 	gem_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	gem_wrap.clip_contents = false
 	panel.add_child(gem_wrap)
 
 	var gem_h := 150.0
-	var gem_w := gem_h * 3.0 / 4.0              # 112.5：即梦水晶 3:4（原程序化六边形是 90:128）
+	var gem_w := gem_h * 3.0 / 4.0              # 112.5：即梦水晶 3:4
 	var halo_side := gem_h * 260.0 / 128.0      # 304.7：光晕与晶石同比例
 	var halo := _make_centered_tex("res://assets/ui/crystal_halo.png", halo_side, halo_side)
 	halo.pivot_offset = Vector2(halo_side, halo_side) * 0.5
@@ -90,58 +98,56 @@ func build(ghost_factory: Callable) -> void:
 	gem_wrap.add_child(halo)
 	gem_wrap.add_child(_make_centered_tex("res://assets/ui/crystal.png", gem_w, gem_h))
 
-	# 呼吸动画：scale 0.96↔1.04、透明度 0.8↔1.0，4s 一循环（样稿 @keyframes breathe）
+	# 呼吸动画：scale 0.96↔1.04、透明度 0.8↔1.0，4s 一循环
 	var breathe := halo.create_tween().set_loops().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 	breathe.tween_property(halo, "scale", Vector2(1.04, 1.04), 2.0).from(Vector2(0.96, 0.96))
 	breathe.parallel().tween_property(halo, "modulate:a", 1.0, 2.0).from(0.8)
 	breathe.tween_property(halo, "scale", Vector2(0.96, 0.96), 2.0)
 	breathe.parallel().tween_property(halo, "modulate:a", 0.8, 2.0)
 
-	# 选择组：细分隔线 + 小标 → 两个阵营按钮
-	panel.add_child(UiKit.vspace(12))
-	panel.add_child(UiKit.divider("选 择 你 的 阵 营"))
-	panel.add_child(UiKit.vspace(14))
+	# 水晶 hover 命中区：覆盖水晶 + 余量，鼠标移入展开菜单
+	_crystal_hit = Control.new()
+	_crystal_hit.mouse_filter = Control.MOUSE_FILTER_STOP
+	_crystal_hit.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	_crystal_hit.set_anchors_preset(Control.PRESET_CENTER)
+	_crystal_hit.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_crystal_hit.grow_vertical = Control.GROW_DIRECTION_BOTH
+	_crystal_hit.offset_left = -80.0
+	_crystal_hit.offset_right = 80.0
+	_crystal_hit.offset_top = -90.0
+	_crystal_hit.offset_bottom = 90.0
+	_crystal_hit.mouse_entered.connect(_on_hub_enter)
+	_crystal_hit.mouse_exited.connect(_schedule_menu_close)
+	gem_wrap.add_child(_crystal_hit)
 
-	var btns := HBoxContainer.new()
-	btns.alignment = BoxContainer.ALIGNMENT_CENTER
-	btns.add_theme_constant_override("separation", 28)
-	panel.add_child(btns)
+	# 菜单：深色卡片，从水晶下方展开（锚定 gem_wrap 顶部中心，offset_top 落到水晶下方）
+	_menu = PanelContainer.new()
+	_menu.set_anchors_preset(Control.PRESET_CENTER)
+	_menu.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_menu.grow_vertical = Control.GROW_DIRECTION_BOTH
+	_menu.offset_left = -180.0
+	_menu.offset_right = 180.0
+	_menu.mouse_filter = Control.MOUSE_FILTER_STOP
+	_menu.mouse_entered.connect(_on_hub_enter)
+	_menu.mouse_exited.connect(_schedule_menu_close)
+	var mstyle := StyleBoxFlat.new()
+	mstyle.bg_color = Color(0.05, 0.06, 0.09, 0.97)
+	mstyle.border_color = Color(0.32, 0.38, 0.48, 0.85)
+	mstyle.set_border_width_all(1)
+	mstyle.set_corner_radius_all(10)
+	mstyle.content_margin_left = 12.0
+	mstyle.content_margin_right = 12.0
+	mstyle.content_margin_top = 10.0
+	mstyle.content_margin_bottom = 10.0
+	_menu.add_theme_stylebox_override("panel", mstyle)
+	_menu.visible = false
+	_menu.modulate.a = 0.0
+	gem_wrap.add_child(_menu)
 
-	# 机械龙族：菱形棱角贴图；hover 提亮 + 冷青外发光（gen_title_assets.py 生成的三态贴图）
-	var dragon := _make_faction_button("机械龙族", "MECHANICAL DRAGONS", Vector2(250, 104),
-		Color(0.87, 0.96, 0.98), Color(0.55, 0.80, 0.88))
-	dragon.add_theme_stylebox_override("normal", _btn_tex("res://assets/ui/btn_dragon.png"))
-	dragon.add_theme_stylebox_override("hover", _btn_tex("res://assets/ui/btn_dragon_hover.png"))
-	dragon.add_theme_stylebox_override("pressed", _btn_tex("res://assets/ui/btn_dragon_pressed.png"))
-	dragon.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
-	dragon.pressed.connect(faction_chosen.emit.bind(UnitData.RACE_DRAGON))
-	btns.add_child(dragon)
-
-	# 魔法精灵族：圆润胶囊（圆角 48）+ 暖金描边与柔光
-	var elf := _make_faction_button("魔法精灵族", "MAGICAL ELVES", Vector2(250, 96),
-		Color(0.97, 0.92, 0.81), Color(0.80, 0.66, 0.34))
-	var esb := StyleBoxFlat.new()
-	esb.bg_color = Color(0.12, 0.16, 0.10, 0.96)
-	esb.border_color = Color(0.54, 0.48, 0.24)
-	esb.set_border_width_all(1)
-	esb.set_corner_radius_all(48)
-	esb.shadow_color = Color(UiKit.TITLE_GOLD, 0.16)
-	esb.shadow_size = 12
-	elf.add_theme_stylebox_override("normal", esb)
-	var esb_h: StyleBoxFlat = esb.duplicate()
-	esb_h.bg_color = Color(0.18, 0.24, 0.14, 0.98)
-	esb_h.border_color = Color(0.90, 0.76, 0.44)
-	esb_h.shadow_color = Color(UiKit.TITLE_GOLD, 0.42)
-	esb_h.shadow_size = 18
-	elf.add_theme_stylebox_override("hover", esb_h)
-	var esb_p: StyleBoxFlat = esb.duplicate()
-	esb_p.bg_color = Color(0.10, 0.13, 0.08, 0.98)
-	esb_p.border_color = Color(0.70, 0.60, 0.34)
-	esb_p.shadow_color = Color(UiKit.TITLE_GOLD, 0.10)
-	elf.add_theme_stylebox_override("pressed", esb_p)
-	elf.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
-	elf.pressed.connect(faction_chosen.emit.bind(UnitData.RACE_ELF))
-	btns.add_child(elf)
+	_menu_box = VBoxContainer.new()
+	_menu_box.add_theme_constant_override("separation", 6)
+	_menu.add_child(_menu_box)
+	_refresh_menu()
 
 	# ⑤ 次级工具条（右上角）：玩法说明。不属于「选阵营」的主决策路径，放角落、12px 弱色。
 	#    快速模式不在这里 —— 它是开局布阵的选项，挪到布阵界面（见 _build_ui 里的 _quick_toggle）。
@@ -199,6 +205,194 @@ func build(ghost_factory: Callable) -> void:
 	rv.add_child(close)
 
 
+## ── 标题菜单：hover 水晶展开，层级 main → mode → race ─────────────────────────
+
+func _refresh_menu() -> void:
+	if _menu_box == null:
+		return
+	for c in _menu_box.get_children():
+		c.queue_free()
+	match _menu_level:
+		"main":
+			_menu_box.add_child(_menu_button("新建游戏", "", true, _on_menu_new))
+			_menu_box.add_child(_menu_button("载入游戏", "开发中", false, _on_menu_placeholder))
+			_menu_box.add_child(_menu_button("设置", "开发中", false, _on_menu_placeholder))
+			_menu_box.add_child(_menu_button("退出游戏", "", true, _on_menu_quit))
+		"mode":
+			_menu_box.add_child(_menu_button("人机模式", "", true, _on_mode_pick.bind("ai"), "res://assets/ui/icon_ai.png"))
+			_menu_box.add_child(_menu_button("热座模式", "", true, _on_mode_pick.bind("hotseat"), "res://assets/ui/icon_hotseat.png"))
+			_menu_box.add_child(_menu_button("联机模式（开发中）", "", false, _on_menu_placeholder, "res://assets/ui/icon_online.png"))
+			_menu_box.add_child(_menu_button("‹ 返回", "", true, _on_menu_back))
+		"race":
+			_menu_box.add_child(_race_row())
+			_menu_box.add_child(_menu_button("‹ 返回", "", true, _on_menu_back))
+
+
+func _on_menu_new() -> void:
+	_menu_level = "mode"
+	_refresh_menu()
+
+
+func _on_mode_pick(mode: String) -> void:
+	_pending_mode = mode
+	_menu_level = "race"
+	_refresh_menu()
+
+
+func _on_menu_back() -> void:
+	if _menu_level == "mode":
+		_menu_level = "main"
+	elif _menu_level == "race":
+		_menu_level = "mode"
+	_refresh_menu()
+
+
+func _on_menu_placeholder() -> void:
+	# 占位：载入 / 设置 / 联机 在后续里程碑补齐
+	pass
+
+
+func _on_menu_quit() -> void:
+	quit_requested.emit()
+
+
+func _on_hub_enter() -> void:
+	if _close_tween != null and _close_tween.is_valid():
+		_close_tween.kill()
+	_set_menu_open(true)
+
+
+func _schedule_menu_close() -> void:
+	if _close_tween != null and _close_tween.is_valid():
+		_close_tween.kill()
+	_close_tween = create_tween()
+	_close_tween.tween_interval(0.2)
+	_close_tween.tween_callback(_do_close_check)
+
+
+func _do_close_check() -> void:
+	var mp := Vector2.ZERO
+	if _menu != null:
+		mp = _menu.get_viewport().get_mouse_position()
+	var over_hit := _crystal_hit != null and _crystal_hit.get_global_rect().has_point(mp)
+	var over_menu := _menu != null and _menu.visible and _menu.get_global_rect().has_point(mp)
+	if not over_hit and not over_menu:
+		_set_menu_open(false)
+
+
+func _set_menu_open(open: bool) -> void:
+	if _menu == null:
+		return
+	if open:
+		_menu.visible = true
+		var t := create_tween().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+		t.tween_property(_menu, "modulate:a", 1.0, 0.16)
+	else:
+		var t := create_tween().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
+		t.tween_property(_menu, "modulate:a", 0.0, 0.12)
+		t.tween_callback(func() -> void: _menu.visible = false)
+
+
+## 菜单通用按钮：主标 + 可选副标，深色卡片 + 晶石紫 hover。
+func _menu_button(cn: String, sub: String, enabled: bool, cb: Callable, icon: String = "") -> Button:
+	var b := Button.new()
+	b.focus_mode = Control.FOCUS_NONE
+	b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	b.custom_minimum_size = Vector2(0, 40)
+	b.disabled = not enabled
+	# 行布局：图标（可选）在左，文字列在右
+	var row := HBoxContainer.new()
+	row.set_anchors_preset(Control.PRESET_FULL_RECT)
+	row.offset_left = 0.0
+	row.offset_right = 0.0
+	row.offset_top = 0.0
+	row.offset_bottom = 0.0
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 10)
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	b.add_child(row)
+	if icon != "":
+		var ic := TextureRect.new()
+		ic.texture = load(icon)
+		ic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		ic.custom_minimum_size = Vector2(26, 26)
+		ic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		ic.modulate = Color(0.86, 0.90, 0.94) if enabled else Color(0.45, 0.48, 0.52)
+		row.add_child(ic)
+	var box := VBoxContainer.new()
+	box.alignment = BoxContainer.ALIGNMENT_CENTER
+	box.add_theme_constant_override("separation", 0)
+	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	box.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	row.add_child(box)
+	var fg := Color(0.90, 0.93, 0.96) if enabled else Color(0.46, 0.49, 0.53)
+	box.add_child(UiKit.label(cn, 18, fg))
+	if sub != "":
+		box.add_child(UiKit.label(sub, 11, Color(0.55, 0.58, 0.62)))
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(1, 1, 1, 0.03)
+	sb.border_color = Color(0.40, 0.46, 0.55, 0.4)
+	sb.set_border_width_all(1)
+	sb.set_corner_radius_all(8)
+	sb.content_margin_left = 10.0
+	sb.content_margin_right = 10.0
+	sb.content_margin_top = 6.0
+	sb.content_margin_bottom = 6.0
+	b.add_theme_stylebox_override("normal", sb)
+	if enabled:
+		var hov: StyleBoxFlat = sb.duplicate()
+		hov.bg_color = Color(1, 1, 1, 0.09)
+		hov.border_color = Color(UiKit.TITLE_VIOLET, 0.85)
+		b.add_theme_stylebox_override("hover", hov)
+	b.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+	if enabled:
+		b.pressed.connect(cb)
+	_wire_hover_motion(b)
+	return b
+
+
+## 种族选择行：两个阵营按钮（复用原菱形 / 椭圆样式），确认后发 faction_chosen(race, mode)。
+func _race_row() -> HBoxContainer:
+	var hb := HBoxContainer.new()
+	hb.alignment = BoxContainer.ALIGNMENT_CENTER
+	hb.add_theme_constant_override("separation", 10)
+
+	var dragon := _make_faction_button("机械龙族", "", Vector2(150, 64),
+		Color(0.87, 0.96, 0.98), Color(0.55, 0.80, 0.88))
+	dragon.add_theme_stylebox_override("normal", _btn_tex("res://assets/ui/btn_dragon.png"))
+	dragon.add_theme_stylebox_override("hover", _btn_tex("res://assets/ui/btn_dragon_hover.png"))
+	dragon.add_theme_stylebox_override("pressed", _btn_tex("res://assets/ui/btn_dragon_pressed.png"))
+	dragon.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+	dragon.pressed.connect(faction_chosen.emit.bind(UnitData.RACE_DRAGON, _pending_mode))
+	hb.add_child(dragon)
+
+	var elf := _make_faction_button("魔法精灵族", "", Vector2(150, 60),
+		Color(0.97, 0.92, 0.81), Color(0.80, 0.66, 0.34))
+	var esb := StyleBoxFlat.new()
+	esb.bg_color = Color(0.12, 0.16, 0.10, 0.96)
+	esb.border_color = Color(0.54, 0.48, 0.24)
+	esb.set_border_width_all(1)
+	esb.set_corner_radius_all(24)
+	esb.shadow_color = Color(UiKit.TITLE_GOLD, 0.16)
+	esb.shadow_size = 12
+	elf.add_theme_stylebox_override("normal", esb)
+	var esb_h: StyleBoxFlat = esb.duplicate()
+	esb_h.bg_color = Color(0.18, 0.24, 0.14, 0.98)
+	esb_h.border_color = Color(0.90, 0.76, 0.44)
+	esb_h.shadow_color = Color(UiKit.TITLE_GOLD, 0.42)
+	esb_h.shadow_size = 18
+	elf.add_theme_stylebox_override("hover", esb_h)
+	var esb_p: StyleBoxFlat = esb.duplicate()
+	esb_p.bg_color = Color(0.10, 0.13, 0.08, 0.98)
+	esb_p.border_color = Color(0.70, 0.60, 0.34)
+	esb_p.shadow_color = Color(UiKit.TITLE_GOLD, 0.10)
+	elf.add_theme_stylebox_override("pressed", esb_p)
+	elf.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+	elf.pressed.connect(faction_chosen.emit.bind(UnitData.RACE_ELF, _pending_mode))
+	hb.add_child(elf)
+	return hb
+
+
 ## 标题字：逐字染成「冷青 → 近白 → 暖金」渐变（Label 只能单色；Label 着色器会按单个字形
 ## 平铺，所以用 BBCode 逐字上色最稳），加轻微暗色投影保证任何背景上可读。
 func _make_title_text() -> RichTextLabel:
@@ -228,6 +422,42 @@ func _make_title_text() -> RichTextLabel:
 	rt.add_theme_color_override("font_shadow_color", Color(0.0, 0.0, 0.0, 0.55))
 	rt.add_theme_constant_override("shadow_offset_x", 0)
 	rt.add_theme_constant_override("shadow_offset_y", 3)
+	rt.text = bb
+	return rt
+
+
+## 中文主标题：与英文同级 —— 字号接近、反向渐变（暖金→白→冷青），加粗 + 投影，形成对称呼应。
+func _make_cn_title_text() -> RichTextLabel:
+	var words := "机 械 魔 法 战 棋"
+	var n := words.length()
+	var mid := Color(0.95, 0.94, 0.90)
+	var bb := "[center]"
+	for i in n:
+		var ch := words[i]
+		if ch == " ":
+			bb += " "
+			continue
+		var t := float(i) / float(max(n - 1, 1))
+		# 暖金 → 白 → 冷青（与英文「冷青→白→暖金」反向，形成对称）
+		var c := UiKit.TITLE_GOLD.lerp(mid, t / 0.5) if t < 0.5 else mid.lerp(UiKit.TITLE_CYAN, (t - 0.5) / 0.5)
+		bb += "[color=#%s]%s[/color]" % [c.to_html(false), ch]
+	bb += "[/center]"
+
+	var rt := RichTextLabel.new()
+	rt.bbcode_enabled = true
+	rt.fit_content = true
+	rt.scroll_active = false
+	rt.autowrap_mode = TextServer.AUTOWRAP_OFF
+	rt.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	if font != null:
+		var fv := FontVariation.new()
+		fv.base_font = font
+		fv.variation_embolden = 0.55
+		rt.add_theme_font_override("normal_font", fv)
+	rt.add_theme_font_size_override("normal_font_size", 48)
+	rt.add_theme_color_override("font_shadow_color", Color(0.0, 0.0, 0.0, 0.55))
+	rt.add_theme_constant_override("shadow_offset_x", 0)
+	rt.add_theme_constant_override("shadow_offset_y", 2)
 	rt.text = bb
 	return rt
 
