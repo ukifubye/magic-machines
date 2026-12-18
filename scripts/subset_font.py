@@ -37,39 +37,48 @@ s.subset(font)
 subset.save_font(font, out, opts)
 print("子集字符数:", len(TTFont(out).getBestCmap()))
 
-# ── 注入 ↶(U+21B6)/↺(U+21BA)：Noto Sans SC 无这些「撤销」符号字形，从 DejaVu Sans（OFL）抠进来。
-# DejaVu 源字体放 /tmp/mm_font/（不入库）；找不到就跳过（撤销图标会退回引擎默认字体）。
+# ── 注入 Noto Sans SC 没有的字形（撤销符号 ↶/↺ 来自 DejaVu、⎌ 来自 Noto Sans Symbols），都是 OFL。
+# 源字体放 /tmp/mm_font/（不入库）；找不到就跳过（图标会退回引擎默认字体）。
 import os
-_DEJAVU = "/tmp/mm_font/dejavu_sans/dejavu-sans-ttf-2.37/ttf/DejaVuSans.ttf"
-if os.path.exists(_DEJAVU):
-    _tmp = "/tmp/mm_font/_undo_symbols.ttf"
+
+
+def _inject_from(src_font, unicodes):
+    if not os.path.exists(src_font):
+        return
+    tmp = "/tmp/mm_font/_inject_tmp.ttf"
     o2 = subset.Options()
     o2.layout_features = ["*"]
     o2.name_IDs = ["*"]
     o2.notdef_outline = True
-    f2 = subset.load_font(_DEJAVU, o2)
+    f2 = subset.load_font(src_font, o2)
     s2 = subset.Subsetter(o2)
-    s2.populate(unicodes=[0x21B6, 0x21BA])
+    s2.populate(unicodes=list(unicodes))
     s2.subset(f2)
-    subset.save_font(f2, _tmp, o2)
+    subset.save_font(f2, tmp, o2)
     base = TTFont(out)
-    sym = TTFont(_tmp)
+    sym = TTFont(tmp)
     sym_cmap = sym.getBestCmap()
     _ = base["glyf"].glyphs
     _ = sym["glyf"].glyphs
     _ = base["hmtx"].metrics
     _ = sym["hmtx"].metrics
     order = base.getGlyphOrder()
-    for _cp in (0x21B6, 0x21BA):
-        _g = sym_cmap[_cp]
-        base["glyf"].glyphs[_g] = sym["glyf"].glyphs[_g]
-        base["hmtx"].metrics[_g] = sym["hmtx"].metrics[_g]
-        for _t in base["cmap"].tables:
-            if _t.isUnicode():
-                _t.cmap[_cp] = _g
-        if _g not in order:
-            order.append(_g)
+    for cp in unicodes:
+        if cp not in sym_cmap:
+            continue
+        g = sym_cmap[cp]
+        base["glyf"].glyphs[g] = sym["glyf"].glyphs[g]
+        base["hmtx"].metrics[g] = sym["hmtx"].metrics[g]
+        for t in base["cmap"].tables:
+            if t.isUnicode():
+                t.cmap[cp] = g
+        if g not in order:
+            order.append(g)
     base.setGlyphOrder(order)
     base["maxp"].numGlyphs = len(order)
     base.save(out)
-    print("已注入 ↶/↺，最终字符数:", len(TTFont(out).getBestCmap()))
+
+
+_inject_from("/tmp/mm_font/dejavu_sans/dejavu-sans-ttf-2.37/ttf/DejaVuSans.ttf", {0x21B6, 0x21BA})
+_inject_from("/tmp/mm_font/NotoSansSymbols.ttf", {0x238C})
+print("最终字符数:", len(TTFont(out).getBestCmap()))

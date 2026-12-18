@@ -144,6 +144,10 @@ var _pieces: Dictionary = {}         # instance_id -> Node3D
 var _hud_label: Label
 var _log_label: RichTextLabel
 var _log_scroll: ScrollContainer
+var _log_card: PanelContainer = null    # 日志卡片（背景半透明，可展开）
+var _log_expand_btn: Button = null      # ▼ 展开日志
+var _log_collapse_btn: Button = null    # ▲ 折叠日志
+var _log_expanded := false              # 日志是否展开（4 行 / 10 行）
 var _turn_button: Button
 var _start_button: Button
 var _skill_panel: HBoxContainer
@@ -222,6 +226,7 @@ var _confirm_panel: PanelContainer = null  # 删除存档的确认弹窗
 var _confirm_title: Label = null
 var _confirm_msg: Label = null
 var _confirm_pending_path := ""  # 待删除的存档路径
+var _menu_panel: PanelContainer = null  # Esc 弹出菜单（重开/保存/返回/音效）
 var _save_slot := ""                    # 当前对局绑定的存档文件（空 = 还没手动存过；存过后再存覆盖同一档）
 var _sfx_slider: HSlider = null
 var _music_slider: HSlider = null
@@ -674,7 +679,7 @@ func _refresh_battle_ui() -> void:
 	_refresh_sel_card()
 	_refresh_accent()
 	_refresh_hud()
-	_hint_label.text = "点一个己方单位开始行动 · 右键拖动平移 · 滚轮缩放 · Q / E 旋转 · Z / X 俯仰 · M 静音"
+	_hint_label.text = "点单位行动 · 空格 结束回合 · Backspace 撤销 · Esc 菜单 · 右键平移 · 滚轮缩放 · Q/E 旋转"
 
 
 # ---------------------------------------------------------------- 棋盘
@@ -992,19 +997,39 @@ func _build_ui() -> void:
 		_ap_row.add_child(dot)
 		_ap_dots.append(dot)
 
+	# ── 左上：战斗日志（半透明底、默认 4 行、可展开到 10 行并滚动）
 	var log_card := PanelContainer.new()
-	log_card.add_theme_stylebox_override("panel", _sb_card(Color(0.42, 0.48, 0.56), 0.86, 0.30))
-	log_card.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_log_card = log_card
+	log_card.add_theme_stylebox_override("panel", _sb_card(Color(0.42, 0.48, 0.56), 0.52, 0.30))
+	log_card.mouse_filter = Control.MOUSE_FILTER_PASS
 	_hud_root.add_child(log_card)
-
-	# 窄 + 长 + 可滚动：ScrollContainer 承载日志，宽度收窄（不挡棋盘）、高度拉长、可上下滚动
+	var log_v := VBoxContainer.new()
+	log_v.add_theme_constant_override("separation", 4)
+	log_card.add_child(log_v)
+	var log_head := HBoxContainer.new()
+	log_head.add_theme_constant_override("separation", 6)
+	log_v.add_child(log_head)
+	var log_title := Label.new()
+	log_title.text = "战斗日志"
+	log_title.add_theme_font_size_override("font_size", 12)
+	log_title.add_theme_color_override("font_color", Color(0.86, 0.90, 0.94))
+	log_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	log_title.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	log_head.add_child(log_title)
+	_log_collapse_btn = _make_icon_button("▲")
+	_log_collapse_btn.pressed.connect(_collapse_log)
+	_log_collapse_btn.visible = false
+	log_head.add_child(_log_collapse_btn)
+	_log_expand_btn = _make_icon_button("▼")
+	_log_expand_btn.pressed.connect(_expand_log)
+	log_head.add_child(_log_expand_btn)
 	var log_scroll := ScrollContainer.new()
 	_log_scroll = log_scroll
-	log_scroll.custom_minimum_size = Vector2(190, 264)
+	log_scroll.custom_minimum_size = Vector2(190, 76)
 	log_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	log_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
 	log_scroll.mouse_filter = Control.MOUSE_FILTER_PASS
-	log_card.add_child(log_scroll)
+	log_v.add_child(log_scroll)
 
 	_log_label = RichTextLabel.new()
 	_log_label.bbcode_enabled = true
@@ -1016,50 +1041,62 @@ func _build_ui() -> void:
 	_log_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	log_scroll.add_child(_log_label)
 
-	# ── 右上：主操作 + 次级按钮
-	var right_col := VBoxContainer.new()
-	right_col.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-	right_col.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-	right_col.offset_left = -170.0
-	right_col.offset_right = -12.0
-	right_col.offset_top = 10.0
-	right_col.offset_bottom = 190.0
-	right_col.alignment = BoxContainer.ALIGNMENT_BEGIN
-	right_col.add_theme_constant_override("separation", 6)
-	layer.add_child(right_col)
+	# ── 顶中央：结束回合 + 撤销（主操作，醒目居中）
+	var top_center := HBoxContainer.new()
+	top_center.set_anchors_preset(Control.PRESET_TOP_WIDE)
+	top_center.offset_top = 10.0
+	top_center.offset_bottom = 58.0
+	top_center.alignment = BoxContainer.ALIGNMENT_CENTER
+	top_center.add_theme_constant_override("separation", 12)
+	layer.add_child(top_center)
 
 	_turn_button = _make_accent_button("结束回合")
+	_turn_button.custom_minimum_size = Vector2(150, 44)
+	_turn_button.add_theme_font_size_override("font_size", 16)
 	_turn_button.pressed.connect(_on_end_turn)
-	right_col.add_child(_turn_button)
+	top_center.add_child(_turn_button)
 
-	# 撤销：误操作时返回上一步。放结束回合正下方（同属回合控制，比「重开一局」更常用、更靠近主操作）。
-	_undo_button = _make_ghost_button("↶ 撤销")
+	_undo_button = _make_ghost_button("⎌ 撤销")
+	_undo_button.custom_minimum_size = Vector2(120, 44)
+	_undo_button.add_theme_font_size_override("font_size", 15)
 	_undo_button.pressed.connect(_on_undo)
-	right_col.add_child(_undo_button)
+	top_center.add_child(_undo_button)
 
-	# 布阵阶段用「开始战斗」占同一个位置；两个按钮互斥显示（隐藏的那个不占 VBox 空间）
+	# 布阵阶段用「开始战斗」占同一个位置；两个按钮互斥显示（隐藏的那个不占 HBox 空间）
 	_start_button = _make_accent_button("开始战斗")
+	_start_button.custom_minimum_size = Vector2(150, 44)
+	_start_button.add_theme_font_size_override("font_size", 16)
 	_start_button.pressed.connect(_begin_battle)
-	right_col.add_child(_start_button)
+	top_center.add_child(_start_button)
 
-	var restart := _make_ghost_button("重开一局")
-	_restart_button = restart
-	restart.pressed.connect(_start_new_game)
-	right_col.add_child(restart)
-
+	# ── Esc 菜单（画面中央、不透明）：重开 / 保存 / 返回 / 音效
+	_menu_panel = PanelContainer.new()
+	_menu_panel.set_anchors_preset(Control.PRESET_CENTER)
+	_menu_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_menu_panel.grow_vertical = Control.GROW_DIRECTION_BOTH
+	_menu_panel.custom_minimum_size = Vector2(340, 0)
+	_menu_panel.add_theme_stylebox_override("panel", _sb_card(TITLE_VIOLET, 1.0, 0.60, 22.0))
+	_menu_panel.visible = false
+	layer.add_child(_menu_panel)
+	var menu_v := VBoxContainer.new()
+	menu_v.add_theme_constant_override("separation", 10)
+	_menu_panel.add_child(menu_v)
+	menu_v.add_child(UiKit.label("菜 单", 20, TITLE_TEXT))
+	_restart_button = _make_ghost_button("重开一局")
+	_restart_button.pressed.connect(_start_new_game)
+	menu_v.add_child(_restart_button)
 	_save_button = _make_ghost_button("保存游戏")
 	_save_button.pressed.connect(_manual_save)
-	_save_button.visible = false
-	right_col.add_child(_save_button)
-
-	var to_title := _make_ghost_button("返回标题")
-	_to_title_button = to_title
-	to_title.pressed.connect(_show_title)
-	right_col.add_child(to_title)
-
+	menu_v.add_child(_save_button)
+	_to_title_button = _make_ghost_button("返回标题")
+	_to_title_button.pressed.connect(_show_title)
+	menu_v.add_child(_to_title_button)
 	_sound_button = _make_ghost_button("音效：开")
 	_sound_button.pressed.connect(_toggle_sound)
-	right_col.add_child(_sound_button)
+	menu_v.add_child(_sound_button)
+	var menu_close := _make_ghost_button("继续游戏")
+	menu_close.pressed.connect(func(): _menu_panel.visible = false)
+	menu_v.add_child(menu_close)
 
 	# ── 底部：选中名签 → 技能栏 / 板凳栏 → 提示（互斥区共用同一列，alignment=END 贴底）
 	var bottom_col := VBoxContainer.new()
@@ -1626,9 +1663,6 @@ func _load_game(path: String = SAVE_PATH) -> void:
 	_phase = PHASE_BATTLE
 	_title.layer.visible = false
 	_hud_root.visible = true
-	_restart_button.visible = true
-	_to_title_button.visible = true
-	_sound_button.visible = true
 	_clear_pieces()
 	_rebuild_pieces()
 	_refresh_battle_ui()
@@ -1700,6 +1734,30 @@ func _style_accent_button(b: Button) -> void:
 				sb.set_border_width_all(1)
 		b.add_theme_stylebox_override(state, sb)
 	b.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+
+
+## 小图标按钮（日志展开 ▼ / 折叠 ▲）：紧凑方形，悬停阵营色高亮。
+func _make_icon_button(text: String) -> Button:
+	var b := Button.new()
+	b.text = text
+	b.focus_mode = Control.FOCUS_NONE
+	b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	b.custom_minimum_size = Vector2(24, 22)
+	b.add_theme_font_size_override("font_size", 12)
+	b.add_theme_color_override("font_color", Color(0.78, 0.83, 0.89))
+	b.add_theme_color_override("font_hover_color", Color(1.0, 1.0, 1.0))
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(1, 1, 1, 0.06)
+	sb.border_color = Color(0.45, 0.53, 0.62, 0.4)
+	sb.set_border_width_all(1)
+	sb.set_corner_radius_all(5)
+	b.add_theme_stylebox_override("normal", sb)
+	var hover: StyleBoxFlat = sb.duplicate()
+	hover.bg_color = Color(_accent(), 0.30)
+	hover.border_color = Color(_accent(), 0.8)
+	b.add_theme_stylebox_override("hover", hover)
+	b.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+	return b
 
 
 ## 次级「幽灵」按钮（重开 / 返回标题 / 玩法说明 / 取消）：透明底 + 细描边 + 小字。
@@ -2033,10 +2091,6 @@ func _show_title() -> void:
 	_turn_button.visible = false
 	_start_button.visible = false
 	_undo_button.visible = false
-	_restart_button.visible = false
-	_to_title_button.visible = false
-	_sound_button.visible = false
-	_save_button.visible = false
 	_result_hide()
 	_skill_panel.visible = false
 	_bench_panel.visible = false
@@ -2072,9 +2126,6 @@ func _start_from_title(race_p0: String = UnitData.RACE_DRAGON, race_p1: String =
 	_ai_enabled = mode != "hotseat"  # 热座下不托管，双方都是人
 	_title.layer.visible = false
 	_hud_root.visible = true
-	_restart_button.visible = true
-	_to_title_button.visible = true
-	_sound_button.visible = true
 	_start_new_game()
 
 
@@ -2649,7 +2700,13 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:
 		match event.keycode:
 			KEY_ESCAPE:
-				_cancel_or_deselect()
+				_toggle_menu()
+			KEY_SPACE:
+				if _phase == PHASE_BATTLE and _turn_button.visible and not _turn_button.disabled:
+					_on_end_turn()
+			KEY_BACKSPACE:
+				if _phase == PHASE_BATTLE and _undo_button.visible:
+					_on_undo()
 			KEY_PAGEUP:
 				_rig.tilt_by(-_rig.PITCH_STEP)     # 压低 → 更平视
 			KEY_PAGEDOWN:
@@ -2660,6 +2717,45 @@ func _unhandled_input(event: InputEvent) -> void:
 				_rig.reset()
 			KEY_M:
 				_toggle_sound()
+
+
+## 日志展开：默认 4 行 → 10 行（可滚动）。
+func _expand_log() -> void:
+	_log_expanded = true
+	if _log_scroll != null:
+		_log_scroll.custom_minimum_size.y = 196
+	if _log_expand_btn != null:
+		_log_expand_btn.visible = false
+	if _log_collapse_btn != null:
+		_log_collapse_btn.visible = true
+
+
+## 日志折叠：10 行 → 4 行。
+func _collapse_log() -> void:
+	_log_expanded = false
+	if _log_scroll != null:
+		_log_scroll.custom_minimum_size.y = 76
+	if _log_expand_btn != null:
+		_log_expand_btn.visible = true
+	if _log_collapse_btn != null:
+		_log_collapse_btn.visible = false
+
+
+## Esc：关菜单 > 取消等待输入 > 取消选中 > 开菜单（优先级从高到低）。
+func _toggle_menu() -> void:
+	if _menu_panel == null:
+		return
+	if _menu_panel.visible:
+		_menu_panel.visible = false
+		return
+	if _pending_skill != "" or _pending_distribute or _pending_attack_target >= 0 or _pending_from >= 0:
+		_cancel_or_deselect()
+		return
+	if _selected >= 0:
+		_select(-1)
+		return
+	_save_button.visible = _phase == PHASE_BATTLE
+	_menu_panel.visible = true
 
 
 ## 右键 / ESC：先取消「等输入的技能」，没有再取消选中。
