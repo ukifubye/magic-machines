@@ -185,6 +185,8 @@ var _pending_input := ""
 var _pending_amount := 0           # positions 输入：要选的落点数量
 var _pending_positions: Array = [] # positions 输入：已选的落点 [q,r]
 var _pending_attack_target := -1   # 魔力激荡：选 surge 前的待攻击目标
+var _pending_distribute := false   # 女王分配○：正在选目标
+var _pending_distribute_target := -1  # 女王分配○：选中的目标
 var _left_dragging := false      # 左键是否处于按住拖动（位移超阈值后转旋转视角）
 var _left_drag_moved := 0.0      # 本次左键按下累计位移（像素）
 var _pending_from := -1
@@ -2571,6 +2573,9 @@ func _cancel_or_deselect() -> void:
 	if _pending_skill != "":
 		_cancel_pending()
 		return
+	if _pending_distribute:
+		_cancel_distribute()
+		return
 	_select(-1)
 
 
@@ -2615,6 +2620,11 @@ func _on_cell(cell: Vector2i) -> void:
 	# ① 正在等技能输入
 	if _pending_skill != "":
 		_resolve_skill_input(cell)
+		return
+
+	# ①b 女王分配○：正在选目标
+	if _pending_distribute:
+		_resolve_distribute(cell)
 		return
 
 	# ② 点可走格 → 移动
@@ -2707,6 +2717,9 @@ func _select(unit_id: int) -> void:
 		for d in _selection_cache.get("pierce_dirs", []):
 			_set_tile(u.position + Vector2i(int(d[0]), int(d[1])), _mat_dir)
 	_build_skill_buttons(_selection_cache.get("skills", []), _selection_cache.get("locked_skills", []))
+	# 女王之怒：有○时在技能栏末尾加「分配○」按钮
+	if u.has_trait(UnitData.TRAIT_QUEEN_RAGE) and u.charges > 0:
+		_add_distribute_button()
 	_refresh_hud()
 	_refresh_sel_card()
 	_refresh_info_labels()
@@ -3312,6 +3325,76 @@ func _do_block(amount: int) -> void:
 		return
 	var uid := int(_game.state.pending_block.get("unit_id", -1))
 	_submit({"type": "block", "actor": uid, "args": {"amount": amount}})
+
+
+## 女王之怒：技能栏末尾加「分配○」按钮。
+func _add_distribute_button() -> void:
+	var b := Button.new()
+	b.text = "分配○"
+	b.custom_minimum_size = Vector2(128, 52)
+	_style_skill_button(b)
+	b.pressed.connect(_start_distribute)
+	_skill_panel.add_child(b)
+
+
+## 进入「分配○」选目标状态：高亮 3 格内己方单位。
+func _start_distribute() -> void:
+	_pending_distribute = true
+	_pending_distribute_target = -1
+	_hint_label.text = "「女王之怒」：点一个 3 格内己方单位分配○（右键/ESC 取消）"
+	_hint_label.visible = true
+	_clear_highlights_preserve_select()
+	var u = _game.state.units[_selected]
+	for other in _game.state.units.values():
+		if other.owner == u.owner and other.id != u.id and other.is_alive() \
+				and HexGrid.distance(u.position, other.position) <= 3:
+			_set_tile(other.position, _mat_move)
+
+
+## 点格解析：合法己方单位 → 弹数量；否则取消。
+func _resolve_distribute(cell: Vector2i) -> void:
+	var uid := _piece_at(cell)
+	var u = _game.state.units[_selected]
+	if uid >= 0 and _game.state.units[uid].owner == u.owner and uid != _selected \
+			and HexGrid.distance(u.position, cell) <= 3:
+		_pending_distribute_target = uid
+		_show_distribute_amount()
+	else:
+		_cancel_distribute()
+
+
+## 弹窗选分配几个○。
+func _show_distribute_amount() -> void:
+	var u = _game.state.units[_selected]
+	_clear_skill_buttons()
+	for n in range(1, u.charges + 1):
+		var b := _make_ghost_button("○×%d" % n)
+		b.custom_minimum_size = Vector2(64, 40)
+		b.add_theme_font_size_override("font_size", 14)
+		b.pressed.connect(_do_distribute.bind(n))
+		_skill_panel.add_child(b)
+	var cancel := _make_ghost_button("取消")
+	cancel.custom_minimum_size = Vector2(64, 40)
+	cancel.add_theme_font_size_override("font_size", 14)
+	cancel.pressed.connect(_cancel_distribute)
+	_skill_panel.add_child(cancel)
+	_hint_label.text = "选分配几个○给目标"
+	_hint_label.visible = true
+
+
+## 提交 distribute 动作。
+func _do_distribute(n: int) -> void:
+	var target := _pending_distribute_target
+	_pending_distribute = false
+	_pending_distribute_target = -1
+	_submit({"type": "distribute", "actor": _selected, "target": target, "args": {"amount": n}})
+
+
+## 取消分配○。
+func _cancel_distribute() -> void:
+	_pending_distribute = false
+	_pending_distribute_target = -1
+	_select(_selected)
 
 
 func _on_end_turn() -> void:
