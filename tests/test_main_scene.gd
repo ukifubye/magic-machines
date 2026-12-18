@@ -173,8 +173,8 @@ func _run() -> void:
 	_ok(main._game == null, "重开后旧对局已丢弃")
 	_ok(main._deploy_assign.is_empty(), "重开后落位清空")
 
-	# ⑦ 快速模式开关在布阵界面：4 / 6 切换、多摆退回板凳、标题界面不显示
-	_ok(main._quick_toggle.visible, "布阵期显示「快速模式」开关")
+	# ⑦ 快速模式开关入口暂时隐藏（顶中央与「开始战斗」按钮重叠）；切换逻辑仍在，直接调函数验证
+	_ok(not main._quick_toggle.visible, "布阵期隐藏「快速模式」开关（入口暂时下线）")
 	for i in main._deploy_picks.size():
 		var f_uid: String = main._deploy_picks[i]
 		main._on_bench_unit(f_uid)

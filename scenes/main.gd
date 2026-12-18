@@ -626,8 +626,7 @@ func _refresh_deploy_ui() -> void:
 		_hud_label.text = "布阵 · %s%s · 已放置 %d/%d" % [who, _race_name(_current_deploy_race()), _deploy_assign.size(), total]
 	_hint_label.visible = true       # 从标题返回后曾被隐藏，这里必须设回
 	_ap_row.visible = false          # 布阵期没有行动点
-	_quick_toggle.visible = true
-	_quick_toggle.set_pressed_no_signal(_quick_mode)
+	_quick_toggle.visible = false   # 快速模式入口暂时隐藏（顶中央与「开始战斗」按钮重叠，待重排后再开放）
 	_sel_card.visible = false
 	_turn_button.visible = false
 	_start_button.visible = true
