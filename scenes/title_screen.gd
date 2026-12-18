@@ -379,8 +379,8 @@ func _race_row() -> VBoxContainer:
 	hb.alignment = BoxContainer.ALIGNMENT_CENTER
 	hb.add_theme_constant_override("separation", 10)
 
-	var dragon := _make_faction_button("机械龙族", "", Vector2(150, 64),
-		Color(0.87, 0.96, 0.98), Color(0.55, 0.80, 0.88))
+	var dragon := _make_faction_button("机械龙族", Vector2(150, 64),
+		Color(0.87, 0.96, 0.98))
 	dragon.add_theme_stylebox_override("normal", _btn_tex("res://assets/ui/btn_dragon.png"))
 	dragon.add_theme_stylebox_override("hover", _btn_tex("res://assets/ui/btn_dragon_hover.png"))
 	dragon.add_theme_stylebox_override("pressed", _btn_tex("res://assets/ui/btn_dragon_pressed.png"))
@@ -388,8 +388,8 @@ func _race_row() -> VBoxContainer:
 	dragon.pressed.connect(_on_race_pick.bind(UnitData.RACE_DRAGON))
 	hb.add_child(dragon)
 
-	var elf := _make_faction_button("魔法精灵族", "", Vector2(150, 60),
-		Color(0.97, 0.92, 0.81), Color(0.80, 0.66, 0.34))
+	var elf := _make_faction_button("魔法精灵族", Vector2(150, 60),
+		Color(0.97, 0.92, 0.81))
 	var esb := StyleBoxFlat.new()
 	esb.bg_color = Color(0.12, 0.16, 0.10, 0.96)
 	esb.border_color = Color(0.54, 0.48, 0.24)
@@ -499,9 +499,8 @@ func _make_cn_title_text() -> RichTextLabel:
 	return rt
 
 
-## 阵营按钮：中文主标 22px + 英文小标 9px（Button 只支持单一字号，用内嵌 VBox 承载两行；
-## 子节点全设 mouse_filter=IGNORE，点击落在按钮本身）。悬停统一加一点放大反馈。
-func _make_faction_button(cn: String, en: String, min_size: Vector2, fg: Color, tag_color: Color) -> Button:
+## 阵营按钮：中文主标 22px 单行，VBox 居中承载（点击落在按钮本身）。悬停统一加一点放大反馈。
+func _make_faction_button(cn: String, min_size: Vector2, fg: Color) -> Button:
 	var b := Button.new()
 	b.text = ""
 	b.custom_minimum_size = min_size
@@ -513,11 +512,9 @@ func _make_faction_button(cn: String, en: String, min_size: Vector2, fg: Color, 
 	box.offset_top = 0.0
 	box.offset_bottom = 0.0
 	box.alignment = BoxContainer.ALIGNMENT_CENTER
-	box.add_theme_constant_override("separation", 1)
 	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	b.add_child(box)
 	box.add_child(UiKit.label(cn, 22, fg))
-	box.add_child(UiKit.label(en, 9, tag_color, false))
 	_wire_hover_motion(b)
 	return b
 
