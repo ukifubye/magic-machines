@@ -8,6 +8,7 @@ class_name BattleState
 
 const HexGrid = preload("res://src/core/hex_grid.gd")
 const UnitInstance = preload("res://src/core/unit_instance.gd")
+const UnitData = preload("res://src/core/unit_data.gd")
 
 enum Phase { PREPARE, ACTION, CHARGE, SETTLE }
 
@@ -186,6 +187,19 @@ func loser() -> int:
 		if not is_boss_alive(p):
 			return p
 	return -1
+
+
+## 给单位加○（封顶 MAX_CHARGES）。狼灵「群狼共舞」：获得的○汇集到己方德鲁伊。
+func gain_charge(inst: UnitInstance, amount: int) -> void:
+	if amount <= 0 or inst == null:
+		return
+	var target: UnitInstance = inst
+	if inst.has_trait(UnitData.TRAIT_PACK_FLOW):
+		for u in units.values():
+			if u.owner == inst.owner and u.unit_id == "druid" and u.is_alive():
+				target = u
+				break
+	target.charges = mini(target.charges + amount, MAX_CHARGES)
 
 
 # ---------------------------------------------------------------- 原子回滚

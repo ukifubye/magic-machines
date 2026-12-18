@@ -48,6 +48,7 @@ const TRAIT_UNSTOPPABLE := "unstoppable"      # 势不可挡（剑甲龙）
 const TRAIT_SUPPRESSIVE := "suppressive"      # 火力覆盖（机炮雷龙 1AP 两攻）
 const TRAIT_RAPID_FIRE := "rapid_fire"        # 连续速射（游侠）
 const TRAIT_BLOODLUST := "bloodlust"          # 狂暴嗜血（狼灵）
+const TRAIT_PACK_FLOW := "pack_flow"          # 群狼共舞：获得的○汇集到德鲁伊
 const TRAIT_UNYIELDING := "unyielding"        # 不屈龙魂（机械龙王）
 
 ## unit_id -> 该单位的△特性列表
@@ -65,7 +66,7 @@ const TRAITS := {
 	"wind_pterosaur": [TRAIT_PIERCE_LASER],
 	"sword_armor_dragon": [TRAIT_UNSTOPPABLE],
 	"gatling_thunder_dragon": [TRAIT_SUPPRESSIVE],
-	"wolf_spirit": [TRAIT_BLOODLUST],
+	"wolf_spirit": [TRAIT_BLOODLUST, TRAIT_PACK_FLOW],
 }
 
 ## 共享行动点的分组（同组单位同一动作只花 1 AP）

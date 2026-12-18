@@ -343,13 +343,6 @@ static func _skill_candidate(st: BattleState, u: UnitInstance, sid: String, ap: 
 			return _cand({"type": "skill", "actor": u.id, "skill": sid,
 				"args": {"dir": [dir.x, dir.y]}}, 40.0 + float(hit) * 10.0)
 		# ── 走位 / 充能 / 贯穿 ──
-		"mage_surge":
-			# 激荡只在「真的命中」时兑现，且下一击还要再花 1 AP：行动点紧时不做
-			if ap < 2 or u.has_attacked or u.charges < 1 or not _has_attack_target(st, u):
-				return {}
-			var x := mini(u.charges, 2)
-			return _cand({"type": "skill", "actor": u.id, "skill": sid, "args": {"amount": x}},
-				34.0 + float(x) * 4.0)
 		"treant_sap":
 			# 用 1❤ 换 1○ 只为接一记震地波：身边至少 2 个敌人、没有 ○、血够厚才换
 			if ap < 2 or u.charges > 0 or u.hp < 3 or _enemies_within(st, u.owner, u.position, 1) < 2:

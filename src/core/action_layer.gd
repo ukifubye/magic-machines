@@ -299,6 +299,15 @@ static func _do_attack(state: BattleState, tm: TurnManager, action: Dictionary, 
 		# 卡面「远离剑甲龙的任意方向」：落点必须比现在离攻击者更远
 		if HexGrid.distance(actor.position, target.position + push) <= HexGrid.distance(actor.position, target.position):
 			return "bad_args"
+	# 魔力激荡：攻击命中时消耗 surge 个○额外造成 surge 点伤害（仅法师）
+	var surge := 0
+	var raw_surge = _args(action).get("surge")
+	if raw_surge != null:
+		surge = int(raw_surge) if (raw_surge is int or raw_surge is float) else 0
+		if surge < 0 or not actor.has_trait(UnitData.TRAIT_ORB):
+			return "bad_args"
+		if surge > actor.charges:
+			return "bad_args"
 
 	# ── 校验全部通过，以下开始改状态 ──
 	if not free_shot:
@@ -309,7 +318,7 @@ static func _do_attack(state: BattleState, tm: TurnManager, action: Dictionary, 
 		if not target.is_alive():
 			break
 		var bonus := Rules.unstoppable_bonus(u, target)
-		var r: Dictionary = Rules.resolve_attack(u, target, state, bonus, group.size() > 1)
+		var r: Dictionary = Rules.resolve_attack(u, target, state, bonus, group.size() > 1, surge)
 		Rules.mark_attacked(u, target)
 		events.append({"type": "dice", "unit": u.id,
 			"dice": r["dice"], "hits": r["hits"], "charges": r["charges"]})

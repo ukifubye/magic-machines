@@ -65,7 +65,6 @@ const SKILL_INPUT := {
 	"queen_guard_song": "none",
 	"queen_inspire_song": "none",
 	"ranger_invisible": "none",
-	"mage_surge": "amount",
 	"druid_beast": "none",
 	"prince_mirror": "none",
 	"lord_laser": "enemy",

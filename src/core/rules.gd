@@ -114,7 +114,8 @@ static func _blockers(state: BattleState) -> Dictionary:
 ## 白色骰 → 攻击者充能；击杀 → 走统一死亡结算（主将+1○ / 引燃）。
 ## coordinated = 这是一次「协同攻击」（多只狼同时宣告打同一目标）：狂暴嗜血按卡面每只 +1，
 ## 而不是逐只累加（总数已知，不必再用「已攻击数量」代替）。
-static func resolve_attack(attacker: UnitInstance, defender: UnitInstance, state: BattleState, bonus: int = 0, coordinated: bool = false) -> Dictionary:
+## surge：魔力激荡「命中时消耗 X○ 额外造成 X 点伤害」——由攻击动作传入，未命中不消耗。
+static func resolve_attack(attacker: UnitInstance, defender: UnitInstance, state: BattleState, bonus: int = 0, coordinated: bool = false, surge: int = 0) -> Dictionary:
 	var blood: int = (1 if attacker.has_trait(UnitData.TRAIT_BLOODLUST) else 0) if coordinated \
 		else bloodlust_bonus(attacker, defender, state)
 	var n := Stats.effective_attack(attacker, state) + bonus + blood
@@ -125,12 +126,14 @@ static func resolve_attack(attacker: UnitInstance, defender: UnitInstance, state
 	var r: Dictionary = Combat.resolve_dice(dice, def_color)
 	var hits: int = r["hits"]
 	# 中毒与魔力激荡都以「真的命中」为前提：0 命中就是 0 伤害。
-	# 中毒 = 每次受到伤害时伤害额外 +1；魔力激荡 = 命中时额外造成 X 点，未命中不消耗。
+	# 中毒 = 每次受到伤害时伤害额外 +1；魔力激荡 = 命中时消耗 ○ 额外造成 X 点，未命中不消耗。
 	if hits > 0:
 		if defender.has_status(UnitInstance.STATUS_POISON):
 			hits += 1
-		hits += attacker.surge
-		attacker.surge = 0
+		if surge > 0:
+			var actual := mini(surge, attacker.charges)
+			attacker.charges -= actual
+			hits += actual
 	var dmg: Dictionary = deal_damage_ex(state, defender, hits, attacker.owner)
 	var killed: bool = dmg["killed"]
 	Triggers.on_dealt_damage(state, attacker, dmg["actual"])
@@ -140,7 +143,7 @@ static func resolve_attack(attacker: UnitInstance, defender: UnitInstance, state
 	# 标记由 ActionLayer 在真正的攻击动作里打。
 	# 充能：白色骰 → 攻击者
 	if r["charges"] > 0:
-		_add_charge(attacker, r["charges"])
+		state.gain_charge(attacker, r["charges"])
 	# 燃烧弹 / 冰冻弹：命中时对目标（若存活）+ 相邻敌方生效
 	if hits > 0:
 		if attacker.has_status(UnitInstance.STATUS_INCENDIARY):
@@ -272,7 +275,7 @@ static func line_attack(attacker: UnitInstance, dir: Vector2i, state: BattleStat
 		if d == UnitData.DieColor.WHITE:
 			charges += 1
 	if charges > 0:
-		_add_charge(attacker, charges)
+		state.gain_charge(attacker, charges)
 	var results: Array = []
 	for dist in range(1, Stats.effective_range(attacker, state) + 1):
 		var c: Vector2i = attacker.position + dir * dist
@@ -312,7 +315,7 @@ static func resolve_assigned(attacker: UnitInstance, defender: UnitInstance, sta
 	Triggers.on_dealt_damage(state, attacker, dmg["actual"])
 	attacker.remove_status(UnitInstance.STATUS_INVISIBLE)
 	if r["charges"] > 0:
-		_add_charge(attacker, r["charges"])
+		state.gain_charge(attacker, r["charges"])
 	return {"hits": hits, "charges": r["charges"], "killed": dmg["killed"]}
 
 

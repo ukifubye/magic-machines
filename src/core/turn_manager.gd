@@ -101,7 +101,7 @@ func _charge() -> void:
 			inst.pending_charges = 0
 	var center: UnitInstance = state.get_unit_at(HexGrid.CENTER)
 	if center != null and center.owner == state.current_player:
-		_add_charge(center, 1)
+		state.gain_charge(center, 1)
 	state.phase = BattleState.Phase.SETTLE
 	_settle()
 

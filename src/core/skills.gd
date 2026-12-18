@@ -35,7 +35,6 @@ const SKILLS := {
 	"queen_guard_song": {"unit": "elf_queen", "name": "守御之歌", "kind": "active", "ap_cost": 1, "charge_cost": 1},
 	"queen_inspire_song": {"unit": "elf_queen", "name": "鼓舞之歌", "kind": "active", "ap_cost": 1, "charge_cost": 1},
 	"ranger_invisible": {"unit": "wood_elf_ranger", "name": "隐匿", "kind": "active", "ap_cost": 1, "charge_cost": 1},
-	"mage_surge": {"unit": "high_elf_mage", "name": "魔力激荡", "kind": "active", "ap_cost": 1, "charge_cost": 0},
 	"druid_beast": {"unit": "druid", "name": "荒野形态", "kind": "active", "ap_cost": 1, "charge_cost": 1},
 	"prince_mirror": {"unit": "elf_prince", "name": "幻象分身", "kind": "active", "ap_cost": 1, "charge_cost": 2},
 	"lord_laser": {"unit": "mechanical_dragon_lord", "name": "引导激光", "kind": "active", "ap_cost": 1, "charge_cost": 0},
@@ -58,7 +57,6 @@ const UNIT_SKILLS := {
 	"elf_queen": ["queen_guard_song", "queen_inspire_song"],
 	"elf_prince": ["prince_mirror"],
 	"wood_elf_ranger": ["ranger_invisible"],
-	"high_elf_mage": ["mage_surge"],
 }
 
 
@@ -141,7 +139,6 @@ static func _apply(unit: UnitInstance, skill_id: String, state: BattleState, arg
 		"queen_guard_song": return _queen_guard_song(unit, state, args)
 		"queen_inspire_song": return _queen_inspire_song(unit, state, args)
 		"ranger_invisible": return _ranger_invisible(unit, state, args)
-		"mage_surge": return _mage_surge(unit, state, args)
 		"druid_beast": return _druid_beast(unit, state, args)
 		"prince_mirror": return _prince_mirror(unit, state, args)
 		"lord_laser": return _lord_laser(unit, state, args)
@@ -156,7 +153,7 @@ static func _portal_swap(unit: UnitInstance, state: BattleState, args: Dictionar
 	if target == null or target.owner != unit.owner or target.id == unit.id:
 		return {"ok": false, "error": "目标无效"}
 	state.swap_positions(unit.id, target.id)
-	_add_charge(target, 1)
+	state.gain_charge(target, 1)
 	return {"ok": true}
 
 
@@ -361,12 +358,28 @@ static func _factory_produce(unit: UnitInstance, state: BattleState, args: Dicti
 	if x > unit.charges:
 		return {"ok": false, "error": "充能不足"}
 	var cap := 3 - state.count_units("self_destruct_raptor", unit.owner)
+	var want := mini(x, cap)
+	var positions: Array = _positions_arg(args, "positions")
+	if not positions.is_empty():
+		if positions.size() < want:
+			return {"ok": false, "error": "落点数量不足"}
+		for pos in positions:
+			if not HexGrid.is_in_radius(pos) or state.has_unit_at(pos) \
+					or HexGrid.distance(unit.position, pos) != 1:
+				return {"ok": false, "error": "落点无效（须相邻空位）"}
 	var produced := 0
-	for pos in state.empty_neighbours(unit.position):
-		if produced >= mini(x, cap):
-			break
-		state.spawn_unit("self_destruct_raptor", unit.owner, pos)
-		produced += 1
+	if not positions.is_empty():
+		for pos in positions:
+			if produced >= want:
+				break
+			state.spawn_unit("self_destruct_raptor", unit.owner, pos)
+			produced += 1
+	else:
+		for pos in state.empty_neighbours(unit.position):
+			if produced >= want:
+				break
+			state.spawn_unit("self_destruct_raptor", unit.owner, pos)
+			produced += 1
 	if produced == 0:
 		return {"ok": false, "error": "已达 3 只上限或没有相邻空位"}  # 无效果不计费
 	unit.charges -= produced
@@ -384,12 +397,28 @@ static func _druid_summon(unit: UnitInstance, state: BattleState, args: Dictiona
 	if x > unit.charges:
 		return {"ok": false, "error": "充能不足"}
 	var cap := 3 - state.count_units("wolf_spirit", unit.owner)
+	var want := mini(x, cap)
+	var positions: Array = _positions_arg(args, "positions")
+	if not positions.is_empty():
+		if positions.size() < want:
+			return {"ok": false, "error": "落点数量不足"}
+		for pos in positions:
+			if not HexGrid.is_in_radius(pos) or state.has_unit_at(pos) \
+					or HexGrid.distance(unit.position, pos) != 1:
+				return {"ok": false, "error": "落点无效（须相邻空位）"}
 	var produced := 0
-	for pos in state.empty_neighbours(unit.position):
-		if produced >= mini(x, cap):
-			break
-		state.spawn_unit("wolf_spirit", unit.owner, pos)
-		produced += 1
+	if not positions.is_empty():
+		for pos in positions:
+			if produced >= want:
+				break
+			state.spawn_unit("wolf_spirit", unit.owner, pos)
+			produced += 1
+	else:
+		for pos in state.empty_neighbours(unit.position):
+			if produced >= want:
+				break
+			state.spawn_unit("wolf_spirit", unit.owner, pos)
+			produced += 1
 	if produced == 0:
 		return {"ok": false, "error": "已达 3 只上限或没有相邻空位"}  # 无效果不计费
 	unit.charges -= produced
@@ -455,18 +484,6 @@ static func _ranger_invisible(unit: UnitInstance, state: BattleState, args: Dict
 	return {"ok": true}
 
 
-## 魔力激荡：消耗 X○，使下次攻击额外造成 X 点伤害。
-static func _mage_surge(unit: UnitInstance, state: BattleState, args: Dictionary) -> Dictionary:
-	var x: int = _int_arg(args, "amount", 0)
-	if x <= 0:
-		return {"ok": false, "error": "数量无效"}
-	if x > unit.charges:
-		return {"ok": false, "error": "充能不足"}
-	unit.charges -= x
-	unit.surge = x
-	return {"ok": true}
-
-
 ## 荒野形态：变成熊（移速3 攻击4），立刻获得 2○；○可挡伤，耗尽自动解除。
 static func _druid_beast(unit: UnitInstance, state: BattleState, args: Dictionary) -> Dictionary:
 	if unit.has_status(UnitInstance.STATUS_BEAST):
@@ -485,10 +502,17 @@ static func _prince_mirror(unit: UnitInstance, state: BattleState, args: Diction
 		if u.owner == unit.owner and u.is_illusion:
 			return {"ok": false, "error": "场上已有幻象分身"}
 	var pos = null
-	for nb in HexGrid.neighbours(unit.position):
-		if HexGrid.is_in_radius(nb) and not state.has_unit_at(nb):
-			pos = nb
-			break
+	var positions: Array = _positions_arg(args, "positions")
+	if not positions.is_empty():
+		pos = positions[0]
+		if not HexGrid.is_in_radius(pos) or state.has_unit_at(pos) \
+				or HexGrid.distance(unit.position, pos) != 1:
+			return {"ok": false, "error": "落点无效（须相邻空位）"}
+	else:
+		for nb in HexGrid.neighbours(unit.position):
+			if HexGrid.is_in_radius(nb) and not state.has_unit_at(nb):
+				pos = nb
+				break
 	if pos == null:
 		return {"ok": false, "error": "相邻没有空位"}
 	var id: int = state.spawn_unit("elf_prince", unit.owner, pos)
@@ -587,6 +611,20 @@ static func _int_arg(args: Dictionary, key: String, fallback: int = 0) -> int:
 	if v is float:
 		return int(v)
 	return fallback
+
+
+## 从 args 取落点数组（每个元素 Vector2i 或 [q,r]）；缺失返回空数组。
+static func _positions_arg(args: Dictionary, key: String) -> Array:
+	var raw = args.get(key)
+	if not (raw is Array):
+		return []
+	var out: Array = []
+	for p in raw:
+		if p is Vector2i:
+			out.append(p)
+		elif p is Array and p.size() == 2 and p[0] is int and p[1] is int:
+			out.append(Vector2i(p[0], p[1]))
+	return out
 
 
 static func _add_charge(inst: UnitInstance, amount: int) -> void:

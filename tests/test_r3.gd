@@ -658,25 +658,19 @@ func _test_mage_surge() -> void:
 	st.spawn_unit("mechanical_dragon_lord", 1, Vector2i(0, -5))
 	var mage_id := st.spawn_unit("high_elf_mage", 0, Vector2i(1, 1))
 	var mage: UnitInstance = st.units[mage_id]
-	mage.charges = 2
-	var r: Dictionary = Skills.use_skill(mage, "mage_surge", st, {"amount": 2})
-	_ok(r["ok"], "魔力激荡成功")
-	_eq(mage.charges, 0, "消耗 2○")
-	_eq(mage.surge, 2, "surge = 2")
 	var enemy_id := st.spawn_unit("scavenger_wyrm", 1, Vector2i(2, 1))
 	var enemy: UnitInstance = st.units[enemy_id]
-	# surge 只在真的命中时生效并消耗；空骰时保留到下几次攻击
+	# 魔力激荡改为「命中触发」：surge 作为攻击参数，命中才消耗 ○ + 额外伤害，未命中不消耗。
 	var proven := false
 	for i in 80:
 		enemy.hp = enemy.max_hp()
-		mage.surge = 2
-		var res: Dictionary = Rules.resolve_attack(mage, enemy, st)
+		mage.charges = 2
+		var res: Dictionary = Rules.resolve_attack(mage, enemy, st, 0, false, 2)
 		if res["hits"] > 0:
-			_eq(mage.surge, 0, "命中时 surge 已消耗")
-			_eq(enemy.hp, enemy.max_hp() - res["hits"], "伤害含 surge")
+			_eq(mage.charges, 0, "命中时消耗 2○")
 			proven = true
 			break
-		_eq(mage.surge, 2, "未命中时 surge 保留")
+		_eq(mage.charges, 2, "未命中时 ○ 保留")
 	_ok(proven, "该用例应至少命中一次")
 
 

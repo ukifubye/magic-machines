@@ -77,13 +77,13 @@ func _p1_poison_and_surge_need_a_hit() -> void:
 	Rules.resolve_attack(atk, def, st)
 	_eq(def.hp, hp0, "0 命中时中毒不造成伤害")
 
-	# 攻击力 0 + surge>0：不该掉血，且 surge 保留
-	atk.surge = 3
-	Rules.resolve_attack(atk, def, st)
+	# 攻击力 0 + surge>0：不该掉血，且 ○ 不消耗（0 命中不触发）
+	atk.charges = 3
+	Rules.resolve_attack(atk, def, st, 0, false, 3)
 	_eq(def.hp, hp0, "0 命中时 surge 不造成伤害")
-	_eq(atk.surge, 3, "0 命中时 surge 不被消耗")
+	_eq(atk.charges, 3, "0 命中时 surge 不消耗 ○")
 
-	# 命中时：中毒 +1、surge 全额加成并消耗
+	# 命中时：中毒 +1（surge=0 时）
 	var st2 := _mk(2024)
 	var lord: UnitInstance = st2.units[st2.spawn_unit("mechanical_dragon_lord", 0, Vector2i(0, 0))]
 	var treant: UnitInstance = st2.units[st2.spawn_unit("golden_treant", 1, Vector2i(1, 0))]
@@ -93,7 +93,6 @@ func _p1_poison_and_surge_need_a_hit() -> void:
 		treant.hp = treant.max_hp()
 		treant.statuses.erase(UnitInstance.STATUS_POISON)
 		treant.add_status(UnitInstance.STATUS_POISON, -1)
-		lord.surge = 0
 		var res: Dictionary = Rules.resolve_attack(lord, treant, st2)
 		var base: int = Combat.resolve_dice(res["dice"], treant.color())["hits"]
 		var expected: int = base + (1 if base > 0 else 0)
@@ -111,7 +110,7 @@ func _p1_poison_and_surge_need_a_hit() -> void:
 			break
 	_ok(saw_zero and saw_positive, "该用例应同时覆盖 0 命中与有命中两种分支")
 
-	# 有命中时 surge 生效并被消耗
+	# 有命中时 surge 生效并消耗 ○
 	var st3 := _mk(99)
 	var lord3: UnitInstance = st3.units[st3.spawn_unit("mechanical_dragon_lord", 0, Vector2i(0, 0))]
 	var t3: UnitInstance = st3.units[st3.spawn_unit("golden_treant", 1, Vector2i(1, 0))]
@@ -119,15 +118,15 @@ func _p1_poison_and_surge_need_a_hit() -> void:
 	var applied_ok := true
 	for i in 80:
 		t3.hp = t3.max_hp()
-		lord3.surge = 2
-		var res: Dictionary = Rules.resolve_attack(lord3, t3, st3)
+		lord3.charges = 2
+		var res: Dictionary = Rules.resolve_attack(lord3, t3, st3, 0, false, 2)
 		if res["hits"] > 0:
-			if lord3.surge != 0:
+			if lord3.charges != 0:
 				consumed_ok = false
 			if t3.hp != t3.max_hp() - res["hits"]:
 				applied_ok = false
 			break
-	_ok(consumed_ok, "命中时 surge 被消耗")
+	_ok(consumed_ok, "命中时 surge 消耗 ○")
 	_ok(applied_ok, "命中时伤害包含 surge")
 
 	# 贯穿攻击是另一条结算路径，中毒口径必须与普通攻击一致

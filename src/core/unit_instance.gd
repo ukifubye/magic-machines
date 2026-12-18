@@ -43,7 +43,6 @@ var has_attacked: bool      # 本回合是否已攻击
 var has_used_skill: bool    # 本回合是否已发动 ★技能
 var damaged_this_round: bool  # 本回合是否受过伤（蓄能用）
 var damage_reduced_this_turn: bool  # 本回合守护光环是否已减伤（首伤-1）
-var surge: int = 0           # 魔力激荡：下次攻击额外伤害
 var attacks_this_turn: int = 0   # 本回合已宣告攻击次数（火力覆盖允许 2 次）
 var attacked_targets: Array = [] # 本回合攻击过的目标 id（狂暴嗜血判定）
 var straight_move_dist: int = 0  # 本回合直线移动的格数（势不可挡）
@@ -70,7 +69,6 @@ func _init(p_id: int, p_unit_id: String, p_owner: int, p_position: Vector2i) -> 
 	has_used_skill = false
 	damaged_this_round = false
 	damage_reduced_this_turn = false
-	surge = 0
 	attacks_this_turn = 0
 	attacked_targets = []
 	straight_move_dist = 0
@@ -94,7 +92,6 @@ func copy_state_from(o: UnitInstance) -> void:
 	has_used_skill = o.has_used_skill
 	damaged_this_round = o.damaged_this_round
 	damage_reduced_this_turn = o.damage_reduced_this_turn
-	surge = o.surge
 	attacks_this_turn = o.attacks_this_turn
 	attacked_targets = o.attacked_targets.duplicate()
 	straight_move_dist = o.straight_move_dist
@@ -215,7 +212,6 @@ func to_dict() -> Dictionary:
 		"has_used_skill": has_used_skill,
 		"damaged_this_round": damaged_this_round,
 		"damage_reduced_this_turn": damage_reduced_this_turn,
-		"surge": surge,
 		"attacks_this_turn": attacks_this_turn,
 		"attacked_targets": attacked_targets.duplicate(),
 		"straight_move_dist": straight_move_dist,
@@ -250,7 +246,6 @@ static func from_dict(d: Dictionary) -> UnitInstance:
 	inst.has_used_skill = bool(d.get("has_used_skill", false))
 	inst.damaged_this_round = bool(d.get("damaged_this_round", false))
 	inst.damage_reduced_this_turn = bool(d.get("damage_reduced_this_turn", false))
-	inst.surge = _as_int(d.get("surge"), 0)
 	inst.attacks_this_turn = _as_int(d.get("attacks_this_turn"), 0)
 	inst.attacked_targets = _int_array(d.get("attacked_targets"))
 	inst.straight_move_dist = _as_int(d.get("straight_move_dist"), 0)

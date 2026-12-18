@@ -106,7 +106,6 @@ func _unit_roundtrip() -> void:
 	var u := UnitInstance.new(7, "elf_prince", 1, Vector2i(2, -3))
 	u.hp = 2
 	u.charges = 3
-	u.surge = 2
 	u.has_moved = true
 	u.has_attacked = true
 	u.has_used_skill = true
@@ -130,7 +129,6 @@ func _unit_roundtrip() -> void:
 	_eq(back.position, Vector2i(2, -3), "position")
 	_eq(back.hp, 2, "hp")
 	_eq(back.charges, 3, "charges")
-	_eq(back.surge, 2, "surge")
 	_ok(back.has_moved and back.has_attacked and back.has_used_skill, "三个行动标记")
 	_ok(back.damaged_this_round and back.damage_reduced_this_turn, "两个受伤标记")
 	_eq(back.attacks_this_turn, 2, "attacks_this_turn")
