@@ -1730,6 +1730,9 @@ func _load_game(path: String = SAVE_PATH) -> void:
 	_log_history.clear()
 	_reset_match_stats()
 	_title.layer.visible = false
+	_title.reset_menu()              # 载入对局后同样收起标题菜单
+	if _menu_panel != null:
+		_menu_panel.visible = false
 	_hud_root.visible = true
 	_clear_pieces()
 	_rebuild_pieces()
@@ -2244,6 +2247,9 @@ func _start_from_title(race_p0: String = UnitData.RACE_DRAGON, race_p1: String =
 	_enemy_race_override = race_p1   # 热座：玩家2的种族；人机/联机空串 → 自动取相反阵营
 	_ai_enabled = mode != "hotseat"  # 热座下不托管，双方都是人
 	_title.layer.visible = false
+	_title.reset_menu()              # 显式收起标题水晶菜单：选完种族后别让菜单还悬浮在画面中央
+	if _menu_panel != null:
+		_menu_panel.visible = false  # 顺带确保 Esc 菜单也处于收起态（只有 Esc 才打开）
 	_hud_root.visible = true
 	_start_new_game()
 
