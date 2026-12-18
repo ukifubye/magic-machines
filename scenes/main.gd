@@ -33,6 +33,8 @@ const SEED_RANGE := 1000000
 ## 状态栏保留最近几条动作结果。只显示一条会被下一次选中立刻覆盖，
 ## 玩家永远看不到「造成 3 点伤害 · 命中 2」。
 const LOG_HISTORY_MAX := 200
+## 日志卡折叠时的滚动区高度：约两行 12px 文字，只露最新两条，不遮挡棋盘。
+const LOG_COLLAPSED_H := 38.0
 
 ## 三个阶段：标题 → 布阵 → 战斗。布阵期 `_game` 为 null，棋盘上只有预览棋子。
 const PHASE_TITLE := "title"
@@ -389,6 +391,7 @@ func _begin_battle() -> void:
 	_rebuild_pieces()
 	_refresh_battle_ui()
 	_fx.play_music("battle")
+	_log_history.clear()     # 布阵阶段的操作提示到此为止，战斗日志从「战斗开始」写起
 	_log("战斗开始（种子 %06d）。" % _seed)
 
 
@@ -1019,7 +1022,7 @@ func _build_ui() -> void:
 	log_head.add_child(_log_expand_btn)
 	var log_scroll := ScrollContainer.new()
 	_log_scroll = log_scroll
-	log_scroll.custom_minimum_size = Vector2(190, 76)
+	log_scroll.custom_minimum_size = Vector2(190, LOG_COLLAPSED_H)
 	log_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	log_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
 	log_scroll.mouse_filter = Control.MOUSE_FILTER_PASS
@@ -2741,7 +2744,7 @@ func _unhandled_input(event: InputEvent) -> void:
 				_toggle_sound()
 
 
-## 日志展开：默认 4 行 → 10 行（可滚动）。
+## 日志展开：默认只露最新两行（不压住棋盘左上角的敌方单位）→ 10 行（可滚动）。
 func _expand_log() -> void:
 	_log_expanded = true
 	if _log_scroll != null:
@@ -2752,11 +2755,11 @@ func _expand_log() -> void:
 		_log_collapse_btn.visible = true
 
 
-## 日志折叠：10 行 → 4 行。
+## 日志折叠：回到最新两行。
 func _collapse_log() -> void:
 	_log_expanded = false
 	if _log_scroll != null:
-		_log_scroll.custom_minimum_size.y = 76
+		_log_scroll.custom_minimum_size.y = LOG_COLLAPSED_H
 	if _log_expand_btn != null:
 		_log_expand_btn.visible = true
 	if _log_collapse_btn != null:
@@ -3030,7 +3033,7 @@ func _make_skill_button(s: Dictionary, is_locked: bool) -> Button:
 	vb.add_child(_make_label(" · ".join(cost_parts), 12, Color(0.82, 0.87, 0.93), false))
 	if is_locked:
 		b.disabled = true
-		b.modulate = Color(1.0, 1.0, 1.0, 0.45)
+		b.modulate = Color(1.0, 1.0, 1.0, 0.7)
 	else:
 		b.pressed.connect(_on_skill_chosen.bind(s))
 	b.mouse_entered.connect(_show_skill_tip.bind(s, b))
@@ -3095,6 +3098,13 @@ func _style_skill_button(b: Button) -> void:
 	pressed.bg_color = Color(a, 0.40)
 	pressed.border_color = a
 	b.add_theme_stylebox_override("pressed", pressed)
+	# 锁定（暂时用不了）的技能也要保持「卡片」外观：只压暗底色和边框，
+	# 否则 disabled 回落到默认主题，整张卡片消失，只剩两行灰字，新手看不出这是按钮。
+	var locked: StyleBoxFlat = base.duplicate()
+	locked.bg_color = Color(0.11, 0.14, 0.20, 0.96)
+	locked.border_color = Color(a, 0.22)
+	locked.shadow_size = 3
+	b.add_theme_stylebox_override("disabled", locked)
 	b.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
 
 

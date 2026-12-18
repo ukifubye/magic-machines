@@ -23,6 +23,7 @@ var _ghost_factory: Callable
 var _menu: PanelContainer = null    # hover 水晶展开的菜单
 var _menu_box: VBoxContainer = null # 菜单按钮列表
 var _crystal_hit: Control = null    # 水晶 hover 命中区
+var _hint: Label = null             # 水晶下方常驻的「点击水晶开始游戏」提示
 var _close_tween: Tween = null
 var _menu_level := "main"           # main / mode / race
 var _pending_mode := ""             # ai / hotseat / online
@@ -80,7 +81,7 @@ func build(ghost_factory: Callable) -> void:
 	panel.add_child(UiKit.vspace(8))
 	panel.add_child(UiKit.label(
 		"时空裂隙开启，能源枯竭的机械龙族闯入精灵世界，\n争夺那能提供无限能源的魔法晶石。",
-		13, UiKit.TITLE_TEXT_FAINT))
+		14, UiKit.TITLE_TEXT_DIM))
 
 	# 晶石：即梦魔法水晶 + hover 展开菜单（水晶是「镇场」焦点，菜单从水晶下方展开）
 	panel.add_child(UiKit.vspace(44))
@@ -122,7 +123,24 @@ func build(ghost_factory: Callable) -> void:
 	_crystal_hit.offset_bottom = 90.0
 	_crystal_hit.mouse_entered.connect(_on_hub_enter)
 	_crystal_hit.mouse_exited.connect(_schedule_menu_close)
+	# 点击也能展开：触屏 / 触控板没有「悬停」，只靠 mouse_entered 的话手机上根本进不了游戏。
+	_crystal_hit.gui_input.connect(_on_crystal_input)
 	gem_wrap.add_child(_crystal_hit)
+
+	# 常驻开始提示：菜单收起时一直可见（静态画面里看不出「悬停水晶才有菜单」），菜单展开后隐藏。
+	_hint = UiKit.label("点击水晶开始游戏", 15, UiKit.TITLE_TEXT)
+	_hint.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	_hint.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_hint.offset_top = 6.0
+	_hint.offset_bottom = 32.0
+	_hint.offset_left = -140.0
+	_hint.offset_right = 140.0
+	_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	gem_wrap.add_child(_hint)
+	var pulse := _hint.create_tween().set_loops().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	pulse.tween_property(_hint, "modulate:a", 0.45, 1.1).from(1.0)
+	pulse.tween_property(_hint, "modulate:a", 1.0, 1.1)
 
 	# 菜单：深色卡片，从水晶下方展开（锚定 gem_wrap 顶部中心，offset_top 落到水晶下方）
 	_menu = PanelContainer.new()
@@ -260,6 +278,8 @@ func reset_menu() -> void:
 	if _menu != null:
 		_menu.visible = false
 		_menu.modulate.a = 0.0
+	if _hint != null:
+		_hint.visible = true
 
 
 func _on_menu_placeholder() -> void:
@@ -303,9 +323,16 @@ func _do_close_check() -> void:
 		_set_menu_open(false)
 
 
+func _on_crystal_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+		_on_hub_enter()
+
+
 func _set_menu_open(open: bool) -> void:
 	if _menu == null:
 		return
+	if _hint != null and open:
+		_hint.visible = false
 	if open:
 		_menu.visible = true
 		var t := create_tween().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
@@ -313,7 +340,10 @@ func _set_menu_open(open: bool) -> void:
 	else:
 		var t := create_tween().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
 		t.tween_property(_menu, "modulate:a", 0.0, 0.12)
-		t.tween_callback(func() -> void: _menu.visible = false)
+		t.tween_callback(func() -> void:
+			_menu.visible = false
+			if _hint != null:
+				_hint.visible = true)
 
 
 ## 菜单通用按钮：主标 + 可选副标，深色卡片 + 晶石紫 hover。
