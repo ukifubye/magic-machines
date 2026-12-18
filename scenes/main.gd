@@ -1089,7 +1089,7 @@ func _build_ui() -> void:
 	_save_button = _make_ghost_button("保存游戏")
 	_save_button.pressed.connect(_manual_save)
 	menu_v.add_child(_save_button)
-	_to_title_button = _make_ghost_button("返回标题")
+	_to_title_button = _make_ghost_button("主菜单")
 	_to_title_button.pressed.connect(_show_title)
 	menu_v.add_child(_to_title_button)
 	_sound_button = _make_ghost_button("音效：开")
@@ -2081,6 +2081,7 @@ func _show_title() -> void:
 	_title.layer.visible = true
 	_title.panel.visible = true
 	_title.rules_panel.visible = false
+	_title.reset_menu()     # 回到「主菜单」层级，而不是停在种族选择
 	_fx.play_music("title")
 	_hud_root.visible = false
 	_sel_card.visible = false
@@ -2484,9 +2485,14 @@ func _make_piece(p: Dictionary) -> Node3D:
 	# 头顶信息牌：纯图形（血条 + 充能菱形 + 状态图标），不写字。
 	# 之前的一行文字「❤6/6  1/3 眩血」在 52° 俯角下又小又挤，相邻单位还会叠在一起；
 	# 现在世界里只留「一眼看出有没有事」的三样图形，数字/名字/说明交给底部名签与右侧卡牌。
+	# 龙族模型放大后，信息牌高度同步抬高（×DRAGON_MODEL_SCALE），避免被模型头部挡住。
+	var plate_y := PLATE_Y_BOSS if p["is_boss"] else PLATE_Y
+	var plate_race := str(UnitData.get_unit(str(p.get("unit_id", ""))).get("race", UnitData.RACE_DRAGON))
+	if plate_race == UnitData.RACE_DRAGON:
+		plate_y *= DRAGON_MODEL_SCALE
 	var plate := Node3D.new()
 	plate.name = "Plate"
-	plate.position = Vector3(0.0, PLATE_Y_BOSS if p["is_boss"] else PLATE_Y, 0.0)
+	plate.position = Vector3(0.0, plate_y, 0.0)
 	# 面向镜头由 _scale_plate_of 每帧绕 Y 轴 look_at 承担（不再抵消棋子朝向 / 材质 billboard）
 	root.add_child(plate)
 

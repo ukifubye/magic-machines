@@ -253,6 +253,15 @@ func _on_menu_back() -> void:
 	_refresh_menu()
 
 
+## 从战斗返回标题时重置菜单层级到「主菜单」（别停在种族/模式选择）。
+func reset_menu() -> void:
+	_menu_level = "main"
+	_refresh_menu()
+	if _menu != null:
+		_menu.visible = false
+		_menu.modulate.a = 0.0
+
+
 func _on_menu_placeholder() -> void:
 	# 占位：载入 / 设置 / 联机 在后续里程碑补齐
 	pass
