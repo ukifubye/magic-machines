@@ -36,3 +36,40 @@ s.populate(text="".join(sorted(chars)))
 s.subset(font)
 subset.save_font(font, out, opts)
 print("子集字符数:", len(TTFont(out).getBestCmap()))
+
+# ── 注入 ↶(U+21B6)/↺(U+21BA)：Noto Sans SC 无这些「撤销」符号字形，从 DejaVu Sans（OFL）抠进来。
+# DejaVu 源字体放 /tmp/mm_font/（不入库）；找不到就跳过（撤销图标会退回引擎默认字体）。
+import os
+_DEJAVU = "/tmp/mm_font/dejavu_sans/dejavu-sans-ttf-2.37/ttf/DejaVuSans.ttf"
+if os.path.exists(_DEJAVU):
+    _tmp = "/tmp/mm_font/_undo_symbols.ttf"
+    o2 = subset.Options()
+    o2.layout_features = ["*"]
+    o2.name_IDs = ["*"]
+    o2.notdef_outline = True
+    f2 = subset.load_font(_DEJAVU, o2)
+    s2 = subset.Subsetter(o2)
+    s2.populate(unicodes=[0x21B6, 0x21BA])
+    s2.subset(f2)
+    subset.save_font(f2, _tmp, o2)
+    base = TTFont(out)
+    sym = TTFont(_tmp)
+    sym_cmap = sym.getBestCmap()
+    _ = base["glyf"].glyphs
+    _ = sym["glyf"].glyphs
+    _ = base["hmtx"].metrics
+    _ = sym["hmtx"].metrics
+    order = base.getGlyphOrder()
+    for _cp in (0x21B6, 0x21BA):
+        _g = sym_cmap[_cp]
+        base["glyf"].glyphs[_g] = sym["glyf"].glyphs[_g]
+        base["hmtx"].metrics[_g] = sym["hmtx"].metrics[_g]
+        for _t in base["cmap"].tables:
+            if _t.isUnicode():
+                _t.cmap[_cp] = _g
+        if _g not in order:
+            order.append(_g)
+    base.setGlyphOrder(order)
+    base["maxp"].numGlyphs = len(order)
+    base.save(out)
+    print("已注入 ↶/↺，最终字符数:", len(TTFont(out).getBestCmap()))

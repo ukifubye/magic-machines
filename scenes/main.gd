@@ -1033,7 +1033,7 @@ func _build_ui() -> void:
 	right_col.add_child(_turn_button)
 
 	# 撤销：误操作时返回上一步。放结束回合正下方（同属回合控制，比「重开一局」更常用、更靠近主操作）。
-	_undo_button = _make_ghost_button("← 撤销")
+	_undo_button = _make_ghost_button("↶ 撤销")
 	_undo_button.pressed.connect(_on_undo)
 	right_col.add_child(_undo_button)
 
@@ -3625,7 +3625,7 @@ func _on_undo() -> void:
 	_refresh_sel_card()
 	_refresh_info_labels()
 	_refresh_unit_card()
-	_log("← 已撤销上一步。")
+	_log("↶ 已撤销上一步。")
 
 
 func _on_end_turn() -> void:
