@@ -221,7 +221,7 @@ func build(ghost_factory: Callable) -> void:
 	rv.add_child(rb)
 
 	var close: Button = _ghost_factory.call("返回")
-	close.custom_minimum_size = Vector2(120, 36)
+	close.custom_minimum_size = Vector2(120, 44)
 	close.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	close.pressed.connect(rules_toggled.emit)
 	rv.add_child(close)
@@ -381,7 +381,7 @@ func _menu_button(cn: String, sub: String, enabled: bool, cb: Callable, icon: St
 	var fg := Color(0.90, 0.93, 0.96) if enabled else Color(0.46, 0.49, 0.53)
 	box.add_child(UiKit.label(cn, 18, fg))
 	if sub != "":
-		box.add_child(UiKit.label(sub, 11, Color(0.55, 0.58, 0.62)))
+		box.add_child(UiKit.label(sub, 13, Color(0.55, 0.58, 0.62)))
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = Color(1, 1, 1, 0.03)
 	sb.border_color = Color(0.40, 0.46, 0.55, 0.4)

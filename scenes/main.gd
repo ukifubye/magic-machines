@@ -101,6 +101,8 @@ var _deploy_pieces: Dictionary = {}  # unit_id -> Node3D（预览棋子）
 
 # 棋盘
 var _tiles: Dictionary = {}          # Vector2i -> MeshInstance3D
+var _tile_dots: Dictionary = {}      # Vector2i -> MeshInstance3D：可走格中央的圆点（色盲友好的形状线索）
+var _dot_mat: StandardMaterial3D
 var _hover_axial := Vector2i(-999, -999)
 var _selected := -1                  # 选中单位的 instance_id
 var _inspected_id := -1              # 点敌方单位「只读查看」的 instance_id（不选中、不显示高亮，只显示底部名签）
@@ -565,7 +567,7 @@ func _refresh_bench() -> void:
 		var b := Button.new()
 		var color: int = int(UnitData.get_unit(uid).get("color", 0))
 		b.text = ("✓ " if _deploy_assign.has(uid) else "") + _unit_name(uid) + " · " + _die_color_name(color)
-		b.custom_minimum_size = Vector2(150, 36)
+		b.custom_minimum_size = Vector2(150, 44)
 		_style_bench_button(b, uid == _deploy_selected)
 		b.pressed.connect(_on_bench_unit.bind(uid))
 		b.mouse_entered.connect(_set_hover_unit.bind(uid))
@@ -690,7 +692,8 @@ func _build_materials() -> void:
 	# 一色一义：紫=晶石。中心格是「魔法水晶」的底座色（深紫石质，微弱自发光），水晶纹章叠在上面
 	_mat_center = _mat(Color(0.27, 0.20, 0.42), Color(0.13, 0.08, 0.24))
 	_mat_boss_slot = _mat(Color(0.93, 0.58, 0.2), Color(0.42, 0.20, 0.02))
-	_mat_move = _mat(Color(0.20, 0.62, 0.36), Color(0.05, 0.22, 0.10))
+	# 可走格：偏青、偏亮的绿（亮度与红色拉开，色盲玩家也靠明暗 + 格中圆点区分「能走」和「能打」）
+	_mat_move = _mat(Color(0.25, 0.64, 0.50), Color(0.06, 0.24, 0.18))
 	_mat_attack = _mat(Color(0.78, 0.20, 0.20), Color(0.34, 0.04, 0.04))
 	_mat_select = _mat(Color(0.22, 0.60, 1.0), Color(0.10, 0.32, 0.60))
 	_mat_dir = _mat(Color(0.90, 0.72, 0.22), Color(0.30, 0.22, 0.02))
@@ -982,7 +985,7 @@ func _build_ui() -> void:
 	hud_v.add_child(_ap_row)
 	var ap_lbl := Label.new()
 	ap_lbl.text = "行动点"
-	ap_lbl.add_theme_font_size_override("font_size", 11)
+	ap_lbl.add_theme_font_size_override("font_size", 13)
 	ap_lbl.add_theme_color_override("font_color", TITLE_TEXT_DIM)
 	ap_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_ap_row.add_child(ap_lbl)
@@ -1008,7 +1011,7 @@ func _build_ui() -> void:
 	log_v.add_child(log_head)
 	var log_title := Label.new()
 	log_title.text = "战斗日志"
-	log_title.add_theme_font_size_override("font_size", 12)
+	log_title.add_theme_font_size_override("font_size", 13)
 	log_title.add_theme_color_override("font_color", Color(0.86, 0.90, 0.94))
 	log_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	log_title.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -1030,7 +1033,7 @@ func _build_ui() -> void:
 
 	_log_label = RichTextLabel.new()
 	_log_label.bbcode_enabled = true
-	_log_label.add_theme_font_size_override("font_size", 12)
+	_log_label.add_theme_font_size_override("font_size", 13)
 	_log_label.add_theme_color_override("default_color", Color(0.70, 0.76, 0.84))
 	_log_label.add_theme_color_override("font_color", Color(0.70, 0.76, 0.84))
 	_log_label.fit_content = true
@@ -1140,12 +1143,12 @@ func _build_ui() -> void:
 	sel_row.add_child(_sel_hp_bar)
 
 	_sel_hp_text = Label.new()
-	_sel_hp_text.add_theme_font_size_override("font_size", 12)
+	_sel_hp_text.add_theme_font_size_override("font_size", 13)
 	_sel_hp_text.add_theme_color_override("font_color", TITLE_TEXT_DIM)
 	sel_row.add_child(_sel_hp_text)
 
 	_sel_move = Label.new()
-	_sel_move.add_theme_font_size_override("font_size", 12)
+	_sel_move.add_theme_font_size_override("font_size", 13)
 	_sel_move.add_theme_color_override("font_color", TITLE_TEXT_DIM)
 	sel_row.add_child(_sel_move)
 
@@ -1182,7 +1185,7 @@ func _build_ui() -> void:
 		_sel_status_row.add_child(ic)
 		_sel_status_icons.append(ic)
 	_sel_status_more = Label.new()
-	_sel_status_more.add_theme_font_size_override("font_size", 11)
+	_sel_status_more.add_theme_font_size_override("font_size", 13)
 	_sel_status_more.add_theme_color_override("font_color", TITLE_TEXT_DIM)
 	_sel_status_more.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_sel_status_more.visible = false
@@ -1220,7 +1223,7 @@ func _build_ui() -> void:
 	_quick_toggle.offset_right = 150.0
 	_quick_toggle.offset_top = 12.0
 	_quick_toggle.offset_bottom = 44.0
-	_quick_toggle.add_theme_font_size_override("font_size", 12)
+	_quick_toggle.add_theme_font_size_override("font_size", 13)
 	_quick_toggle.add_theme_color_override("font_color", TITLE_TEXT_DIM)
 	_quick_toggle.add_theme_color_override("font_hover_color", TITLE_TEXT)
 	_quick_toggle.add_theme_color_override("font_pressed_color", TITLE_TEXT)
@@ -1257,7 +1260,7 @@ func _build_ui() -> void:
 	card_head.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	card_v.add_child(card_head)
 	_card_race = Label.new()
-	_card_race.add_theme_font_size_override("font_size", 12)
+	_card_race.add_theme_font_size_override("font_size", 13)
 	card_head.add_child(_card_race)
 	var card_sp := Control.new()
 	card_sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -1265,7 +1268,7 @@ func _build_ui() -> void:
 	card_head.add_child(card_sp)
 	_card_boss = Label.new()
 	_card_boss.text = "主 将"
-	_card_boss.add_theme_font_size_override("font_size", 11)
+	_card_boss.add_theme_font_size_override("font_size", 13)
 	_card_boss.add_theme_color_override("font_color", TITLE_GOLD)
 	card_head.add_child(_card_boss)
 
@@ -1278,7 +1281,7 @@ func _build_ui() -> void:
 
 	_card_live = Label.new()
 	_card_live.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_card_live.add_theme_font_size_override("font_size", 11)
+	_card_live.add_theme_font_size_override("font_size", 13)
 	_card_live.add_theme_color_override("font_color", TITLE_TEXT_DIM)
 	card_v.add_child(_card_live)
 
@@ -1302,11 +1305,11 @@ func _build_ui() -> void:
 	_tip_desc = Label.new()
 	_tip_desc.custom_minimum_size = Vector2(200, 0)
 	_tip_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_tip_desc.add_theme_font_size_override("font_size", 12)
+	_tip_desc.add_theme_font_size_override("font_size", 13)
 	_tip_desc.add_theme_color_override("font_color", TITLE_TEXT_DIM)
 	tip_v.add_child(_tip_desc)
 	_tip_turns = Label.new()
-	_tip_turns.add_theme_font_size_override("font_size", 11)
+	_tip_turns.add_theme_font_size_override("font_size", 13)
 	_tip_turns.add_theme_color_override("font_color", TITLE_TEXT_FAINT)
 	tip_v.add_child(_tip_turns)
 
@@ -1707,7 +1710,7 @@ func _style_accent_button(b: Button) -> void:
 	var a := _accent()
 	b.focus_mode = Control.FOCUS_NONE
 	b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	b.custom_minimum_size = Vector2(140, 36)
+	b.custom_minimum_size = Vector2(140, 44)
 	b.add_theme_font_size_override("font_size", 15)
 	b.add_theme_color_override("font_color", Color(0.04, 0.06, 0.08))
 	b.add_theme_color_override("font_hover_color", Color(0.04, 0.06, 0.08))
@@ -1745,8 +1748,8 @@ func _make_icon_button(text: String) -> Button:
 	b.text = text
 	b.focus_mode = Control.FOCUS_NONE
 	b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	b.custom_minimum_size = Vector2(24, 22)
-	b.add_theme_font_size_override("font_size", 12)
+	b.custom_minimum_size = Vector2(44, 30)    # 宽度拉到 44：日志 ▼▲ 是常点的按钮，高度再大会把日志卡撑高、重新压住棋盘
+	b.add_theme_font_size_override("font_size", 13)
 	b.add_theme_color_override("font_color", Color(0.78, 0.83, 0.89))
 	b.add_theme_color_override("font_hover_color", Color(1.0, 1.0, 1.0))
 	var sb := StyleBoxFlat.new()
@@ -1775,8 +1778,8 @@ func _make_ghost_button(text: String) -> Button:
 func _style_ghost_button(b: Button) -> void:
 	b.focus_mode = Control.FOCUS_NONE
 	b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	b.custom_minimum_size = Vector2(96, 30)
-	b.add_theme_font_size_override("font_size", 12)
+	b.custom_minimum_size = Vector2(100, 44)
+	b.add_theme_font_size_override("font_size", 14)
 	b.add_theme_color_override("font_color", Color(0.62, 0.68, 0.75))
 	b.add_theme_color_override("font_hover_color", Color(0.93, 0.96, 0.98))
 	b.add_theme_color_override("font_pressed_color", Color(0.93, 0.96, 0.98))
@@ -2177,9 +2180,14 @@ func _log(msg: String) -> void:
 	while _log_history.size() > LOG_HISTORY_MAX:
 		_log_history.pop_front()
 	_log_label.text = "\n".join(_log_history)
-	# 滚动到底部（最新日志）
+	# 滚动到底部（最新日志）。文本刚改完，布局还没重排，此刻的 max_value 是旧的——
+	# 折叠只有两行高时最后一行会被切成半截，所以延迟到布局之后再滚。
+	call_deferred("_scroll_log_to_end")
+
+
+func _scroll_log_to_end() -> void:
 	if _log_scroll != null:
-		_log_scroll.scroll_vertical = _log_scroll.get_v_scroll_bar().max_value
+		_log_scroll.scroll_vertical = int(_log_scroll.get_v_scroll_bar().max_value)
 
 
 # ---------------------------------------------------------------- 棋子
@@ -2989,11 +2997,39 @@ func _update_sel_ring() -> void:
 func _clear_highlights() -> void:
 	for c in _tiles.keys():
 		_tiles[c].material_override = _mat_center if c == HexGrid.CENTER else _mat_default
+	for c in _tile_dots.keys():
+		_tile_dots[c].visible = false
 
 
 func _set_tile(cell: Vector2i, mat: StandardMaterial3D) -> void:
 	if _tiles.has(cell):
 		_tiles[cell].material_override = mat
+		_update_tile_dot(cell, mat == _mat_move)
+
+
+## 形状线索：可走格中央叠一个小圆点。只靠绿 / 红区分「能走」和「能打」的话，红绿色盲玩家分不清；
+## 圆点让「空的可走格」有独立于颜色的标记（可打格上站着敌人，本来就和空格不同形）。
+func _update_tile_dot(cell: Vector2i, show: bool) -> void:
+	var dot: MeshInstance3D = _tile_dots.get(cell)
+	if dot == null:
+		if not show:
+			return
+		dot = MeshInstance3D.new()
+		var mesh := CylinderMesh.new()
+		mesh.top_radius = 0.13
+		mesh.bottom_radius = 0.13
+		mesh.height = 0.01
+		mesh.radial_segments = 24
+		dot.mesh = mesh
+		dot.position = Vector3(0.0, HexLayout.TILE_HEIGHT + 0.008, 0.0)
+		dot.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		if _dot_mat == null:
+			_dot_mat = _unshaded(Color(1.0, 1.0, 1.0, 0.9))
+			_dot_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		dot.material_override = _dot_mat
+		_tiles[cell].add_child(dot)
+		_tile_dots[cell] = dot
+	dot.visible = show
 
 
 func _build_skill_buttons(skills: Array, locked: Array = []) -> void:
@@ -3030,7 +3066,7 @@ func _make_skill_button(s: Dictionary, is_locked: bool) -> Button:
 	var charge_cost: int = int(s["cost"])
 	if charge_cost > 0:
 		cost_parts.append("○%d" % charge_cost)
-	vb.add_child(_make_label(" · ".join(cost_parts), 12, Color(0.82, 0.87, 0.93), false))
+	vb.add_child(_make_label(" · ".join(cost_parts), 13, Color(0.82, 0.87, 0.93), false))
 	if is_locked:
 		b.disabled = true
 		b.modulate = Color(1.0, 1.0, 1.0, 0.7)
@@ -3182,7 +3218,7 @@ func _show_amount_buttons(s: Dictionary) -> void:
 	var is_positions: bool = str(s.get("input", "")) == "positions"
 	for n in range(1, mini(cap, 3) + 1):
 		var b := _make_ghost_button("×%d" % n)
-		b.custom_minimum_size = Vector2(64, 40)
+		b.custom_minimum_size = Vector2(64, 44)
 		b.add_theme_font_size_override("font_size", 15)
 		if is_positions:
 			b.pressed.connect(_start_positions.bind(n))
@@ -3190,7 +3226,7 @@ func _show_amount_buttons(s: Dictionary) -> void:
 			b.pressed.connect(_do_skill.bind({"amount": n}))
 		_skill_panel.add_child(b)
 	var cancel := _make_ghost_button("取消")
-	cancel.custom_minimum_size = Vector2(72, 40)
+	cancel.custom_minimum_size = Vector2(72, 44)
 	cancel.add_theme_font_size_override("font_size", 15)
 	cancel.pressed.connect(_cancel_pending)
 	_skill_panel.add_child(cancel)
@@ -3223,18 +3259,18 @@ func _show_surge_buttons() -> void:
 	var u = _game.state.units[_selected]
 	var cap := mini(u.charges, 3)
 	var none := _make_ghost_button("不加○")
-	none.custom_minimum_size = Vector2(64, 40)
+	none.custom_minimum_size = Vector2(64, 44)
 	none.add_theme_font_size_override("font_size", 14)
 	none.pressed.connect(_do_surge_attack.bind(0))
 	_skill_panel.add_child(none)
 	for n in range(1, cap + 1):
 		var b := _make_ghost_button("○×%d" % n)
-		b.custom_minimum_size = Vector2(64, 40)
+		b.custom_minimum_size = Vector2(64, 44)
 		b.add_theme_font_size_override("font_size", 14)
 		b.pressed.connect(_do_surge_attack.bind(n))
 		_skill_panel.add_child(b)
 	var cancel := _make_ghost_button("取消")
-	cancel.custom_minimum_size = Vector2(64, 40)
+	cancel.custom_minimum_size = Vector2(64, 44)
 	cancel.add_theme_font_size_override("font_size", 14)
 	cancel.pressed.connect(func(): _pending_attack_target = -1)
 	_skill_panel.add_child(cancel)
@@ -3410,12 +3446,12 @@ func _show_rapid_dice(target_id: int) -> void:
 	var n: int = _rapid_remaining
 	for k in range(1, n + 1):
 		var b := _make_ghost_button("骰×%d" % k)
-		b.custom_minimum_size = Vector2(64, 40)
+		b.custom_minimum_size = Vector2(64, 44)
 		b.add_theme_font_size_override("font_size", 14)
 		b.pressed.connect(_do_rapid_dice.bind(target_id, k))
 		_skill_panel.add_child(b)
 	var cancel := _make_ghost_button("取消")
-	cancel.custom_minimum_size = Vector2(64, 40)
+	cancel.custom_minimum_size = Vector2(64, 44)
 	cancel.add_theme_font_size_override("font_size", 14)
 	cancel.pressed.connect(_cancel_pending)
 	_skill_panel.add_child(cancel)
@@ -3653,13 +3689,13 @@ func _show_block_buttons(uid: int) -> void:
 	var cap := mini(inst.charges, damage)
 	_clear_skill_buttons()
 	var none := _make_ghost_button("不抵消")
-	none.custom_minimum_size = Vector2(72, 40)
+	none.custom_minimum_size = Vector2(72, 44)
 	none.add_theme_font_size_override("font_size", 14)
 	none.pressed.connect(_do_block.bind(0))
 	_skill_panel.add_child(none)
 	for n in range(1, cap + 1):
 		var b := _make_ghost_button("○×%d" % n)
-		b.custom_minimum_size = Vector2(64, 40)
+		b.custom_minimum_size = Vector2(64, 44)
 		b.add_theme_font_size_override("font_size", 14)
 		b.pressed.connect(_do_block.bind(n))
 		_skill_panel.add_child(b)
@@ -3717,12 +3753,12 @@ func _show_distribute_amount() -> void:
 	_clear_skill_buttons()
 	for n in range(1, u.charges + 1):
 		var b := _make_ghost_button("○×%d" % n)
-		b.custom_minimum_size = Vector2(64, 40)
+		b.custom_minimum_size = Vector2(64, 44)
 		b.add_theme_font_size_override("font_size", 14)
 		b.pressed.connect(_do_distribute.bind(n))
 		_skill_panel.add_child(b)
 	var cancel := _make_ghost_button("取消")
-	cancel.custom_minimum_size = Vector2(64, 40)
+	cancel.custom_minimum_size = Vector2(64, 44)
 	cancel.add_theme_font_size_override("font_size", 14)
 	cancel.pressed.connect(_cancel_distribute)
 	_skill_panel.add_child(cancel)
@@ -3915,17 +3951,17 @@ func _build_overlays() -> void:
 	row.add_theme_constant_override("separation", 10)
 	v.add_child(row)
 	var again := _make_accent_button("再来一局")
-	again.custom_minimum_size = Vector2(120, 38)
+	again.custom_minimum_size = Vector2(120, 44)
 	again.pressed.connect(func() -> void:
 		_result_hide()
 		_start_new_game())
 	row.add_child(again)
 	var look := _make_ghost_button("查看棋盘")
-	look.custom_minimum_size = Vector2(110, 38)
+	look.custom_minimum_size = Vector2(110, 44)
 	look.pressed.connect(_result_hide)
 	row.add_child(look)
 	var home := _make_ghost_button("返回标题")
-	home.custom_minimum_size = Vector2(110, 38)
+	home.custom_minimum_size = Vector2(110, 44)
 	home.pressed.connect(func() -> void:
 		_result_hide()
 		_show_title())
