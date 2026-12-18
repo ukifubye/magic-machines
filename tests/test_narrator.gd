@@ -63,7 +63,7 @@ func _describe() -> void:
 		{"type": "charged", "unit": 1, "amount": 1},
 	]
 	var s := Narrator.describe(atk, names)
-	_ok(s.contains("振金霸王龙 掷 红 黑 白"), "攻击含骰面：" + s)
+	_ok(s.contains("振金霸王龙 掷") and s.count("●") == 3, "攻击含骰面（圆点色块）：" + s)
 	_ok(s.contains("精灵游侠 ♥-2"), "攻击含伤害：" + s)
 	_ok(s.contains("○+1"), "攻击含充能：" + s)
 	# 0 伤害：说「Miss」而不是「0 点伤害」

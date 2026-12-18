@@ -38,12 +38,12 @@ static func dice_text(dice: Array) -> String:
 	return " ".join(parts)
 
 
-## 一组骰面 → RichTextLabel 用的 bbcode（彩色圆点 + 单字）。
+## 一组骰面 → RichTextLabel 用的 bbcode（彩色圆点，空格分隔）。
 static func dice_bbcode(dice: Array) -> String:
-	var out := ""
+	var parts: Array = []
 	for d in dice:
-		out += "[color=#%s]●[/color]" % face_color(int(d)).to_html(false)
-	return out
+		parts.append("[color=#%s]●[/color]" % face_color(int(d)).to_html(false))
+	return " ".join(parts)
 
 
 ## 敌我配色（战斗日志）：我方蓝、对方红。
@@ -81,7 +81,7 @@ static func describe(events: Array, names: Dictionary, owners: Dictionary = {}, 
 				if faces.is_empty():
 					parts.append("%s 攻击" % attacker)
 				else:
-					parts.append("%s 掷 %s" % [attacker, dice_text(faces)])
+					parts.append("%s 掷 %s" % [attacker, dice_bbcode(faces)])
 			"damaged":
 				var amt := int(ev["amount"])
 				if amt > 0:
@@ -97,7 +97,7 @@ static func describe(events: Array, names: Dictionary, owners: Dictionary = {}, 
 			"died":
 				parts.append("%s ×" % _u(names, owners, viewer, ev["target"]))
 			"turn_end":
-				parts.append("回合结束")
+				parts.append("【回合结束】")
 			"game_over":
 				var w := int(ev.get("winner", -1))
 				parts.append("对局结束，玩家 %d 胜" % (w + 1) if w >= 0 else "对局结束")

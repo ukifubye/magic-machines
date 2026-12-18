@@ -53,6 +53,7 @@ const TITLE_TEXT_FAINT := UiKit.TITLE_TEXT_FAINT    # 弱文字
 ## 底座是阵营识别的第一手段：机械龙族 = 六边形黑色底座，魔法精灵族 = 圆形白色底座。
 const BASE_TOP := 0.08
 const BASE_SINK := 0.03             # 底座略微嵌进棋格里，侧面不会悬空
+const DRAGON_MODEL_SCALE := 1.32    # 机械龙族模型放大（压迫感），精灵族保持原比例
 ## GLB 模型的原生「正面」：默认 = 本地 +X 轴（17 个模型四视图逐个核对，见 docs/assets.md）；
 ## 两个例外（设计者核对）：剑甲龙 = +Z、木精灵游侠 = −Z。
 ## 把本地正面轴 v 转到目标方向 dir 的 yaw = atan2(dir.x, dir.z) + 偏移，其中
@@ -2313,13 +2314,20 @@ func _add_unit_base(root: Node3D, p: Dictionary) -> void:
 		body.name = "Base"
 		root.add_child(body)
 	else:
-		# 六边形底座（龙）+ 外圈冷青细环（复用棋盘格的六棱柱网格，缩放得到）
-		var rim := _make_hex_base(0.78 if is_boss else 0.70, 0.056, y0 - 0.045, _mat_base_rim_cyan)
+		# 六边形底座（龙）+ 外圈冷青细环：放大到几乎填满棋盘格（棋盘格半径 0.94，留一线边）
+		var rim := _make_hex_base(0.92 if is_boss else 0.90, 0.056, y0 - 0.045, _mat_base_rim_cyan)
 		rim.name = "Rim"
 		root.add_child(rim)
-		var body := _make_hex_base(0.72 if is_boss else 0.64, 0.11, y0 - BASE_SINK, body_mat)
+		var body := _make_hex_base(0.88 if is_boss else 0.86, 0.11, y0 - BASE_SINK, body_mat)
 		body.name = "Base"
 		root.add_child(body)
+		# 底座六边形与棋盘格对齐：counter-rotate 抵消 root 的朝向，再 snap 到 60° 对称（六边形 6 折，
+		# 棋盘格与底座共用同一六棱柱网格，snap 后顶点/边完全重合，不会出现「角对边」错位）
+		var counter := -root.rotation.y
+		counter = fmod(counter, TAU)
+		counter = round(counter / (PI / 3.0)) * (PI / 3.0)
+		rim.rotation.y = counter
+		body.rotation.y = counter
 
 
 func _make_cyl_base(r: float, h: float, y_bottom: float, mat: Material) -> MeshInstance3D:
@@ -2462,6 +2470,13 @@ func _make_piece(p: Dictionary) -> Node3D:
 	var model_path: String = _model_path(str(p.get("unit_id", "")), p.get("statuses", []))
 	if model_path == "" or not _add_model(root, model_path):
 		_add_cylinder(root, p)
+	else:
+		# 机械龙族模型放大（压迫感），精灵族保持原比例
+		var race := str(UnitData.get_unit(str(p.get("unit_id", ""))).get("race", UnitData.RACE_DRAGON))
+		if race == UnitData.RACE_DRAGON:
+			var model := root.get_node_or_null("Model")
+			if model != null:
+				model.scale = Vector3.ONE * DRAGON_MODEL_SCALE
 	root.set_meta("model_path", model_path)   # 记录当前模型，_sync_pieces 据此判断是否要切换
 	_add_unit_base(root, p)
 	_apply_spent(root, bool(p.get("spent", false)))
