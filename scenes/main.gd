@@ -99,6 +99,7 @@ var _deploy_pieces: Dictionary = {}  # unit_id -> Node3D（预览棋子）
 var _tiles: Dictionary = {}          # Vector2i -> MeshInstance3D
 var _hover_axial := Vector2i(-999, -999)
 var _selected := -1                  # 选中单位的 instance_id
+var _inspected_id := -1              # 点敌方单位「只读查看」的 instance_id（不选中、不显示高亮，只显示底部名签）
 var _selection_cache: Dictionary = {}
 
 # 材质
@@ -159,6 +160,7 @@ var _sel_card: PanelContainer         # 底部选中单位名签
 var _sel_name: Label
 var _sel_hp_bar: ProgressBar
 var _sel_hp_text: Label
+var _sel_move: Label
 var _sel_pips: Array[TextureRect] = []        # 充能菱形点（3 颗）
 var _sel_status_row: HBoxContainer
 var _sel_status_icons: Array[TextureRect] = []   # 状态图标（2D，取自同一张图集）
@@ -292,6 +294,7 @@ func _start_new_game() -> void:
 	_undo_stack.clear()         # 新一局清空撤销栈
 	_rig.reset()                 # 新一局镜头回正（上一局的缩放/平移/旋转不带过来）
 	_selected = -1
+	_inspected_id = -1
 	_selection_cache = {}
 	_pending_skill = ""
 	_pending_input = ""
@@ -853,6 +856,16 @@ func _process(delta: float) -> void:
 			_rig.rotate_by(-rot_speed * delta)
 		if Input.is_key_pressed(KEY_E):
 			_rig.rotate_by(rot_speed * delta)
+		# Z/X 俯仰、C/V 缩放：按住持续（参考 Q/E），单次触发已从 _unhandled_input 移除
+		var tilt_speed := 40.0   # 度/秒
+		if Input.is_key_pressed(KEY_Z):
+			_rig.tilt_by(-tilt_speed * delta)
+		if Input.is_key_pressed(KEY_X):
+			_rig.tilt_by(tilt_speed * delta)
+		if Input.is_key_pressed(KEY_C):
+			_rig.zoom_continuous(true, delta)
+		if Input.is_key_pressed(KEY_V):
+			_rig.zoom_continuous(false, delta)
 	# 头顶信息牌「屏幕等大」：世界尺寸随镜头距离等比缩放 → 拉近拉远像素大小不变
 	_scale_plates()
 
@@ -1084,6 +1097,11 @@ func _build_ui() -> void:
 	_sel_hp_text.add_theme_font_size_override("font_size", 12)
 	_sel_hp_text.add_theme_color_override("font_color", TITLE_TEXT_DIM)
 	sel_row.add_child(_sel_hp_text)
+
+	_sel_move = Label.new()
+	_sel_move.add_theme_font_size_override("font_size", 12)
+	_sel_move.add_theme_color_override("font_color", TITLE_TEXT_DIM)
+	sel_row.add_child(_sel_move)
 
 	# 充能菱形点（3 颗）与状态图标 —— 图形代替「充能 1/3 眩血」这种文字串
 	var sel_pips := HBoxContainer.new()
@@ -1713,16 +1731,21 @@ func _refresh_ap_dots() -> void:
 func _refresh_sel_card() -> void:
 	if _sel_card == null:
 		return
-	if _selected < 0 or _game == null or not _game.state.units.has(_selected):
+	var display_id := _selected if _selected >= 0 else _inspected_id
+	if display_id < 0 or _game == null or not _game.state.units.has(display_id):
 		_sel_card.visible = false
 		return
-	var u = _game.state.units[_selected]
+	var u = _game.state.units[display_id]
 	var p: Dictionary = ViewModel.piece_of(u)
 	_sel_name.text = str(p["name"])
 	var max_hp: float = maxf(1.0, float(p["max_hp"]))
 	_sel_hp_bar.max_value = max_hp
 	_sel_hp_bar.value = float(p["hp"])
 	_sel_hp_text.text = str(p["hp_text"])
+	# 移速（有效移速，含光环/中毒等；与卡面不同时标注卡面值）
+	var eff: int = Stats.effective_move(u, _game.state)
+	var base: int = u.base_move()
+	_sel_move.text = "移动 %d" % eff if eff == base else "移动 %d（%d）" % [eff, base]
 	var ratio: float = float(p["hp"]) / max_hp
 	_sel_hp_fill_sb.bg_color = _hp_color(ratio)
 	# 充能菱形点 + 状态图标（与头顶信息牌同一张图集 / 同一份排序规则）
@@ -1826,24 +1849,8 @@ func _refresh_unit_card() -> void:
 	_card_race.text = "魔法精灵族" if is_elf else "机械龙族"
 	_card_race.add_theme_color_override("font_color", a)
 	_card_boss.visible = bool(data.get("is_boss", false))
-	# 底部一行：战斗期给实时数值（生命/充能），布阵期给卡面静态三维
+	# 底部一行：卡面静态三维（实时生命 / 充能 / 移速已移到点击单位的底部名签）
 	var live := "生命 %d · 攻击 %d · 移动 %d" % [int(data.get("hp", 0)), int(data.get("attack", 0)), int(data.get("move", 0))]
-	if _phase == PHASE_BATTLE and _game != null:
-		# 优先显示选中的那一只（场上可能有多只同名单位），否则取第一只同名单位
-		var shown: UnitInstance = null
-		if _game.state.units.has(_selected) and str(_game.state.units[_selected].unit_id) == uid:
-			shown = _game.state.units[_selected]
-		else:
-			for u in _game.state.units.values():
-				if str(u.unit_id) == uid:
-					shown = u
-					break
-		if shown != null:
-			var eff: int = Stats.effective_move(shown, _game.state)
-			var base: int = shown.base_move()
-			# 有效移速与卡面不同（传送门加速领域 / 鼓舞之歌 / 中毒等）时点明，避免"卡面 1 却走 2 格"的困惑
-			var mv := "移动 %d" % eff if eff == base else "移动 %d（卡面 %d）" % [eff, base]
-			live = "当前 生命 %d/%d · 充能 %d/%d · %s" % [shown.hp, shown.max_hp(), shown.charges, BattleState.MAX_CHARGES, mv]
 	_card_live.text = live
 	_card_panel.visible = true
 
@@ -2582,9 +2589,9 @@ func _unhandled_input(event: InputEvent) -> void:
 		match event.keycode:
 			KEY_ESCAPE:
 				_cancel_or_deselect()
-			KEY_Z, KEY_PAGEUP:
+			KEY_PAGEUP:
 				_rig.tilt_by(-_rig.PITCH_STEP)     # 压低 → 更平视
-			KEY_X, KEY_PAGEDOWN:
+			KEY_PAGEDOWN:
 				_rig.tilt_by(_rig.PITCH_STEP)      # 抬高 → 更俯视
 			KEY_F:
 				_cam_focus_selected()
@@ -2592,10 +2599,6 @@ func _unhandled_input(event: InputEvent) -> void:
 				_rig.reset()
 			KEY_M:
 				_toggle_sound()
-			KEY_C:
-				_rig.zoom_step(true)    # 拉近镜头
-			KEY_V:
-				_rig.zoom_step(false)   # 拉远镜头
 
 
 ## 右键 / ESC：先取消「等输入的技能」，没有再取消选中。
@@ -2690,8 +2693,24 @@ func _on_cell(cell: Vector2i) -> void:
 		_select(uid)
 		return
 
-	# ⑤ 点别处 → 取消
-	_select(-1)
+	# ⑤ 点敌方单位 → 只读查看（显示名签）；点空白 → 取消
+	_inspect(uid)
+
+
+## 点敌方单位：只读查看（底部名签显示名称 / 血 / 充能 / 移速），不选中、不显示移动 / 攻击高亮。
+func _inspect(unit_id: int) -> void:
+	_set_status_tip("", -1, Vector2.ZERO)
+	_clear_highlights()
+	_clear_skill_buttons()
+	_selected = -1
+	_inspected_id = unit_id
+	_update_sel_ring()
+	_refresh_hud()
+	_refresh_sel_card()
+	_refresh_info_labels()
+	_refresh_unit_card()
+	if unit_id >= 0:
+		_fx.play("select")
 
 
 func _dir_towards(unit_id: int, cell: Vector2i) -> Vector2i:
@@ -2724,6 +2743,7 @@ func _select(unit_id: int) -> void:
 	_set_status_tip("", -1, Vector2.ZERO)   # 选中变化 → 图标位置会变，先收起旧浮窗
 	_clear_highlights()
 	_selected = unit_id
+	_inspected_id = -1
 	_selection_cache = {}
 	_clear_skill_buttons()
 	_update_sel_ring()
@@ -3296,6 +3316,8 @@ func _after_action() -> void:
 		_selected = -1
 		_selection_cache = {}
 		_clear_skill_buttons()
+	if _inspected_id >= 0 and not _game.state.units.has(_inspected_id):
+		_inspected_id = -1
 	_clear_highlights()
 	if _selected >= 0:
 		_select(_selected)
@@ -3442,6 +3464,7 @@ func _on_undo() -> void:
 		_log_label.text = "\n".join(_log_history)
 	# 重置选中与输入状态
 	_selected = -1
+	_inspected_id = -1
 	_selection_cache = {}
 	_pending_skill = ""
 	_pending_input = ""
@@ -3469,6 +3492,7 @@ func _on_end_turn() -> void:
 	_pending_input = ""
 	_submit({"type": "end_turn"})
 	_selected = -1
+	_inspected_id = -1
 	_selection_cache = {}
 	_clear_highlights()
 	_clear_skill_buttons()

@@ -134,16 +134,24 @@ func wheel(up: bool) -> void:
 	zoom(ZOOM_STEP if up else 1.0 / ZOOM_STEP)
 
 
-## 触控板双指上下滑动缩放：下滑（delta_y>0）拉远、上滑（delta_y<0）拉近。
-## 与滚轮 / 捏合同一方向：向上=拉近、向下=拉远。
+## 触控板双指上下滑动缩放：上滑（delta_y>0，底部→顶部）拉近、下滑拉远。
+## 实测 Godot 的 PanGesture delta.y 在 macOS 上「向上划」为正值，与滚轮相反，故取负号对齐滚轮方向。
 func zoom_by_pan(delta_y: float) -> void:
-	var f := pow(1.0 / ZOOM_STEP, delta_y * 0.05)
+	var f := pow(1.0 / ZOOM_STEP, -delta_y * 0.05)
 	dist_desired = clampf(dist_desired * f, DIST_MIN, DIST_MAX)
 
 
 ## 键盘缩放：closer=true 拉近一步，false 拉远一步（C / V 键）。
 func zoom_step(closer: bool) -> void:
 	zoom(ZOOM_STEP if closer else 1.0 / ZOOM_STEP)
+
+
+## 键盘持续缩放（按住 C / V 每帧调用）：closer=true 拉近、false 拉远；速度约每秒 10 步。
+func zoom_continuous(closer: bool, delta: float) -> void:
+	var f := pow(ZOOM_STEP, delta * 10.0)
+	if not closer:
+		f = 1.0 / f
+	dist_desired = clampf(dist_desired * f, DIST_MIN, DIST_MAX)
 
 
 func rotate_by(step_deg: float) -> void:
