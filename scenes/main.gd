@@ -34,7 +34,7 @@ const SEED_RANGE := 1000000
 ## 玩家永远看不到「造成 3 点伤害 · 命中 2」。
 const LOG_HISTORY_MAX := 200
 ## 日志卡折叠时的滚动区高度：约两行 12px 文字，只露最新两条，不遮挡棋盘。
-const LOG_COLLAPSED_H := 38.0
+const LOG_COLLAPSED_H := 48.0   # 折叠高度 = 2 行（12px 字号 × 行高 24px）
 
 ## 三个阶段：标题 → 布阵 → 战斗。布阵期 `_game` 为 null，棋盘上只有预览棋子。
 const PHASE_TITLE := "title"
@@ -1033,7 +1033,7 @@ func _build_ui() -> void:
 
 	_log_label = RichTextLabel.new()
 	_log_label.bbcode_enabled = true
-	_log_label.add_theme_font_size_override("font_size", 13)
+	_log_label.add_theme_font_size_override("font_size", 12)   # 比标题「战斗日志」(13px) 小一号
 	_log_label.add_theme_color_override("default_color", Color(0.70, 0.76, 0.84))
 	_log_label.add_theme_color_override("font_color", Color(0.70, 0.76, 0.84))
 	_log_label.fit_content = true
