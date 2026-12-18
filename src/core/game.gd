@@ -184,7 +184,8 @@ func available_for(unit_id: int) -> Dictionary:
 	var u: UnitInstance = state.units[unit_id]
 	if u.owner != state.current_player or u.has_status(UnitInstance.STATUS_STUN):
 		return out
-	if not u.has_moved and tm.current_action_points() > 0:
+	if not u.has_moved and (tm.current_action_points() > 0 \
+			or state.shared_paid(u.owner, UnitData.share_group(u.unit_id), "move")):
 		for cell in Rules.move_range(u, state).keys():
 			out["move"].append([cell.x, cell.y])
 	# 攻击变体多，这里只报「能打到的目标」，具体的 dir/split 由调用方按特性决定
@@ -206,5 +207,6 @@ func can_attack(u: UnitInstance) -> bool:
 		return false
 	if u.attacks_this_turn >= Rules.max_attacks(u):
 		return false
-	var free_shot: bool = u.has_trait(UnitData.TRAIT_SUPPRESSIVE) and u.attacks_this_turn >= 1
+	var free_shot: bool = (u.has_trait(UnitData.TRAIT_SUPPRESSIVE) and u.attacks_this_turn >= 1) \
+		or state.shared_paid(u.owner, UnitData.share_group(u.unit_id), "attack")
 	return free_shot or tm.current_action_points() > 0

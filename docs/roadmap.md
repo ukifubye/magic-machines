@@ -37,7 +37,7 @@
 | test_all（core：几何/战斗/数据） | 98 |
 | test_r1（回合/部署/部署位） | 73 |
 | test_r2（移动/攻击） | 19 |
-| test_r3（技能） | 195 |
+| test_r3（技能） | 196 |
 | test_fixes（P1–P20 缺陷回归） | 492 |
 | test_r4（动作层） | 129 |
 | test_serialization（R4.5 序列化/重放） | 72 |
@@ -49,8 +49,10 @@
 | test_fx_scene（动画 / 音效 / BGM / 结算画面冒烟） | 63 |
 | test_skill_text（技能面板文案 / 灰显原因） | 172 |
 | test_hotseat（热座本地双人） | 14 |
-| test_save_load（存档 / 读档） | 6 |
-| **合计** | **1736** |
+| test_save_load（存档 / 读档 / 多存档槽） | 18 |
+| test_shared_ap（共享行动点：狼 / 自爆迅龙 / 王子+幻象） | 36 |
+| test_audit_fixes（卡面对照审计修复回归） | 17 |
+| **合计** | **1802** |
 
 运行：`godot --headless --path . --script res://tests/<file>.gd`
 

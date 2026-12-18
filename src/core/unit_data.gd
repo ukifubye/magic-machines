@@ -75,6 +75,14 @@ const SHARE_AP := {
 	"elf_prince": "prince",             # 幻象分身与本体共享
 }
 
+## 各共享组「哪些动作类型能共享行动点」（按卡面原文，kind = move / attack / skill）。
+## 联合作战写明「移动、攻击或发动技能」；群狼共舞、幻象分身只写「移动或攻击」。
+const SHARE_KINDS := {
+	"raptor": ["move", "attack", "skill"],
+	"wolf": ["move", "attack"],
+	"prince": ["move", "attack"],
+}
+
 const UNITS := {
 	# ---------------------------------------------------------- 机械龙族
 	"mechanical_dragon_lord": {
@@ -289,6 +297,11 @@ static func traits_of(unit_id: String) -> Array:
 
 static func has_trait(unit_id: String, trait_id: String) -> bool:
 	return traits_of(unit_id).has(trait_id)
+
+
+## 该共享组是否允许这一类动作共享行动点。
+static func share_allows(group: String, kind: String) -> bool:
+	return (SHARE_KINDS.get(group, []) as Array).has(kind)
 
 
 ## 共享行动点分组；空串 = 独享。

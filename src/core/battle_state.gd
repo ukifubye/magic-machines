@@ -128,6 +128,9 @@ func empty_neighbours(pos: Vector2i) -> Array:
 ## 「守护光环每回合首伤 -1」退化成每半轮一次（守护光环护的是己方单位，
 ## 常在对手回合受伤，那时标记必须仍是脏的）。
 func reset_action_flags(owner: int = -1) -> void:
+	for p in players.size():
+		if owner < 0 or p == owner:
+			players[p]["shared_paid"] = []
 	for inst in units.values():
 		if owner >= 0 and inst.owner != owner:
 			continue
@@ -140,6 +143,24 @@ func reset_action_flags(owner: int = -1) -> void:
 		inst.straight_move_dist = 0
 		inst.straight_move_dir = Vector2i.ZERO
 		inst.damage_taken_this_turn = 0
+
+
+## 共享行动点：该玩家本回合是否已为「组 + 动作类型」付过 1 AP（kind = "move" / "attack"）。
+## 付过之后，同组其他单位做同类动作不再消耗行动点（群狼共舞 / 联合作战 / 幻象分身）。
+func shared_paid(owner: int, group: String, kind: String) -> bool:
+	if group == "" or owner < 0 or owner >= players.size() or not UnitData.share_allows(group, kind):
+		return false
+	return (players[owner].get("shared_paid", []) as Array).has(group + ":" + kind)
+
+
+func mark_shared_paid(owner: int, group: String, kind: String) -> void:
+	if group == "" or owner < 0 or owner >= players.size() or not UnitData.share_allows(group, kind):
+		return
+	var arr: Array = players[owner].get("shared_paid", [])
+	var key := group + ":" + kind
+	if not arr.has(key):
+		arr.append(key)
+	players[owner]["shared_paid"] = arr
 
 
 ## 主将是否还活着（未部署返回 false）。

@@ -4,12 +4,17 @@ extends Node
 ## 从 main.gd 拆出（2026-12-17）。纯表现、不读规则状态：
 ##   - 主场景只负责把输入转交过来（滚轮 / QE / F / R / 拖动），以及告诉它「现在能不能用键盘平移」；
 ##   - 对准选中单位这类需要游戏状态的事，由主场景算出目标格再调 `focus_cell()`。
-## 俯角 52° 是 3D 战棋的甜品区：能看出棋子体积，六边形也不会被压扁；FOV 46 少透视畸变。
+## 俯仰角可调（拖动垂直方向 / Z·X 键 / 触控板双指上下），范围 PITCH_MIN~PITCH_MAX。
+## 俯角 52° 默认值是 3D 战棋的甜品区：能看出棋子体积，六边形也不会被压扁；FOV 46 少透视畸变。
 
 const HexLayout = preload("res://src/render/hex_layout.gd")
 
 const FOV := 46.0
-const PITCH_DEG := 52.0
+const PITCH_DEG := 52.0         # 默认俯仰角
+const PITCH_MIN := 22.0         # 最低（接近平视）
+const PITCH_MAX := 85.0         # 最高（接近正俯视）
+const PITCH_STEP := 6.0         # Z / X 每次调整角
+const DRAG_PITCH_DEG_PER_PX := 0.18
 const DIST_DEFAULT := 20.5
 const DIST_MIN := 11.0
 const DIST_MAX := 34.0
@@ -29,6 +34,8 @@ var target := TARGET_DEFAULT
 var target_desired := TARGET_DEFAULT
 var yaw := YAW_DEFAULT
 var yaw_desired := YAW_DEFAULT
+var pitch := PITCH_DEG
+var pitch_desired := PITCH_DEG
 var dist := DIST_DEFAULT
 var dist_desired := DIST_DEFAULT
 ## 键盘平移是否生效（标题画面不响应 WASD）。
@@ -47,12 +54,12 @@ func _ready() -> void:
 
 
 ## 把当前（已阻尼到位的）目标点/偏航/距离写成相机变换。
-## 相机 = 目标点 + 球面方向 * 距离；俯仰固定（不开放自由俯仰，免得格子看不清）。
+## 相机 = 目标点 + 球面方向 * 距离；俯仰限幅在 PITCH_MIN~PITCH_MAX。
 func apply() -> void:
 	if camera == null:
 		return
 	var y := deg_to_rad(yaw)
-	var p := deg_to_rad(PITCH_DEG)
+	var p := deg_to_rad(pitch)
 	var dir := Vector3(sin(y) * cos(p), sin(p), cos(y) * cos(p))
 	camera.position = target + dir * dist
 	camera.look_at(target, Vector3.UP)
@@ -71,6 +78,9 @@ func _process(delta: float) -> void:
 	var dyaw: float = wrapf(yaw_desired - yaw, -180.0, 180.0)
 	if absf(dyaw) > 0.02:
 		yaw = wrapf(yaw + dyaw * k, -180.0, 180.0)
+		dirty = true
+	if absf(pitch - pitch_desired) > 0.02:
+		pitch = lerpf(pitch, pitch_desired, k)
 		dirty = true
 	if absf(dist - dist_desired) > 0.02:
 		dist = lerpf(dist, dist_desired, k)
@@ -128,9 +138,16 @@ func rotate_by(step_deg: float) -> void:
 	yaw_desired = wrapf(yaw_desired + step_deg, -180.0, 180.0)
 
 
-## 左键按住拖动旋转：水平位移按比例转偏航（往右拖 = E 键方向，往左拖 = Q 方向）。
-func rotate_drag(rel_x: float) -> void:
+## 左键按住拖动旋转：水平位移转偏航（往右拖 = E 键方向，往左拖 = Q 方向），
+## 垂直位移调俯仰（往下拖 = 抬高视角更俯视，往上拖 = 压低更平视）。
+func rotate_drag(rel_x: float, rel_y: float = 0.0) -> void:
 	yaw_desired = wrapf(yaw_desired + rel_x * DRAG_ROTATE_DEG_PER_PX, -180.0, 180.0)
+	tilt_by(rel_y * DRAG_PITCH_DEG_PER_PX)
+
+
+## 调整俯仰（正 = 更俯视）。
+func tilt_by(deg: float) -> void:
+	pitch_desired = clampf(pitch_desired + deg, PITCH_MIN, PITCH_MAX)
 
 
 ## 把镜头目标点移到某一格（地面平面 y=0）。
@@ -150,6 +167,7 @@ func focus_default() -> void:
 func reset() -> void:
 	target_desired = TARGET_DEFAULT
 	yaw_desired = YAW_DEFAULT
+	pitch_desired = PITCH_DEG
 	dist_desired = DIST_DEFAULT
 
 

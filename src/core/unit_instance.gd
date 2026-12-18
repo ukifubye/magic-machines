@@ -157,6 +157,8 @@ func remove_status(name: String) -> void:
 
 ## 初始生命值（生命回复的上限）。
 func max_hp() -> int:
+	if is_illusion:
+		return 1    # 幻象分身卡面「❤1」：治疗不能把它奶过 1 点
 	return UnitData.get_unit(unit_id).get("hp", 0)
 
 

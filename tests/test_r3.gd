@@ -388,6 +388,10 @@ func _test_pterosaur_double() -> void:
 	var pter_id := st.spawn_unit("wind_pterosaur", 0, Vector2i(1, 1))
 	var pter: UnitInstance = st.units[pter_id]
 	pter.charges = 3
+	# 两条线都空 = 空挥，不生效（审计修复：空挥不计费）
+	var empty: Dictionary = Skills.use_skill(pter, "pterosaur_double", st, {"dir1": Vector2i(1, 0), "dir2": Vector2i(0, 1)})
+	_ok(not empty["ok"] and pter.charges == 3, "两条线都没有单位：空挥不生效、不扣 ○")
+	st.spawn_unit("golden_treant", 1, Vector2i(3, 1))   # 任一条线上有目标即可
 	var r: Dictionary = Skills.use_skill(pter, "pterosaur_double", st, {"dir1": Vector2i(1, 0), "dir2": Vector2i(0, 1)})
 	_ok(r["ok"], "双管齐下成功")
 	pter.has_used_skill = false

@@ -194,7 +194,10 @@ static func _do_move(state: BattleState, tm: TurnManager, action: Dictionary, ev
 	# 单位级闸门先于玩家级闸门：错误码要能区分「这个单位动过了」与「你没点了」
 	if actor.has_moved:
 		return "already_moved"
-	if tm.current_action_points() <= 0:
+	# 共享行动点：同组本回合已付过「移动」的 AP，则这次免费
+	var sgroup := UnitData.share_group(actor.unit_id)
+	var move_free: bool = state.shared_paid(actor.owner, sgroup, "move")
+	if not move_free and tm.current_action_points() <= 0:
 		return "no_action_points"
 	var to = _parse_pos(action.get("to"))
 	if to == null:
@@ -218,7 +221,9 @@ static func _do_move(state: BattleState, tm: TurnManager, action: Dictionary, ev
 			return "unreachable"
 
 	# ── 校验全部通过，以下开始改状态 ──
-	tm.spend_action_point()
+	if not move_free:
+		tm.spend_action_point()
+		state.mark_shared_paid(actor.owner, sgroup, "move")
 	var ids: Array = []
 	for u in group:
 		ids.append(u.id)
@@ -253,7 +258,9 @@ static func _do_attack(state: BattleState, tm: TurnManager, action: Dictionary, 
 	if actor.attacks_this_turn >= Rules.max_attacks(actor):
 		return "already_attacked"
 	# 火力覆盖：同一行动点内的第二击免费
-	var free_shot: bool = actor.has_trait(UnitData.TRAIT_SUPPRESSIVE) and actor.attacks_this_turn >= 1
+	var sgroup := UnitData.share_group(actor.unit_id)
+	var shared_free: bool = state.shared_paid(actor.owner, sgroup, "attack")
+	var free_shot: bool = (actor.has_trait(UnitData.TRAIT_SUPPRESSIVE) and actor.attacks_this_turn >= 1) or shared_free
 	if not free_shot and tm.current_action_points() <= 0:
 		return "no_action_points"
 
@@ -289,10 +296,14 @@ static func _do_attack(state: BattleState, tm: TurnManager, action: Dictionary, 
 		push = _parse_pos(raw_push)
 		if push == null or HexGrid.DIRECTIONS.find(push) == -1:
 			return "bad_args"
+		# 卡面「远离剑甲龙的任意方向」：落点必须比现在离攻击者更远
+		if HexGrid.distance(actor.position, target.position + push) <= HexGrid.distance(actor.position, target.position):
+			return "bad_args"
 
 	# ── 校验全部通过，以下开始改状态 ──
 	if not free_shot:
 		tm.spend_action_point()
+		state.mark_shared_paid(actor.owner, sgroup, "attack")
 	var before: Array = state.units.keys()
 	for u in group:
 		if not target.is_alive():
@@ -446,7 +457,10 @@ static func _do_skill(state: BattleState, tm: TurnManager, action: Dictionary, e
 			return "already_used_skill"
 	var meta: Dictionary = Skills.skill_meta(skill_id)
 	var cost: int = int(meta.get("ap_cost", 1))
-	if tm.current_action_points() < cost:
+	# 联合作战：同组本回合已为「技能」付过 AP，则后面的同组单位免费（只有自爆迅龙组允许）
+	var sgroup := UnitData.share_group(actor.unit_id)
+	var skill_free: bool = state.shared_paid(actor.owner, sgroup, "skill")
+	if not skill_free and tm.current_action_points() < cost:
 		return "no_action_points"
 	for u in group:
 		if not Skills.can_use(u, skill_id):
@@ -469,7 +483,9 @@ static func _do_skill(state: BattleState, tm: TurnManager, action: Dictionary, e
 				state.rollback(cp)
 			return "skill_failed"
 		events.append({"type": "skill", "unit": u.id, "skill": skill_id, "result": res})
-	tm.spend_action_points(cost)
+	if not skill_free:
+		tm.spend_action_points(cost)
+		state.mark_shared_paid(actor.owner, sgroup, "skill")
 	_append_deaths(state, before, actor, events)
 	return ""
 

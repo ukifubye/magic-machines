@@ -196,6 +196,10 @@ var _stats := {"damage": [0, 0], "kills": [0, 0], "attacks": [0, 0]}   # 按玩�
 var _result_shown := false
 var _sound_button: Button
 var _settings_panel: PanelContainer = null
+var _save_button: Button                # 战斗中的「保存游戏」
+var _load_panel: PanelContainer = null  # 标题「载入游戏」的存档列表
+var _load_list: VBoxContainer = null
+var _save_slot := ""                    # 当前对局绑定的存档文件（空 = 还没手动存过；存过后再存覆盖同一档）
 var _sfx_slider: HSlider = null
 var _music_slider: HSlider = null
 var _fullscreen_toggle: CheckButton = null
@@ -240,7 +244,7 @@ func _ready() -> void:
 	_title.rules_toggled.connect(_toggle_rules)
 	_title.quit_requested.connect(_on_quit)
 	_title.settings_requested.connect(_open_settings)
-	_title.load_requested.connect(_load_game)
+	_title.load_requested.connect(_open_load_panel)
 	_show_title()
 	_load_settings()
 
@@ -270,6 +274,7 @@ func _load_cjk_font() -> Font:
 
 ## 重开 = 回到布阵阶段。旧对局直接丢弃，没有"接手残局"的路径。
 func _start_new_game() -> void:
+	_save_slot = ""              # 新一局不覆盖上一局的存档
 	_phase = PHASE_DEPLOY
 	_game = null
 	_rig.reset()                 # 新一局镜头回正（上一局的缩放/平移/旋转不带过来）
@@ -630,6 +635,7 @@ func _on_quick_mode_toggled(on: bool) -> void:
 
 
 func _refresh_battle_ui() -> void:
+	_save_button.visible = _phase == PHASE_BATTLE
 	_turn_button.visible = true
 	_start_button.visible = false
 	_bench_panel.visible = false
@@ -641,7 +647,7 @@ func _refresh_battle_ui() -> void:
 	_refresh_sel_card()
 	_refresh_accent()
 	_refresh_hud()
-	_hint_label.text = "点一个己方单位开始行动 · 右键拖动平移 · 滚轮缩放 · Q / E 旋转 · M 静音"
+	_hint_label.text = "点一个己方单位开始行动 · 右键拖动平移 · 滚轮缩放 · Q / E 旋转 · Z / X 俯仰 · M 静音"
 
 
 # ---------------------------------------------------------------- 棋盘
@@ -679,6 +685,11 @@ func _build_materials() -> void:
 	_mat_hp_high = _billboard_mat(HP_COLOR_HIGH)
 	_mat_hp_mid = _billboard_mat(HP_COLOR_MID)
 	_mat_hp_low = _billboard_mat(HP_COLOR_LOW)
+	# 底板与填充共面且都是 ALPHA + 无深度测试：不指定优先级时按到相机距离排序，
+	# 远处的主将会先画填充再被半透明底板盖住（血条发暗发糊）。底板 0 → 填充 1 固定顺序。
+	_mat_plate_bg.render_priority = 0
+	for m in [_mat_hp_high, _mat_hp_mid, _mat_hp_low]:
+		m.render_priority = 1
 	_status_icons_tex = load(STATUS_ICONS_PATH)
 	_pip_on_tex = load(PIP_ON_PATH)
 	_pip_off_tex = load(PIP_OFF_PATH)
@@ -814,15 +825,28 @@ func _process(delta: float) -> void:
 ## 头顶信息牌的屏幕等大补偿：世界尺寸 = 基准 × (镜头距离 / 默认距离)。
 ## 拉近时信息牌不跟着放大（不挡模型），拉远时也不缩成看不清的小点。
 func _scale_plates() -> void:
-	var k: float = _rig.scale_k()
+	var cam := get_viewport().get_camera_3d()
+	if cam == null:
+		return
 	for node in _pieces.values():
-		var plate := (node as Node3D).get_node_or_null("Plate") as Node3D
-		if plate != null:
-			plate.scale = Vector3.ONE * k
+		_scale_plate_of(node as Node3D, cam)
 	for node in _deploy_pieces.values():   # 布阵预览（主将位）也一起缩放
-		var plate := (node as Node3D).get_node_or_null("Plate") as Node3D
-		if plate != null:
-			plate.scale = Vector3.ONE * k
+		_scale_plate_of(node as Node3D, cam)
+
+
+## 单个棋子的信息牌 / 主将名字缩放：按「相机到这个棋子」的真实距离补偿透视，
+## 远端主将与近端主将在屏幕上一样大（只按轨道距离缩放时，对面主将会小一圈、名字糊成一团）。
+func _scale_plate_of(node: Node3D, cam: Camera3D) -> void:
+	if node == null or not is_instance_valid(node):
+		return
+	var head: Vector3 = node.global_position + Vector3(0.0, PLATE_Y, 0.0)
+	var k: float = clampf(cam.global_position.distance_to(head) / CameraRig.DIST_DEFAULT, 0.35, 2.2)
+	var plate := node.get_node_or_null("Plate") as Node3D
+	if plate != null:
+		plate.scale = Vector3.ONE * k
+	var title := node.get_node_or_null("Title") as Node3D
+	if title != null:
+		title.scale = Vector3.ONE * k
 
 
 ## F：镜头对准选中单位；没选中就回棋盘默认位置。
@@ -945,6 +969,11 @@ func _build_ui() -> void:
 	_restart_button = restart
 	restart.pressed.connect(_start_new_game)
 	right_col.add_child(restart)
+
+	_save_button = _make_ghost_button("保存游戏")
+	_save_button.pressed.connect(_manual_save)
+	_save_button.visible = false
+	right_col.add_child(_save_button)
 
 	var to_title := _make_ghost_button("返回标题")
 	_to_title_button = to_title
@@ -1166,6 +1195,10 @@ func _build_ui() -> void:
 	tip_v.add_child(_tip_turns)
 
 	# ── 设置面板（标题菜单「设置」打开）：音量滑条 + 全屏切换 + 关闭
+	# 弹窗层必须高于标题层（10），否则从标题打开的设置 / 载入面板被标题画面盖住看不见
+	var popup_layer := CanvasLayer.new()
+	popup_layer.layer = 12
+	add_child(popup_layer)
 	_settings_panel = PanelContainer.new()
 	_settings_panel.set_anchors_preset(Control.PRESET_CENTER)
 	_settings_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
@@ -1173,7 +1206,7 @@ func _build_ui() -> void:
 	_settings_panel.custom_minimum_size = Vector2(420, 0)
 	_settings_panel.add_theme_stylebox_override("panel", _sb_card(TITLE_VIOLET, 0.97, 0.55, 22.0))
 	_settings_panel.visible = false
-	layer.add_child(_settings_panel)
+	popup_layer.add_child(_settings_panel)
 	var set_v := VBoxContainer.new()
 	set_v.add_theme_constant_override("separation", 12)
 	_settings_panel.add_child(set_v)
@@ -1196,6 +1229,32 @@ func _build_ui() -> void:
 	set_close.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	set_close.pressed.connect(_close_settings)
 	set_v.add_child(set_close)
+
+	# ── 载入面板（标题菜单「载入游戏」打开）：存档列表，每行 载入 / 删除
+	_load_panel = PanelContainer.new()
+	_load_panel.set_anchors_preset(Control.PRESET_CENTER)
+	_load_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_load_panel.grow_vertical = Control.GROW_DIRECTION_BOTH
+	_load_panel.custom_minimum_size = Vector2(560, 0)
+	_load_panel.add_theme_stylebox_override("panel", _sb_card(TITLE_VIOLET, 0.97, 0.55, 22.0))
+	_load_panel.visible = false
+	popup_layer.add_child(_load_panel)
+	var load_v := VBoxContainer.new()
+	load_v.add_theme_constant_override("separation", 12)
+	_load_panel.add_child(load_v)
+	load_v.add_child(UiKit.label("载 入 游 戏", 22, TITLE_TEXT))
+	var load_scroll := ScrollContainer.new()
+	load_scroll.custom_minimum_size = Vector2(0, 280)
+	load_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	load_v.add_child(load_scroll)
+	_load_list = VBoxContainer.new()
+	_load_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_load_list.add_theme_constant_override("separation", 8)
+	load_scroll.add_child(_load_list)
+	var load_close := _make_ghost_button("关闭")
+	load_close.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	load_close.pressed.connect(func(): _load_panel.visible = false)
+	load_v.add_child(load_close)
 
 
 ## ── 设置系统：音量 / 全屏，持久化到 user://settings.cfg ─────────────────────────
@@ -1292,13 +1351,18 @@ func _close_settings() -> void:
 
 ## ── 存档：保存 / 载入对局快照到 user://save.json ─────────────────────────────
 
-const SAVE_PATH := "user://save.json"
+const SAVE_PATH := "user://save.json"      # 自动存档（返回标题 / 退出时写入）
+const SAVE_DIR := "user://saves"           # 手动存档目录：每局一个 slot_*.json
 
 
-func _save_game() -> void:
+## 写一份存档到 path。成功返回 true。
+func _save_game(path: String = SAVE_PATH) -> bool:
 	if _game == null:
-		return
+		return false
 	var data := {
+		"version": 2,
+		"saved_at": int(Time.get_unix_time_from_system()),
+		"turn": _game.state.turn_number,
 		"my_race": _my_race,
 		"game_mode": _game_mode,
 		"enemy_race_override": _enemy_race_override,
@@ -1306,17 +1370,124 @@ func _save_game() -> void:
 		"quick_mode": _quick_mode,
 		"game": _game.snapshot(),
 	}
-	var f := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
-	if f != null:
-		f.store_string(JSON.stringify(data))
-		f.close()
+	var f := FileAccess.open(path, FileAccess.WRITE)
+	if f == null:
+		return false
+	f.store_string(JSON.stringify(data))
+	f.close()
+	return true
 
 
-func _load_game() -> void:
-	if not FileAccess.file_exists(SAVE_PATH):
+## 战斗中点「保存游戏」：第一次建一个新存档，之后在同一局里再点覆盖它。
+## （从存档载入的对局沿用原存档位。想存成另一份？重开 / 回标题再开新局即可。）
+func _manual_save() -> void:
+	if _game == null or _phase != PHASE_BATTLE or _game.state.game_over:
+		return
+	DirAccess.make_dir_recursive_absolute(SAVE_DIR)
+	if _save_slot == "":
+		var stamp := int(Time.get_unix_time_from_system())
+		var path := "%s/slot_%d.json" % [SAVE_DIR, stamp]
+		var n := 1
+		while FileAccess.file_exists(path):     # 同一秒内连存不覆盖
+			path = "%s/slot_%d_%d.json" % [SAVE_DIR, stamp, n]
+			n += 1
+		_save_slot = path
+	if _save_game(_save_slot):
+		_log("已保存游戏（回合 %d）。" % _game.state.turn_number)
+		_save_button.text = "已保存"
+		get_tree().create_timer(1.2).timeout.connect(func():
+			if is_instance_valid(_save_button):
+				_save_button.text = "保存游戏")
+	else:
+		_log("保存失败：无法写入 %s。" % _save_slot)
+		_save_slot = ""
+
+
+## 读存档文件头信息（不恢复对局）。损坏返回空字典。
+func _read_save_meta(path: String) -> Dictionary:
+	if not FileAccess.file_exists(path):
+		return {}
+	var data = JSON.parse_string(FileAccess.get_file_as_string(path))
+	if not (data is Dictionary) or not data.has("game"):
+		return {}
+	return {
+		"path": path,
+		"saved_at": int(data.get("saved_at", FileAccess.get_modified_time(path))),
+		"turn": int(data.get("turn", 0)),
+		"my_race": str(data.get("my_race", "")),
+		"enemy": str(data.get("enemy_race_override", "")),
+		"mode": str(data.get("game_mode", "ai")),
+	}
+
+
+## 全部可读存档（含自动存档），最新的在前。
+func _list_saves() -> Array:
+	var out: Array = []
+	var paths: Array = []
+	if DirAccess.dir_exists_absolute(SAVE_DIR):
+		for f in DirAccess.get_files_at(SAVE_DIR):
+			if f.ends_with(".json"):
+				paths.append("%s/%s" % [SAVE_DIR, f])
+	paths.append(SAVE_PATH)
+	for pth in paths:
+		var m := _read_save_meta(pth)
+		if not m.is_empty():
+			m["auto"] = pth == SAVE_PATH
+			out.append(m)
+	out.sort_custom(func(a, b): return int(a["saved_at"]) > int(b["saved_at"]))
+	return out
+
+
+func _save_title(m: Dictionary) -> String:
+	var enemy: String = str(m["enemy"])
+	if enemy == "":
+		enemy = UnitData.RACE_ELF if str(m["my_race"]) == UnitData.RACE_DRAGON else UnitData.RACE_DRAGON
+	var mode := {"ai": "人机", "hotseat": "热座"}.get(str(m["mode"]), "对战") as String
+	var when := Time.get_datetime_string_from_unix_time(int(m["saved_at"]) + int(Time.get_time_zone_from_system()["bias"]) * 60, true)
+	var head := "自动存档 · " if m["auto"] else ""
+	return "%s%s vs %s · %s · 第 %d 回合\n%s" % [head, _race_name(str(m["my_race"])), _race_name(enemy), mode, int(m["turn"]), when.substr(0, 16)]
+
+
+## 标题「载入游戏」：打开存档列表。没有任何存档时给出提示而不是静默无反应。
+func _open_load_panel() -> void:
+	for c in _load_list.get_children():
+		c.queue_free()
+	var saves := _list_saves()
+	if saves.is_empty():
+		_load_list.add_child(UiKit.label("还没有存档。战斗中点「保存游戏」可以存下当前对局。", 14, TITLE_TEXT_DIM))
+	for m in saves:
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 10)
+		var lbl := UiKit.label(_save_title(m), 14, TITLE_TEXT, false)
+		lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+		lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(lbl)
+		var load_btn := _make_ghost_button("载入")
+		load_btn.pressed.connect(_load_from_panel.bind(str(m["path"])))
+		row.add_child(load_btn)
+		var del_btn := _make_ghost_button("删除")
+		del_btn.pressed.connect(_delete_save.bind(str(m["path"])))
+		row.add_child(del_btn)
+		_load_list.add_child(row)
+	_load_panel.visible = true
+
+
+func _load_from_panel(path: String) -> void:
+	_load_panel.visible = false
+	_load_game(path)
+
+
+func _delete_save(path: String) -> void:
+	if FileAccess.file_exists(path):
+		DirAccess.remove_absolute(path)
+	_open_load_panel()
+
+
+func _load_game(path: String = SAVE_PATH) -> void:
+	if not FileAccess.file_exists(path):
 		_log("没有存档。")
 		return
-	var data = JSON.parse_string(FileAccess.get_file_as_string(SAVE_PATH))
+	var data = JSON.parse_string(FileAccess.get_file_as_string(path))
 	if not (data is Dictionary) or not data.has("game"):
 		_log("存档损坏。")
 		return
@@ -1330,6 +1501,7 @@ func _load_game() -> void:
 	_seed = int(data.get("seed", _seed))
 	_quick_mode = bool(data.get("quick_mode", false))
 	_ai_enabled = _game_mode != "hotseat"
+	_save_slot = path if path.begins_with(SAVE_DIR) else ""   # 自动存档不绑定：之后手动保存会新建一档
 	_game = g
 	_phase = PHASE_BATTLE
 	_title.layer.visible = false
@@ -1758,6 +1930,7 @@ func _show_title() -> void:
 	_restart_button.visible = false
 	_to_title_button.visible = false
 	_sound_button.visible = false
+	_save_button.visible = false
 	_result_hide()
 	_skill_panel.visible = false
 	_bench_panel.visible = false
@@ -2322,7 +2495,7 @@ func _refresh_info_labels() -> void:
 #   左键      选中 / 点格（规则动作）          右键点击      取消 / 取消选中
 #   右键·中键拖动 或 WASD·方向键  平移          滚轮        缩放（每格 ×0.88）
 #   Q / E     绕目标点旋转 30°                 F          对焦选中单位（无选中回棋盘中心）
-#   R         视角复位                         ESC        取消
+#   Z / X     降低 / 抬高俯仰（也可左键上下拖）  R          视角复位      ESC        取消
 # 右键「按下→松开」位移 < CameraRig.DRAG_THRESHOLD 像素才算点击，否则是平移，两者不打架。
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -2332,6 +2505,11 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMagnifyGesture:
 		if event.factor != 1.0:
 			_rig.zoom(event.factor)
+		return
+	# 触控板双指滑动（部分平台以 PanGesture 送达）：按住 Alt/Option 时竖滑调俯仰、横滑转向
+	if event is InputEventPanGesture:
+		if event.alt_pressed:
+			_rig.rotate_drag(event.delta.x * 4.0, event.delta.y * 4.0)
 		return
 	if event is InputEventMouseButton:
 		if event.button_index == MOUSE_BUTTON_WHEEL_UP or event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
@@ -2357,7 +2535,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			# 左键按住拖动：超过阈值后按水平位移旋转视角，期间不做悬停检测
 			_left_drag_moved += event.relative.length()
 			if _left_drag_moved >= CameraRig.DRAG_THRESHOLD:
-				_rig.rotate_drag(event.relative.x)
+				_rig.rotate_drag(event.relative.x, event.relative.y)
 			return
 		if not _rig.on_motion(event.relative):
 			_update_hover(event.position)      # 悬停单位 → 侧边栏卡牌
@@ -2371,6 +2549,10 @@ func _unhandled_input(event: InputEvent) -> void:
 				_rig.rotate_by(-_rig.ROTATE_STEP)
 			KEY_E:
 				_rig.rotate_by(_rig.ROTATE_STEP)
+			KEY_Z, KEY_PAGEUP:
+				_rig.tilt_by(-_rig.PITCH_STEP)     # 压低 → 更平视
+			KEY_X, KEY_PAGEDOWN:
+				_rig.tilt_by(_rig.PITCH_STEP)      # 抬高 → 更俯视
 			KEY_F:
 				_cam_focus_selected()
 			KEY_R:

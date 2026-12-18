@@ -331,6 +331,11 @@ static func on_unit_death(state: BattleState, dead_id: int, killer_owner: int) -
 				illusions.append(u.id)
 		for iid in illusions:
 			state.remove_unit(iid)
+	# 野兽召唤：每有 1 只狼灵召唤兽被消灭，己方德鲁伊获得 1 个○
+	if dead.unit_id == "wolf_spirit":
+		for u in state.units.values():
+			if u.owner == dead_owner and u.unit_id == "druid" and u.is_alive():
+				_add_charge(u, 1)
 	# 不屈龙魂：己方生命单位阵亡 → 主将永久吸收其 △ 与 ★（rules.md #11）
 	if dead_owner >= 0 and dead_owner < state.players.size() and not dead.is_boss():
 		var lord: UnitInstance = state.units.get(state.players[dead_owner]["boss_id"])

@@ -176,6 +176,9 @@ static func _portal_link(unit: UnitInstance, state: BattleState, args: Dictionar
 	var moved := mini(amount, from.charges)
 	from.charges -= moved
 	to.charges = mini(to.charges + moved, BattleState.MAX_CHARGES)
+	# 荒野形态：○ 全部耗尽自动解除（不只在受伤时）
+	if from.has_status(UnitInstance.STATUS_BEAST) and from.charges <= 0:
+		from.remove_status(UnitInstance.STATUS_BEAST)
 	return {"ok": true, "moved": moved}
 
 
@@ -258,6 +261,8 @@ static func _trex_bite(unit: UnitInstance, state: BattleState, args: Dictionary)
 		return {"ok": false, "error": "目标无效"}
 	if HexGrid.distance(unit.position, target.position) != 1:
 		return {"ok": false, "error": "目标须相邻"}
+	if target.has_status(UnitInstance.STATUS_INVISIBLE):
+		return {"ok": false, "error": "目标无效"}    # 隐匿：不可被敌方选中
 	var res: Dictionary = Rules.resolve_attack(unit, target, state)
 	if res["hits"] > 0 and target.is_alive():
 		target.add_status(UnitInstance.STATUS_BLEED, -1)
@@ -327,9 +332,23 @@ static func _pterosaur_double(unit: UnitInstance, state: BattleState, args: Dict
 		return {"ok": false, "error": "两个方向必须不同"}
 	if HexGrid.DIRECTIONS.find(dir1) == -1 or HexGrid.DIRECTIONS.find(dir2) == -1:
 		return {"ok": false, "error": "方向无效"}
+	# 两条直线上都没有单位 = 空挥：不生效、不计费（rules.md #19）
+	if not _line_has_unit(unit, dir1, state) and not _line_has_unit(unit, dir2, state):
+		return {"ok": false, "error": "直线上没有目标"}
 	Rules.line_attack(unit, dir1, state)
 	Rules.line_attack(unit, dir2, state)
 	return {"ok": true}
+
+
+## 从 unit 沿 dir 在有效射程内是否有任何单位。
+static func _line_has_unit(unit: UnitInstance, dir: Vector2i, state: BattleState) -> bool:
+	for dist in range(1, Stats.effective_range(unit, state) + 1):
+		var c: Vector2i = unit.position + dir * dist
+		if not HexGrid.is_in_radius(c):
+			return false
+		if state.has_unit_at(c):
+			return true
+	return false
 
 
 ## 生产：消耗 X○，在相邻空位生产 X 只自爆迅龙（场上总数不超过 3 只）。
@@ -487,7 +506,10 @@ static func _lord_laser(unit: UnitInstance, state: BattleState, args: Dictionary
 	var d: int = HexGrid.distance(unit.position, target.position)
 	if d < 1 or d > 3:
 		return {"ok": false, "error": "目标须在 3 格内"}
-	if not HexGrid.has_line_of_sight(unit.position, target.position, state.occupancy):
+	if target.has_status(UnitInstance.STATUS_INVISIBLE):
+		return {"ok": false, "error": "目标无效"}    # 隐匿：不可被敌方选中
+	# 隐匿单位不阻挡视线（与普通攻击同一口径）
+	if not HexGrid.has_line_of_sight(unit.position, target.position, Rules._blockers(state)):
 		return {"ok": false, "error": "目标不在视线内"}
 	var members: Array = []
 	var raw = args.get("members")
