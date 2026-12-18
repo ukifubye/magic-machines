@@ -2321,13 +2321,13 @@ func _add_unit_base(root: Node3D, p: Dictionary) -> void:
 		var body := _make_hex_base(0.88 if is_boss else 0.86, 0.11, y0 - BASE_SINK, body_mat)
 		body.name = "Base"
 		root.add_child(body)
-		# 底座六边形与棋盘格对齐：counter-rotate 抵消 root 的朝向，再 snap 到 60° 对称（六边形 6 折，
-		# 棋盘格与底座共用同一六棱柱网格，snap 后顶点/边完全重合，不会出现「角对边」错位）
-		var counter := -root.rotation.y
-		counter = fmod(counter, TAU)
-		counter = round(counter / (PI / 3.0)) * (PI / 3.0)
-		rim.rotation.y = counter
-		body.rotation.y = counter
+		# 底座六边形与棋盘格对齐：让底座在世界坐标里落在最近的 60° 对称角上（六边形 6 折）。
+		# 正解是 body.rotation.y = snap60(root.rotation.y) - root.rotation.y，抵消朝向后与棋盘格顶点/边重合。
+		# （之前误写成 snap(-root.rotation.y)，结果世界角度 = root.y + snap(-root.y) 未必是 60° 倍数，剑甲龙这类朝向就错位 30°。）
+		var target: float = roundf(root.rotation.y / (PI / 3.0)) * (PI / 3.0)
+		var base_yaw: float = target - root.rotation.y
+		rim.rotation.y = base_yaw
+		body.rotation.y = base_yaw
 
 
 func _make_cyl_base(r: float, h: float, y_bottom: float, mat: Material) -> MeshInstance3D:

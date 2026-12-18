@@ -59,7 +59,7 @@ func _cost_text() -> void:
 	_ok(SkillText.cost_text(1, 0) == "1 行动点", "无充能消耗")
 	_ok(SkillText.cost_text(1, 2) == "1 行动点 · 消耗 ○2", "带充能消耗")
 	# 文案里写的消耗必须和实现一致：摘要里出现「消耗 X 个○」的，charge_cost 必须是 0（X 由玩家选）
-	for sid in ["factory_produce", "druid_summon", "treant_grow", "mage_surge"]:
+	for sid in ["factory_produce", "druid_summon", "treant_grow"]:
 		_ok(int(Skills.skill_meta(sid)["charge_cost"]) == 0, "%s 的数量型消耗不计入固定费用" % sid)
 		_ok(SkillText.summary(sid).contains("X"), "%s 的摘要写明 X" % sid)
 

@@ -93,7 +93,7 @@ func _run() -> void:
 		var dest: Vector2i = c0 if c0 is Vector2i else Vector2i(int(c0[0]), int(c0[1]))
 		var node: Node3D = main._pieces[id]
 		main._submit({"type": "move", "actor": id, "to": [dest.x, dest.y]})
-		_ok(main._log_history[-1].contains(main._names[id]) and main._log_history[-1].contains("移动"),
+		_ok(main._log_history[-1].contains(main._names[id]) and main._log_history[-1].contains("→"),
 			"移动日志含单位名：" + main._log_history[-1])
 		_ok(node.get_meta(&"rest") == main.HexLayout.axial_to_world(dest), "棋子逻辑位置同步")
 		_ok(node.position.is_equal_approx(main.HexLayout.axial_to_world(dest)), "动画关闭时位置瞬间到位")
