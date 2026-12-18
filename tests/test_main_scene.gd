@@ -253,8 +253,8 @@ func _run() -> void:
 	var fill := plate.get_node("HpFill") as MeshInstance3D
 	_ok(fill.visible and absf(fill.scale.x - 1.0 / 6.0) < 0.01, "信息牌：血条按血量比例收缩")
 	_ok(fill.material_override == main._mat_hp_low, "信息牌：低血量用红色填充")
-	_ok((plate.get_node("Pip0") as Sprite3D).texture == main._pip_on_tex, "信息牌：已充能菱形为亮")
-	_ok((plate.get_node("Pip2") as Sprite3D).texture == main._pip_off_tex, "信息牌：空充能菱形为暗")
+	_ok((plate.get_node("Pip0") as MeshInstance3D).material_override == main._mat_pip_on, "信息牌：已充能菱形为亮")
+	_ok((plate.get_node("Pip2") as MeshInstance3D).material_override == main._mat_pip_off, "信息牌：空充能菱形为暗")
 	var s0 := plate.get_node("Status0") as Sprite3D
 	_ok(s0.visible and s0.frame == int(main.STATUS_ICON_INDEX["bleed"]), "信息牌：状态图标按字母序，第一个 = bleed")
 	_ok((plate.get_node("Status1") as Sprite3D).frame == int(main.STATUS_ICON_INDEX["stun"]), "信息牌：第二个状态图标 = stun")
@@ -266,7 +266,7 @@ func _run() -> void:
 	full_p["statuses"] = []
 	var full_node: Node3D = main._make_piece(full_p)
 	var fplate: Node3D = full_node.get_node("Plate")
-	_ok(not (fplate.get_node("HpFill") as MeshInstance3D).visible and not (fplate.get_node("Pip0") as Sprite3D).visible, "满血 0 充能无状态 → 信息牌整块隐藏")
+	_ok(not (fplate.get_node("HpFill") as MeshInstance3D).visible and not (fplate.get_node("Pip0") as MeshInstance3D).visible, "满血 0 充能无状态 → 信息牌整块隐藏")
 	full_node.queue_free()
 	_ok(main._status_icons_tex != null and main._status_icon_region(9) == Rect2(0, 96, 96, 96), "状态图标图集（9 列）：9 号 move_down 在第 2 行第 1 列")
 	_ok(main._status_icon_region(int(main.STATUS_ICON_INDEX["illusion"])) == Rect2(576, 0, 96, 96), "幻象分身图标 = 第 1 行第 7 列（index 6）")
@@ -279,7 +279,7 @@ func _run() -> void:
 	charged["statuses"] = []
 	var ch_node: Node3D = main._make_piece(charged)
 	var ch_plate: Node3D = ch_node.get_node("Plate")
-	_ok(not (ch_plate.get_node("HpFill") as MeshInstance3D).visible and (ch_plate.get_node("Pip0") as Sprite3D).visible, "满血有充能：只显示充能菱形，不画满血红条")
+	_ok(not (ch_plate.get_node("HpFill") as MeshInstance3D).visible and (ch_plate.get_node("Pip0") as MeshInstance3D).visible, "满血有充能：只显示充能菱形，不画满血红条")
 	ch_node.queue_free()
 	#    b) 选中时即使满血 0 充能也显示血条 + 充能点（能看到 0/3 容量）
 	var sel_p: Dictionary = ViewModel.deploy_piece("elf_prince", Vector2i(0, 0), 0)
@@ -292,7 +292,7 @@ func _run() -> void:
 	main._refresh_plate(sel_node, sel_p)
 	main._selected = -1
 	var sel_plate: Node3D = sel_node.get_node("Plate")
-	_ok((sel_plate.get_node("HpFill") as MeshInstance3D).visible and (sel_plate.get_node("Pip0") as Sprite3D).visible, "选中单位：满血也显示血条 + 充能点")
+	_ok((sel_plate.get_node("HpFill") as MeshInstance3D).visible and (sel_plate.get_node("Pip0") as MeshInstance3D).visible, "选中单位：满血也显示血条 + 充能点")
 	sel_node.queue_free()
 	#    c) 状态超过 5 个：显示 4 个图标 + 「+N」角标
 	var many: Dictionary = ViewModel.deploy_piece("vibranium_t_rex", Vector2i(0, 0), 0)

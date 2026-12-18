@@ -118,6 +118,8 @@ var _mat_hp_low: StandardMaterial3D
 var _status_icons_tex: Texture2D            # 状态图标图集（3D Sprite3D 与 2D TextureRect 共用）
 var _pip_on_tex: Texture2D                  # 充能菱形：已充能 / 空位
 var _pip_off_tex: Texture2D
+var _mat_pip_on: StandardMaterial3D          # 充能菱形材质（billboard + 贴图，和血条同套机制）
+var _mat_pip_off: StandardMaterial3D
 
 # 状态说明浮窗（悬停状态图标时出现）
 var _tip_layer: CanvasLayer
@@ -693,6 +695,8 @@ func _build_materials() -> void:
 	_status_icons_tex = load(STATUS_ICONS_PATH)
 	_pip_on_tex = load(PIP_ON_PATH)
 	_pip_off_tex = load(PIP_OFF_PATH)
+	_mat_pip_on = _billboard_tex_mat(_pip_on_tex)
+	_mat_pip_off = _billboard_tex_mat(_pip_off_tex)
 
 
 ## 棋盘上的头顶图形牌用：无光照 + 始终面向镜头（棋子 / 镜头旋转都不影响可读）+ 不写深度。
@@ -704,6 +708,19 @@ func _billboard_mat(c: Color) -> StandardMaterial3D:
 	m.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
 	m.billboard_keep_scale = true
 	m.no_depth_test = true
+	return m
+
+
+## 带贴图的头顶图形牌材质（和 _billboard_mat 同一套面向镜头机制，额外挂贴图）。
+func _billboard_tex_mat(tex: Texture2D) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_texture = tex
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	m.billboard_keep_scale = true
+	m.no_depth_test = true
+	m.render_priority = 1
 	return m
 
 
@@ -818,6 +835,13 @@ func _process(delta: float) -> void:
 	if _sel_ring != null and is_instance_valid(_sel_ring):
 		_sel_ring.scale = Vector3.ONE * (1.0 + 0.06 * sin(_anim_t * 4.0))
 	_rig.keys_enabled = _phase != PHASE_TITLE
+	# Q/E 持续旋转：按住时每帧旋转（速度固定，不随帧率漂移）
+	if _rig.keys_enabled:
+		var rot_speed := 120.0   # 度/秒
+		if Input.is_key_pressed(KEY_Q):
+			_rig.rotate_by(-rot_speed * delta)
+		if Input.is_key_pressed(KEY_E):
+			_rig.rotate_by(rot_speed * delta)
 	# 头顶信息牌「屏幕等大」：世界尺寸随镜头距离等比缩放 → 拉近拉远像素大小不变
 	_scale_plates()
 
@@ -844,9 +868,6 @@ func _scale_plate_of(node: Node3D, cam: Camera3D) -> void:
 	var plate := node.get_node_or_null("Plate") as Node3D
 	if plate != null:
 		plate.scale = Vector3.ONE * k
-	var title := node.get_node_or_null("Title") as Node3D
-	if title != null:
-		title.scale = Vector3.ONE * k
 
 
 ## F：镜头对准选中单位；没选中就回棋盘默认位置。
@@ -2323,14 +2344,15 @@ func _make_piece(p: Dictionary) -> Node3D:
 	plate.add_child(fill)
 
 	# 充能菱形点：血条正下方居中（3 颗；亮=已充能，晶石紫）。有充能才出现 -> 见 _refresh_plate
+	# 用 QuadMesh + 材质 billboard（和血条同一套机制），确保无论 plate 怎么转都严格面向镜头。
 	for i in BattleState.MAX_CHARGES:
-		var pip := Sprite3D.new()
+		var pip := MeshInstance3D.new()
 		pip.name = "Pip%d" % i
-		pip.texture = _pip_off_tex
-		pip.pixel_size = PLATE_PIP / 48.0
-		pip.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-		pip.no_depth_test = true
-		pip.shaded = false
+		var pip_mesh := QuadMesh.new()
+		pip_mesh.size = Vector2(PLATE_PIP, PLATE_PIP)
+		pip.mesh = pip_mesh
+		pip.material_override = _mat_pip_off
+		pip.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		pip.position = Vector3((float(i) - float(BattleState.MAX_CHARGES - 1) * 0.5) * PLATE_PIP_PITCH, PLATE_PIP_Y, 0.0)
 		plate.add_child(pip)
 
@@ -2366,22 +2388,6 @@ func _make_piece(p: Dictionary) -> Node3D:
 
 	_refresh_plate(root, p)   # 按当前血量 / 充能 / 状态设置初值（满血 0 充能 无状态 → 整块隐藏）
 
-	# 主将额外挂一个名字（全场只有两个，不会互相撞；普通单位的名字交给底部名签/卡牌）
-	if p["is_boss"]:
-		var title := Label3D.new()
-		title.name = "Title"
-		title.text = str(p["name"])
-		title.font = _ui_font
-		title.font_size = 44
-		title.pixel_size = 0.0050
-		title.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-		title.no_depth_test = true
-		title.modulate = Color(1.0, 0.92, 0.6)
-		title.outline_size = 14
-		title.outline_modulate = Color(0, 0, 0, 0.92)
-		title.position = Vector3(0, PLATE_TITLE_Y, 0)
-		root.add_child(title)
-
 	add_child(root)
 	return root
 
@@ -2402,11 +2408,10 @@ func _refresh_plate(root: Node3D, p: Dictionary) -> void:
 	var ratio: float = clampf(float(hp) / float(mx), 0.0, 1.0)
 	var charges: int = int(p.get("charges", 0))
 	var is_sel: bool = str(p.get("id", "")) == str(_selected)
-	var is_boss: bool = bool(p.get("is_boss", false))
 	var pid = p.get("id", -1)
 	plate.set_meta("unit_db_id", int(pid) if pid is int else -1)
-	var show_bar: bool = hp < mx or is_boss or is_sel
-	var show_pips: bool = charges > 0 or is_boss or is_sel
+	var show_bar: bool = hp < mx or is_sel
+	var show_pips: bool = charges > 0 or is_sel
 	var valid: Array = _valid_status_keys(p.get("statuses", []))
 	var shown: Array = valid
 	var overflow := 0
@@ -2427,11 +2432,11 @@ func _refresh_plate(root: Node3D, p: Dictionary) -> void:
 		fill.position.x = -PLATE_BAR_W * 0.5 + PLATE_BAR_W * ratio * 0.5   # 左对齐收缩
 		fill.material_override = _mat_hp_high if ratio > 0.55 else (_mat_hp_mid if ratio > 0.28 else _mat_hp_low)
 	for i in BattleState.MAX_CHARGES:
-		var pip := plate.get_node_or_null("Pip%d" % i) as Sprite3D
+		var pip := plate.get_node_or_null("Pip%d" % i) as MeshInstance3D
 		if pip != null:
 			pip.visible = show_pips
 			pip.position.y = pips_y
-			pip.texture = _pip_on_tex if i < charges else _pip_off_tex
+			pip.material_override = _mat_pip_on if i < charges else _mat_pip_off
 	for i in PLATE_MAX_STATUS_ICONS:
 		var ic := plate.get_node_or_null("Status%d" % i) as Sprite3D
 		if ic == null:
@@ -2545,10 +2550,6 @@ func _unhandled_input(event: InputEvent) -> void:
 		match event.keycode:
 			KEY_ESCAPE:
 				_cancel_or_deselect()
-			KEY_Q:
-				_rig.rotate_by(-_rig.ROTATE_STEP)
-			KEY_E:
-				_rig.rotate_by(_rig.ROTATE_STEP)
 			KEY_Z, KEY_PAGEUP:
 				_rig.tilt_by(-_rig.PITCH_STEP)     # 压低 → 更平视
 			KEY_X, KEY_PAGEDOWN:
