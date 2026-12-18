@@ -56,30 +56,37 @@ func _describe() -> void:
 	var names := {1: "振金霸王龙", 2: "精灵游侠"}
 	_eq(Narrator.describe([], names), "已执行", "空事件")
 	_eq(Narrator.describe([{"type": "moved", "actor": 1, "from": [0, 0], "to": [1, 0]}], names),
-		"振金霸王龙 移动", "移动")
+		"振金霸王龙 →", "移动")
 	var atk := [
 		{"type": "dice", "unit": 1, "dice": [2, 1, 0], "hits": 2, "charges": 1},
 		{"type": "damaged", "target": 2, "amount": 2},
 		{"type": "charged", "unit": 1, "amount": 1},
 	]
 	var s := Narrator.describe(atk, names)
-	_ok(s.contains("振金霸王龙 掷出 红 黑 白"), "攻击含骰面：" + s)
-	_ok(s.contains("精灵游侠 受到 2 点伤害"), "攻击含伤害：" + s)
-	_ok(s.contains("充能 +1"), "攻击含充能：" + s)
-	# 0 伤害：说「未被命中」而不是「0 点伤害」
+	_ok(s.contains("振金霸王龙 掷 红 黑 白"), "攻击含骰面：" + s)
+	_ok(s.contains("精灵游侠 ♥-2"), "攻击含伤害：" + s)
+	_ok(s.contains("○+1"), "攻击含充能：" + s)
+	# 0 伤害：说「Miss」而不是「0 点伤害」
 	var miss := Narrator.describe([{"type": "damaged", "target": 2, "amount": 0}], names)
-	_ok(miss.contains("未被命中") and not miss.contains("0 点"), "未命中文案：" + miss)
+	_ok(miss.contains("Miss") and not miss.contains("0 点"), "未命中文案：" + miss)
 	# 贯穿攻击 dice.hits = -1，不能被说成 -1 点伤害
 	var pierce := Narrator.describe([{"type": "dice", "unit": 1, "dice": [2], "hits": -1, "charges": 0}], names)
 	_ok(not pierce.contains("-1"), "贯穿攻击不显示 -1：" + pierce)
 	# 阵亡单位已不在 state 里，名字靠调用方提前存的快照
-	_eq(Narrator.describe([{"type": "died", "target": 2, "killer_owner": 0}], names), "精灵游侠 阵亡", "阵亡")
+	_eq(Narrator.describe([{"type": "died", "target": 2, "killer_owner": 0}], names), "精灵游侠 ×", "阵亡")
 	# 名字快照缺失时不崩
-	_eq(Narrator.describe([{"type": "died", "target": 99, "killer_owner": 0}], names), "单位 阵亡", "未知单位")
-	_ok(Narrator.describe([{"type": "game_over", "loser": 1, "winner": 0}], names).contains("玩家 1 获胜"), "胜负")
+	_eq(Narrator.describe([{"type": "died", "target": 99, "killer_owner": 0}], names), "单位 ×", "未知单位")
+	_ok(Narrator.describe([{"type": "game_over", "loser": 1, "winner": 0}], names).contains("玩家 1 胜"), "胜负")
 	_ok(Narrator.describe([{"type": "game_over", "loser": -1, "winner": -1}], names) == "对局结束", "平局无胜者")
 	_ok(Narrator.describe([{"type": "skill", "unit": 1, "skill": "trex_bite", "result": {}}], names).contains("【撕咬】"), "技能名")
 	_eq(Narrator.skill_name("不存在"), "不存在", "未知技能回退为 id")
+	# 敌我配色：viewer=0 时 owner 0（我方）蓝、owner 1（对方）红
+	var owners := {1: 0, 2: 1}
+	var colored := Narrator.describe([{"type": "damaged", "target": 2, "amount": 1},
+		{"type": "damaged", "target": 1, "amount": 1}], names, owners, 0)
+	_ok(colored.contains("color=#6ab0ff") and colored.contains("color=#ff7b72"), "敌我配色：" + colored)
+	_eq(Narrator.describe([{"type": "damaged", "target": 2, "amount": 1}], names, owners, -1),
+		"精灵游侠 ♥-1", "viewer=-1 退回纯文本")
 
 
 ## 用真对局里的单位验证概率：彩色目标 1/3，黑色主将 1/6。

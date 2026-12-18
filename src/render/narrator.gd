@@ -46,51 +46,62 @@ static func dice_bbcode(dice: Array) -> String:
 	return out
 
 
-## 单位显示名。names 是 `unit_id(int) -> 名字` 的快照（阵亡单位已不在 state 里，所以要提前存）。
-static func _n(names: Dictionary, id) -> String:
-	return str(names.get(int(id), "单位"))
+## 敌我配色（战斗日志）：我方蓝、对方红。
+const COLOR_ALLY := "#6ab0ff"
+const COLOR_ENEMY := "#ff7b72"
+
+
+## 单位显示名（带敌我配色）。names 是 unit_id(int)->名字 的快照（阵亡单位已不在 state 里，所以要提前存）；
+## owners 是 unit_id(int)->owner；viewer 是观察者玩家（-1 = 不染色，纯文本）。
+static func _u(names: Dictionary, owners: Dictionary, viewer: int, id) -> String:
+	var name := str(names.get(int(id), "单位"))
+	if viewer < 0 or not owners.has(int(id)):
+		return name
+	var color: String = COLOR_ALLY if int(owners[int(id)]) == viewer else COLOR_ENEMY
+	return "[color=%s]%s[/color]" % [color, name]
 
 
 static func skill_name(skill_id: String) -> String:
 	return str(Skills.SKILLS.get(skill_id, {}).get("name", skill_id))
 
 
-## events → 一句话。每条事件一个短语，用「，」连接；没有可说的就返回「已执行」。
+## events → 一句话（精简符号版）。每条事件一个短语，用「 · 」连接；没有可说的就返回「已执行」。
 ## 贯穿攻击的 dice 事件 hits = -1（每个目标各自算命中），不当作「-1 点伤害」。
-static func describe(events: Array, names: Dictionary) -> String:
+## owners / viewer 用于敌我配色：我方蓝、对方红；传 viewer=-1 或空 owners 时退回纯文本（无头测试用）。
+static func describe(events: Array, names: Dictionary, owners: Dictionary = {}, viewer: int = -1) -> String:
 	var parts: Array = []
 	var attacker := ""
 	for ev in events:
 		match str(ev["type"]):
 			"moved":
-				parts.append("%s 移动" % _n(names, ev["actor"]))
+				parts.append("%s →" % _u(names, owners, viewer, ev["actor"]))
 			"dice":
-				attacker = _n(names, ev["unit"])
+				attacker = _u(names, owners, viewer, ev["unit"])
 				var faces: Array = ev.get("dice", [])
 				if faces.is_empty():
-					parts.append("%s 发动攻击" % attacker)
+					parts.append("%s 攻击" % attacker)
 				else:
-					parts.append("%s 掷出 %s" % [attacker, dice_text(faces)])
+					parts.append("%s 掷 %s" % [attacker, dice_text(faces)])
 			"damaged":
 				var amt := int(ev["amount"])
 				if amt > 0:
-					parts.append("%s 受到 %d 点伤害" % [_n(names, ev["target"]), amt])
+					parts.append("%s ♥-%d" % [_u(names, owners, viewer, ev["target"]), amt])
 				elif amt == 0:
-					parts.append("%s 未被命中" % _n(names, ev["target"]))
+					parts.append("%s Miss" % _u(names, owners, viewer, ev["target"]))
 			"charged":
-				parts.append("%s 充能 +%d" % [_n(names, ev["unit"]), int(ev["amount"])])
+				parts.append("%s ○+%d" % [_u(names, owners, viewer, ev["unit"]), int(ev["amount"])])
 			"pushed":
-				parts.append("%s 被击退" % _n(names, ev["unit"]))
+				parts.append("%s ←" % _u(names, owners, viewer, ev["unit"]))
 			"skill":
-				parts.append("%s 发动【%s】" % [_n(names, ev["unit"]), skill_name(str(ev["skill"]))])
+				parts.append("%s 【%s】" % [_u(names, owners, viewer, ev["unit"]), skill_name(str(ev["skill"]))])
 			"died":
-				parts.append("%s 阵亡" % _n(names, ev["target"]))
+				parts.append("%s ×" % _u(names, owners, viewer, ev["target"]))
 			"turn_end":
 				parts.append("回合结束")
 			"game_over":
 				var w := int(ev.get("winner", -1))
-				parts.append("对局结束，玩家 %d 获胜" % (w + 1) if w >= 0 else "对局结束")
-	return "，".join(parts) if not parts.is_empty() else "已执行"
+				parts.append("对局结束，玩家 %d 胜" % (w + 1) if w >= 0 else "对局结束")
+	return "  ·  ".join(parts) if not parts.is_empty() else "已执行"
 
 
 ## 攻击的命中概率（按骰面表口径）：

@@ -232,6 +232,12 @@ static func deal_damage_ex(state: BattleState, target: UnitInstance, amount: int
 		target.damage_reduced_this_turn = true
 		# 卡面：「当回合结束时获得」——先记账，TurnManager 在充能阶段兑现
 		dr["aura_paladin"].pending_charges += 1
+	# 不屈龙魂（触发前）：伤害会把血量打到 <3 时，先把伤害截断在 hp=2（触发不屈、不吃致死一击）。
+	# 例：hp=3 受 3 点 → 只扣 1 点掉到 hp=2 并进入不屈，而非直接死到 0。
+	if target.has_trait(UnitData.TRAIT_UNYIELDING) \
+			and not target.has_status(UnitInstance.STATUS_UNYIELDING) \
+			and target.hp >= 3 and target.hp - actual < 3:
+		actual = target.hp - 2
 	# 不屈：每回合最多受 1 点伤害（超出部分直接吃掉，不扣血）
 	if target.has_status(UnitInstance.STATUS_UNYIELDING):
 		actual = mini(actual, maxi(1 - target.damage_taken_this_turn, 0))

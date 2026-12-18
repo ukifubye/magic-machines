@@ -18,6 +18,7 @@ const ViewModel = preload("res://src/render/view_model.gd")
 const BattleAI = preload("res://src/ai/battle_ai.gd")
 const BattleState = preload("res://src/core/battle_state.gd")
 const Stats = preload("res://src/core/stats.gd")
+const Rules = preload("res://src/core/rules.gd")
 const UnitInstance = preload("res://src/core/unit_instance.gd")
 const Narrator = preload("res://src/render/narrator.gd")
 const BattleFx = preload("res://scenes/battle_fx.gd")
@@ -141,7 +142,7 @@ var _pieces: Dictionary = {}         # instance_id -> Node3D
 
 # UI
 var _hud_label: Label
-var _log_label: Label
+var _log_label: RichTextLabel
 var _log_scroll: ScrollContainer
 var _turn_button: Button
 var _start_button: Button
@@ -192,6 +193,9 @@ var _pending_input := ""
 var _pending_amount := 0           # positions 输入：要选的落点数量
 var _pending_positions: Array = [] # positions 输入：已选的落点 [q,r]
 var _pending_attack_target := -1   # 魔力激荡：选 surge 前的待攻击目标
+var _rapid_total := 0              # 速射：总骰数（攻击力 + 1）
+var _rapid_split: Array = []       # 速射：已分配 [{target, dice}]
+var _rapid_remaining := 0          # 速射：剩余未分配骰数
 var _pending_distribute := false   # 女王分配○：正在选目标
 var _pending_distribute_target := -1  # 女王分配○：选中的目标
 var _left_dragging := false      # 左键是否处于按住拖动（位移超阈值后转旋转视角）
@@ -206,6 +210,7 @@ var _log_history: Array[String] = []
 # ── 动画 / 音效 / 叙述
 var _fx: Node                              # BattleFx：棋子动画 + 合成音效
 var _names: Dictionary = {}                # instance_id -> 显示名（阵亡后 state 里查不到，所以提前存）
+var _names_owner: Dictionary = {}           # instance_id -> owner（日志敌我配色用）
 var _stats := {"damage": [0, 0], "kills": [0, 0], "attacks": [0, 0]}   # 按玩家座位统计，结算画面用
 var _result_shown := false
 var _sound_button: Button
@@ -997,10 +1002,13 @@ func _build_ui() -> void:
 	log_scroll.mouse_filter = Control.MOUSE_FILTER_PASS
 	log_card.add_child(log_scroll)
 
-	_log_label = Label.new()
+	_log_label = RichTextLabel.new()
+	_log_label.bbcode_enabled = true
 	_log_label.add_theme_font_size_override("font_size", 12)
+	_log_label.add_theme_color_override("default_color", Color(0.70, 0.76, 0.84))
 	_log_label.add_theme_color_override("font_color", Color(0.70, 0.76, 0.84))
-	_log_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_log_label.fit_content = true
+	_log_label.scroll_active = false
 	_log_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	log_scroll.add_child(_log_label)
 
@@ -2054,6 +2062,15 @@ func _refresh_hud() -> void:
 
 ## 动作结果进滚动记录，保留最近 LOG_HISTORY_MAX 条。
 ## 只写一条会被紧随其后的选中提示覆盖，玩家根本看不到伤害/命中骰。
+## 日志的「我方」视角：AI 模式固定人类玩家 0；热座跟随当前玩家。
+func _log_viewer() -> int:
+	if _game == null:
+		return -1
+	if _game_mode == "hotseat":
+		return _game.state.current_player
+	return 0
+
+
 func _log(msg: String) -> void:
 	if _log_label == null:
 		return
@@ -2074,6 +2091,7 @@ func _rebuild_pieces() -> void:
 		return
 	for p in ViewModel.pieces(_game):
 		_names[p["id"]] = str(p["name"])
+		_names_owner[p["id"]] = int(p["owner"])
 		_pieces[p["id"]] = _make_piece(p)
 
 
@@ -2096,6 +2114,7 @@ func _sync_pieces() -> void:
 	for p in ViewModel.pieces(_game):
 		alive[p["id"]] = true
 		_names[p["id"]] = str(p["name"])
+		_names_owner[p["id"]] = int(p["owner"])
 		var node: Node3D = _pieces.get(p["id"])
 		if node == null:
 			_pieces[p["id"]] = _make_piece(p)   # 新单位（召唤 / 生产）
@@ -2831,7 +2850,7 @@ func _build_skill_buttons(skills: Array, locked: Array = []) -> void:
 func _make_skill_button(s: Dictionary, is_locked: bool) -> Button:
 	var b := Button.new()
 	b.text = ""
-	b.custom_minimum_size = Vector2(128, 52)
+	b.custom_minimum_size = Vector2(138, 56)
 	_style_skill_button(b)
 	var vb := VBoxContainer.new()
 	vb.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -2840,15 +2859,15 @@ func _make_skill_button(s: Dictionary, is_locked: bool) -> Button:
 	vb.offset_top = 0.0
 	vb.offset_bottom = 0.0
 	vb.alignment = BoxContainer.ALIGNMENT_CENTER
-	vb.add_theme_constant_override("separation", 1)
+	vb.add_theme_constant_override("separation", 2)
 	vb.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	b.add_child(vb)
-	vb.add_child(_make_label(str(s["name"]), 14, Color(0.88, 0.93, 0.97), false))
+	vb.add_child(_make_label(str(s["name"]), 15, Color(0.99, 1.0, 1.0), true))
 	var cost_parts: Array[String] = ["%d AP" % int(s.get("ap_cost", 1))]
 	var charge_cost: int = int(s["cost"])
 	if charge_cost > 0:
 		cost_parts.append("○%d" % charge_cost)
-	vb.add_child(_make_label(" · ".join(cost_parts), 11, TITLE_TEXT_DIM, false))
+	vb.add_child(_make_label(" · ".join(cost_parts), 12, Color(0.82, 0.87, 0.93), false))
 	if is_locked:
 		b.disabled = true
 		b.modulate = Color(1.0, 1.0, 1.0, 0.45)
@@ -2893,27 +2912,27 @@ func _hide_skill_tip() -> void:
 		_tip_panel.visible = false
 
 
-## 技能卡片：深底卡片 + 名字（14）/ 花费（11：AP 与 ○ 消耗）；hover 用阵营色描边 + 柔光。
+## 技能卡片：更亮的深底 + 阵营色边框（一眼看清），hover 用阵营色填充 + 柔光。
 func _style_skill_button(b: Button) -> void:
 	var a := _accent()
 	b.focus_mode = Control.FOCUS_NONE
 	b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	var base := StyleBoxFlat.new()
-	base.bg_color = Color(0.08, 0.10, 0.14, 0.94)
-	base.border_color = Color(0.26, 0.31, 0.39)
+	base.bg_color = Color(0.14, 0.19, 0.27, 0.98)      # 更亮、接近不透明，从深底浮出
+	base.border_color = Color(a, 0.55)                   # 阵营色边框，一眼可辨
 	base.set_border_width_all(1)
 	base.set_corner_radius_all(8)
-	base.shadow_color = Color(0.0, 0.0, 0.0, 0.35)
-	base.shadow_size = 5
+	base.shadow_color = Color(0.0, 0.0, 0.0, 0.5)
+	base.shadow_size = 6
 	b.add_theme_stylebox_override("normal", base)
 	var hover: StyleBoxFlat = base.duplicate()
-	hover.bg_color = Color(0.12, 0.15, 0.20, 0.96)
-	hover.border_color = Color(a, 0.85)
-	hover.shadow_color = Color(a, 0.28)
-	hover.shadow_size = 10
+	hover.bg_color = Color(a, 0.26)
+	hover.border_color = Color(a, 1.0)
+	hover.shadow_color = Color(a, 0.38)
+	hover.shadow_size = 12
 	b.add_theme_stylebox_override("hover", hover)
 	var pressed: StyleBoxFlat = base.duplicate()
-	pressed.bg_color = Color(a, 0.26)
+	pressed.bg_color = Color(a, 0.40)
 	pressed.border_color = a
 	b.add_theme_stylebox_override("pressed", pressed)
 	b.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
@@ -2945,6 +2964,14 @@ func _on_skill_chosen(s: Dictionary) -> void:
 		for tid in s.get("targets", []):
 			if _game.state.units.has(tid):
 				_set_tile(_game.state.units[tid].position, _mat_attack)
+	elif _pending_skill == ViewModel.RAPID_ID:
+		# 速射：标红速射射程内的敌人，初始化骰数分配
+		_rapid_total = Stats.effective_attack(_game.state.units[_selected], _game.state) + 1
+		_rapid_remaining = _rapid_total
+		_rapid_split = []
+		for tid in s.get("targets", []):
+			if _game.state.units.has(tid):
+				_set_tile(_game.state.units[tid].position, _mat_attack)
 	_hint_label.text = _input_hint(input, str(s["name"]))
 	_hint_label.visible = true
 	if input == "amount":
@@ -2966,6 +2993,7 @@ func _input_hint(input: String, name: String) -> String:
 		"from_to": return "「%s」：先后点两个己方单位" % name
 		"amount": return "「%s」：选数量" % name
 		"positions": return "「%s」：选数量后点落点格" % name
+		"rapid": return "「%s」：点敌方单位分配骰数（剩余 %d 骰）" % [name, _rapid_remaining]
 	return ""
 
 
@@ -3058,6 +3086,9 @@ func _cancel_pending() -> void:
 	_pending_dir1 = Vector2i.ZERO
 	_pending_amount = 0
 	_pending_positions = []
+	_rapid_split = []
+	_rapid_remaining = 0
+	_rapid_total = 0
 	_select(_selected)
 
 
@@ -3080,6 +3111,9 @@ func _resolve_skill_input(cell: Vector2i) -> void:
 				_do_skill({"target": uid})
 			else:
 				_cancel_pending()
+			return
+		"rapid":
+			_do_rapid_target(uid)
 			return
 		"ally":
 			if uid >= 0 and _game.state.units[uid].owner == _game.state.current_player:
@@ -3163,6 +3197,73 @@ func _do_pack_attack(target_id: int) -> void:
 		"args": {"group": ids.slice(1)}})
 
 
+## 速射：点一个敌方单位 → 弹窗选分配几颗骰。
+func _do_rapid_target(target_id: int) -> void:
+	if target_id < 0 or not _game.state.units.has(target_id):
+		_cancel_pending()
+		return
+	var t = _game.state.units[target_id]
+	if t.owner == _game.state.current_player:
+		_hint_label.text = "「速射」要点敌方单位 · 右键 / ESC 取消"
+		return
+	for item in _rapid_split:
+		if int(item["target"]) == target_id:
+			_hint_label.text = "这个目标已分配过，点另一个敌人"
+			return
+	_show_rapid_dice(target_id)
+
+
+## 速射：弹窗选给目标几颗骰（1..剩余）。
+func _show_rapid_dice(target_id: int) -> void:
+	_clear_skill_buttons()
+	var n: int = _rapid_remaining
+	for k in range(1, n + 1):
+		var b := _make_ghost_button("骰×%d" % k)
+		b.custom_minimum_size = Vector2(64, 40)
+		b.add_theme_font_size_override("font_size", 14)
+		b.pressed.connect(_do_rapid_dice.bind(target_id, k))
+		_skill_panel.add_child(b)
+	var cancel := _make_ghost_button("取消")
+	cancel.custom_minimum_size = Vector2(64, 40)
+	cancel.add_theme_font_size_override("font_size", 14)
+	cancel.pressed.connect(_cancel_pending)
+	_skill_panel.add_child(cancel)
+	_hint_label.text = "「速射」：给这个目标几颗骰？（剩余 %d）" % n
+	_hint_label.visible = true
+
+
+## 速射：把 n 颗骰分配给目标；分配完提交，否则重新标红未分配目标继续。
+func _do_rapid_dice(target_id: int, n: int) -> void:
+	_rapid_split.append({"target": target_id, "dice": n})
+	_rapid_remaining -= n
+	if _rapid_remaining <= 0:
+		var split: Array = _rapid_split
+		_pending_skill = ""
+		_pending_input = ""
+		_rapid_split = []
+		_rapid_remaining = 0
+		_submit({"type": "attack", "actor": _selected, "target": int(split[0]["target"]),
+			"args": {"mode": "rapid", "split": split}})
+		return
+	# 还有剩余：重新标红未分配的目标，继续点
+	_clear_highlights_preserve_select()
+	var u = _game.state.units[_selected]
+	var rapid_range := Stats.effective_range(u, _game.state) - 1
+	var in_range: Dictionary = Rules.attack_range(u, _game.state, rapid_range)
+	for c in in_range.keys():
+		var t = _game.state.get_unit_at(c)
+		if t == null or not t.is_alive() or t.owner == u.owner:
+			continue
+		var done := false
+		for item in _rapid_split:
+			if int(item["target"]) == t.id:
+				done = true
+				break
+		if not done:
+			_set_tile(t.position, _mat_attack)
+	_hint_label.text = "「速射」：剩余 %d 骰，点下一个敌方单位（右键 / ESC 取消）" % _rapid_remaining
+
+
 func _do_skill(args: Dictionary) -> void:
 	var skill_id := _pending_skill
 	_pending_skill = ""
@@ -3196,7 +3297,7 @@ func _submit(partial: Dictionary) -> void:
 		_select(_selected)   # 刷新一次高亮（比如 AP 用完）
 		return
 	_undo_stack.append({"snapshot": undo_snap, "log": undo_log})
-	_log(Narrator.describe(r["events"], _names))
+	_log(Narrator.describe(r["events"], _names, _names_owner, _log_viewer()))
 	_play_events(r["events"])
 	_after_action()
 
@@ -3541,7 +3642,7 @@ func _run_ai_turn() -> void:
 			if fr["ok"]:
 				_play_events(fr["events"])
 			break
-		_log("AI：" + Narrator.describe(r["events"], _names))
+		_log(Narrator.describe(r["events"], _names, _names_owner, _log_viewer()))
 		_play_events(r["events"])
 		_after_action()
 		var done: bool = str(a["type"]) == "end_turn" or _game.state.game_over

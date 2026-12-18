@@ -16,6 +16,8 @@ const UnitData = preload("res://src/core/unit_data.gd")
 const HexGrid = preload("res://src/core/hex_grid.gd")
 const Skills = preload("res://src/core/skills.gd")
 const SkillText = preload("res://src/render/skill_text.gd")
+const Rules = preload("res://src/core/rules.gd")
+const Stats = preload("res://src/core/stats.gd")
 
 ## 阵营配色：0 = 机械龙族（暖红），1 = 精灵（冷蓝）。
 const OWNER_COLORS := [
@@ -224,6 +226,14 @@ static func selection(game, unit_id: int) -> Dictionary:
 		else:
 			skills.append(pack)
 
+	# 连续速射（游侠）：「速射」入口。不是 ★ 技能，而是一种攻击模式（射程 -1、攻击力 +1、掷骰前分配骰数）。
+	if u.has_trait(UnitData.TRAIT_RAPID_FIRE) and not st.game_over and u.owner == st.current_player:
+		var rapid := rapid_entry(game, unit_id)
+		if rapid.has("reason"):
+			locked.append(rapid)
+		else:
+			skills.append(rapid)
+
 	return {
 		"unit_id": unit_id,
 		"move_cells": avail["move"],
@@ -240,6 +250,37 @@ static func selection(game, unit_id: int) -> Dictionary:
 ## 协同攻击按钮的数据。`targets` = 有 ≥2 只狼（含选中的这只）打得到的敌方单位 id。
 ## 没有可协同的目标时带 `reason`（灰显 + 悬停说明差什么）。
 const PACK_ID := "wolf_pack"
+const RAPID_ID := "rapid_fire"
+
+
+static func rapid_entry(game, unit_id: int) -> Dictionary:
+	var u: UnitInstance = game.state.units[unit_id]
+	var total := Stats.effective_attack(u, game.state) + 1
+	var rapid_range := Stats.effective_range(u, game.state) - 1
+	var entry := {
+		"id": RAPID_ID,
+		"name": "速射",
+		"cost": 0,
+		"ap_cost": 1,
+		"input": "rapid",
+		"summary": "连续速射：攻击距离 -1、攻击力 +1（共 %d 骰），掷骰前把骰子分配给射程内的不同敌人。" % total,
+		"how": "点敌方单位逐个分配骰数",
+		"footer": "不占★技能名额；魔力激荡不参与",
+	}
+	var targets: Array = []
+	if rapid_range >= 1:
+		var in_range: Dictionary = Rules.attack_range(u, game.state, rapid_range)
+		for c in in_range.keys():
+			var t: UnitInstance = game.state.get_unit_at(c)
+			if t != null and t.is_alive() and t.owner != u.owner:
+				targets.append(t.id)
+	entry["targets"] = targets
+	if targets.is_empty():
+		if u.has_attacked or not game.can_attack(u):
+			entry["reason"] = "本回合不能再攻击"
+		else:
+			entry["reason"] = "速射射程内没有敌人"
+	return entry
 
 
 static func pack_entry(game, unit_id: int) -> Dictionary:
