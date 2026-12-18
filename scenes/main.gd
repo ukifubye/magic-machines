@@ -1172,7 +1172,7 @@ func _build_ui() -> void:
 	_menu_btn.offset_bottom = 54.0
 	_menu_btn.custom_minimum_size = Vector2(84, 44)
 	_menu_btn.pressed.connect(_toggle_menu)
-	_menu_btn.visible = DisplayServer.is_touchscreen_available()
+	_menu_btn.visible = _has_touchscreen()
 	layer.add_child(_menu_btn)
 
 	# ── 底部：选中名签 → 技能栏 / 板凳栏 → 提示（互斥区共用同一列，alignment=END 贴底）
@@ -1754,6 +1754,18 @@ func _load_game(path: String = SAVE_PATH) -> void:
 	_refresh_battle_ui()
 	_fx.play_music("battle")
 	_log("已载入存档（种子 %06d）。" % _seed)
+
+
+## 是否为触屏设备。DisplayServer.is_touchscreen_available() 在 Web 端依赖 'ontouchstart'，
+## 有些手机浏览器/模拟器只报 maxTouchPoints，这里再补一道，确保「菜单」按钮在手机浏览器上出现。
+func _has_touchscreen() -> bool:
+	if DisplayServer.is_touchscreen_available():
+		return true
+	if OS.has_feature("web"):
+		var nav = JavaScriptBridge.get_interface("navigator")
+		if nav != null:
+			return int(nav.maxTouchPoints) > 0
+	return false
 
 
 ## 当前阵营的强调色（龙族冷青 / 精灵暖金）。整套 HUD 的强调色只从这里取。
