@@ -218,6 +218,10 @@ var _settings_panel: PanelContainer = null
 var _save_button: Button                # 战斗中的「保存游戏」
 var _load_panel: PanelContainer = null  # 标题「载入游戏」的存档列表
 var _load_list: VBoxContainer = null
+var _confirm_panel: PanelContainer = null  # 删除存档的确认弹窗
+var _confirm_title: Label = null
+var _confirm_msg: Label = null
+var _confirm_pending_path := ""  # 待删除的存档路径
 var _save_slot := ""                    # 当前对局绑定的存档文件（空 = 还没手动存过；存过后再存覆盖同一档）
 var _sfx_slider: HSlider = null
 var _music_slider: HSlider = null
@@ -1029,7 +1033,7 @@ func _build_ui() -> void:
 	right_col.add_child(_turn_button)
 
 	# 撤销：误操作时返回上一步。放结束回合正下方（同属回合控制，比「重开一局」更常用、更靠近主操作）。
-	_undo_button = _make_ghost_button("↶ 撤销")
+	_undo_button = _make_ghost_button("← 撤销")
 	_undo_button.pressed.connect(_on_undo)
 	right_col.add_child(_undo_button)
 
@@ -1334,6 +1338,35 @@ func _build_ui() -> void:
 	load_close.pressed.connect(func(): _load_panel.visible = false)
 	load_v.add_child(load_close)
 
+	# ── 删除确认弹窗（存档列表点「删除」后弹出，避免误删）
+	_confirm_panel = PanelContainer.new()
+	_confirm_panel.set_anchors_preset(Control.PRESET_CENTER)
+	_confirm_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_confirm_panel.grow_vertical = Control.GROW_DIRECTION_BOTH
+	_confirm_panel.custom_minimum_size = Vector2(420, 0)
+	_confirm_panel.add_theme_stylebox_override("panel", _sb_card(TITLE_GOLD, 0.97, 0.55, 22.0))
+	_confirm_panel.visible = false
+	popup_layer.add_child(_confirm_panel)
+	var conf_v := VBoxContainer.new()
+	conf_v.add_theme_constant_override("separation", 14)
+	_confirm_panel.add_child(conf_v)
+	_confirm_title = UiKit.label("删 除 存 档", 20, TITLE_TEXT)
+	conf_v.add_child(_confirm_title)
+	_confirm_msg = UiKit.label("确定要删除这个存档吗？", 14, TITLE_TEXT_DIM)
+	_confirm_msg.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_confirm_msg.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	conf_v.add_child(_confirm_msg)
+	var conf_row := HBoxContainer.new()
+	conf_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	conf_row.add_theme_constant_override("separation", 16)
+	conf_v.add_child(conf_row)
+	var conf_yes := _make_ghost_button("确认删除")
+	conf_yes.pressed.connect(_confirm_delete)
+	conf_row.add_child(conf_yes)
+	var conf_no := _make_ghost_button("取消")
+	conf_no.pressed.connect(func(): _confirm_panel.visible = false)
+	conf_row.add_child(conf_no)
+
 
 ## ── 设置系统：音量 / 全屏，持久化到 user://settings.cfg ─────────────────────────
 
@@ -1556,8 +1589,17 @@ func _load_from_panel(path: String) -> void:
 
 
 func _delete_save(path: String) -> void:
-	if FileAccess.file_exists(path):
-		DirAccess.remove_absolute(path)
+	_confirm_pending_path = path
+	_confirm_msg.text = "确定要删除这个存档吗？删除后无法恢复。"
+	_confirm_panel.visible = true
+
+
+## 确认删除：真正删文件，回到存档列表。
+func _confirm_delete() -> void:
+	_confirm_panel.visible = false
+	if FileAccess.file_exists(_confirm_pending_path):
+		DirAccess.remove_absolute(_confirm_pending_path)
+	_confirm_pending_path = ""
 	_open_load_panel()
 
 
@@ -3583,7 +3625,7 @@ func _on_undo() -> void:
 	_refresh_sel_card()
 	_refresh_info_labels()
 	_refresh_unit_card()
-	_log("↶ 已撤销上一步。")
+	_log("← 已撤销上一步。")
 
 
 func _on_end_turn() -> void:

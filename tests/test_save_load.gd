@@ -86,7 +86,9 @@ func _run() -> void:
 	main._open_load_panel()
 	_ok(main._load_panel.visible and main._load_list.get_child_count() == main._list_saves().size(), "载入面板列出全部存档")
 	main._delete_save(slot1)
-	_ok(not FileAccess.file_exists(slot1), "删除存档")
+	_ok(main._confirm_panel.visible and main._confirm_pending_path == slot1, "删除先弹确认弹窗")
+	main._confirm_delete()
+	_ok(not FileAccess.file_exists(slot1), "确认后删除存档")
 	# 损坏文件不拖垮列表
 	var bad := FileAccess.open("user://saves/slot_bad.json", FileAccess.WRITE)
 	bad.store_string("{not json")
