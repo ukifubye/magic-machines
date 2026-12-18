@@ -240,6 +240,7 @@ var _confirm_title: Label = null
 var _confirm_msg: Label = null
 var _confirm_pending_path := ""  # 待删除的存档路径
 var _menu_panel: PanelContainer = null  # Esc 弹出菜单（重开/保存/返回/音效）
+var _menu_btn: Button = null            # 触屏设备右上角「菜单」按钮（没有 Esc 键，点它打开 Esc 菜单）
 var _save_slot := ""                    # 当前对局绑定的存档文件（空 = 还没手动存过；存过后再存覆盖同一档）
 var _sfx_slider: HSlider = null
 var _music_slider: HSlider = null
@@ -1096,6 +1097,7 @@ func _build_ui() -> void:
 	_log_label.fit_content = true
 	_log_label.scroll_active = false
 	_log_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_log_label.mouse_filter = Control.MOUSE_FILTER_IGNORE   # 不接鼠标，让触摸/模拟鼠标落到 ScrollContainer 上滚动日志
 	log_scroll.add_child(_log_label)
 
 	# ── 顶中央：结束回合 + 撤销（主操作，醒目居中）
@@ -1159,6 +1161,19 @@ func _build_ui() -> void:
 	_sound_button = _make_ghost_button("音效：开")
 	_sound_button.pressed.connect(_toggle_sound)
 	menu_v.add_child(_sound_button)
+
+	# ── 右上角「菜单」按钮（触屏设备专用：没有 Esc 键，点它打开 Esc 菜单）
+	_menu_btn = _make_ghost_button("菜单")
+	_menu_btn.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	_menu_btn.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	_menu_btn.offset_left = -96.0
+	_menu_btn.offset_right = -12.0
+	_menu_btn.offset_top = 10.0
+	_menu_btn.offset_bottom = 54.0
+	_menu_btn.custom_minimum_size = Vector2(84, 44)
+	_menu_btn.pressed.connect(_toggle_menu)
+	_menu_btn.visible = DisplayServer.is_touchscreen_available()
+	layer.add_child(_menu_btn)
 
 	# ── 底部：选中名签 → 技能栏 / 板凳栏 → 提示（互斥区共用同一列，alignment=END 贴底）
 	var bottom_col := VBoxContainer.new()
@@ -2867,11 +2882,16 @@ func _unhandled_input(event: InputEvent) -> void:
 	if _phase == PHASE_TITLE:
 		return
 	# 移动端触摸：ScreenTouch 无条件吞掉（单指交给模拟鼠标、双指在这里处理）；双指时再忽略模拟鼠标。
+	# 例外：触摸落在战斗日志 ScrollContainer 上时不拦截——让模拟鼠标落回 ScrollContainer 做上下划动滚动。
 	if event is InputEventScreenTouch:
+		if _log_scroll != null and _log_scroll.get_global_rect().has_point(event.position):
+			return
 		_handle_screen_touch(event)
 		get_viewport().set_input_as_handled()
 		return
 	if event is InputEventScreenDrag:
+		if _log_scroll != null and _log_scroll.get_global_rect().has_point(event.position):
+			return
 		if _handle_screen_drag(event):
 			get_viewport().set_input_as_handled()
 		return
