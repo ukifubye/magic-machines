@@ -74,7 +74,7 @@ const AI_PLAYER := 1
 const AI_STEP_DELAY := 0.45
 
 var _phase := PHASE_TITLE
-var _game = null
+var _game: Game = null
 ## 撤销栈：每项 {snapshot: 动作前 Game 快照(含 rng_state), log: 动作前日志历史}。
 ## 撤销 = pop 最近一项并恢复；快照含 rng.state，撤销后重复攻击骰子结果不变（防刷骰）。
 var _undo_stack: Array = []
@@ -213,7 +213,7 @@ var _pending_dir1 := Vector2i.ZERO
 var _log_history: Array[String] = []
 
 # ── 动画 / 音效 / 叙述
-var _fx: Node                              # BattleFx：棋子动画 + 合成音效
+var _fx: BattleFx                          # 棋子动画 + 合成音效
 var _names: Dictionary = {}                # instance_id -> 显示名（阵亡后 state 里查不到，所以提前存）
 var _names_owner: Dictionary = {}           # instance_id -> owner（日志敌我配色用）
 var _stats := {"damage": [0, 0], "kills": [0, 0], "attacks": [0, 0]}   # 按玩家座位统计，结算画面用
@@ -308,13 +308,7 @@ func _start_new_game() -> void:
 	_game = null
 	_undo_stack.clear()         # 新一局清空撤销栈
 	_rig.reset()                 # 新一局镜头回正（上一局的缩放/平移/旋转不带过来）
-	_selected = -1
-	_inspected_id = -1
-	_selection_cache = {}
-	_pending_skill = ""
-	_pending_input = ""
-	_pending_from = -1
-	_pending_dir1 = Vector2i.ZERO
+	_reset_input_state()
 	_set_status_tip("", -1, Vector2.ZERO)
 	_seed = _new_seed()
 	_log_history.clear()
@@ -1661,6 +1655,12 @@ func _load_game(path: String = SAVE_PATH) -> void:
 	_save_slot = path if path.begins_with(SAVE_DIR) else ""   # 自动存档不绑定：之后手动保存会新建一档
 	_game = g
 	_phase = PHASE_BATTLE
+	# 载入 = 换一局：上一局的撤销栈 / 输入状态 / 统计 / 日志都不能带过来，
+	# 否则载入后按撤销会用旧对局的快照覆盖当前对局，结算也因 _result_shown 残留而不再弹出。
+	_undo_stack.clear()
+	_reset_input_state()
+	_log_history.clear()
+	_reset_match_stats()
 	_title.layer.visible = false
 	_hud_root.visible = true
 	_clear_pieces()
@@ -2076,6 +2076,8 @@ func _show_title() -> void:
 		_save_game()         # 从战斗中返回：先存盘，方便「载入游戏」接着打
 	_phase = PHASE_TITLE
 	_game = null            # 从战斗中返回：丢弃对局（AI 循环检测 _game==null 自行退出）
+	_undo_stack.clear()
+	_reset_input_state()
 	_clear_pieces()
 	_title.layer.visible = true
 	_title.panel.visible = true
@@ -3237,6 +3239,27 @@ func _do_surge_attack(n: int) -> void:
 	_submit({"type": "attack", "actor": _selected, "target": target, "args": {"surge": n}})
 
 
+## 把「选中 + 待完成的技能输入」全部回到初值。开局 / 载入 / 返回标题 / 撤销都走这里，
+## 不要再各处手写一份——曾经每处复位的集合都不一样，漏掉的变量会带着上一局的半截操作进入下一局。
+## 不碰撤销栈和统计：它们的生命周期与「一局」绑定，由调用方决定。
+func _reset_input_state() -> void:
+	_selected = -1
+	_inspected_id = -1
+	_selection_cache = {}
+	_pending_skill = ""
+	_pending_input = ""
+	_pending_from = -1
+	_pending_dir1 = Vector2i.ZERO
+	_pending_amount = 0
+	_pending_positions = []
+	_pending_attack_target = -1
+	_pending_distribute = false
+	_pending_distribute_target = -1
+	_rapid_split = []
+	_rapid_remaining = 0
+	_rapid_total = 0
+
+
 func _cancel_pending() -> void:
 	_pending_skill = ""
 	_pending_input = ""
@@ -3716,23 +3739,15 @@ func _cancel_distribute() -> void:
 func _on_undo() -> void:
 	if _game == null or _phase != PHASE_BATTLE or _ai_running or _undo_stack.is_empty():
 		return
+	if _game.state.game_over:
+		return   # 终局后不可撤销：结算面板已出 / 将出，恢复进行中的对局会让结算状态与对局脱节
 	var frame: Dictionary = _undo_stack.pop_back()
 	_game = Game.from_snapshot(frame["snapshot"])
 	_log_history = (frame["log"] as Array).duplicate()
 	if _log_label != null:
 		_log_label.text = "\n".join(_log_history)
 	# 重置选中与输入状态
-	_selected = -1
-	_inspected_id = -1
-	_selection_cache = {}
-	_pending_skill = ""
-	_pending_input = ""
-	_pending_amount = 0
-	_pending_positions = []
-	_pending_attack_target = -1
-	_pending_distribute = false
-	_pending_distribute_target = -1
-	_pending_from = -1
+	_reset_input_state()
 	_clear_highlights()
 	_clear_skill_buttons()
 	# 刷新表现层（撤销可能改变单位集合——召唤 / 阵亡）
