@@ -134,6 +134,18 @@ func wheel(up: bool) -> void:
 	zoom(ZOOM_STEP if up else 1.0 / ZOOM_STEP)
 
 
+## 触控板双指上下滑动缩放：下滑（delta_y>0）拉远、上滑（delta_y<0）拉近。
+## 与滚轮 / 捏合同一方向：向上=拉近、向下=拉远。
+func zoom_by_pan(delta_y: float) -> void:
+	var f := pow(1.0 / ZOOM_STEP, delta_y * 0.05)
+	dist_desired = clampf(dist_desired * f, DIST_MIN, DIST_MAX)
+
+
+## 键盘缩放：closer=true 拉近一步，false 拉远一步（C / V 键）。
+func zoom_step(closer: bool) -> void:
+	zoom(ZOOM_STEP if closer else 1.0 / ZOOM_STEP)
+
+
 func rotate_by(step_deg: float) -> void:
 	yaw_desired = wrapf(yaw_desired + step_deg, -180.0, 180.0)
 

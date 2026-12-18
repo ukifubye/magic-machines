@@ -712,26 +712,24 @@ func _build_materials() -> void:
 	_mat_pip_off = _billboard_tex_mat(_pip_off_tex)
 
 
-## 棋盘上的头顶图形牌用：无光照 + 始终面向镜头（棋子 / 镜头旋转都不影响可读）+ 不写深度。
+## 棋盘上的头顶图形牌材质：无光照 + 不写深度。
+## 面向镜头不再靠材质 billboard（那会让血条 fill 的 position.x 左对齐偏移随镜头 yaw 旋转而错位、分离），
+## 改由 plate 节点在 _scale_plate_of 里绕 Y 轴 look_at 镜头承担。
 func _billboard_mat(c: Color) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
 	m.albedo_color = c
 	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	m.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
-	m.billboard_keep_scale = true
 	m.no_depth_test = true
 	return m
 
 
-## 带贴图的头顶图形牌材质（和 _billboard_mat 同一套面向镜头机制，额外挂贴图）。
+## 带贴图的头顶图形牌材质（和 _billboard_mat 同一套，额外挂贴图）。
 func _billboard_tex_mat(tex: Texture2D) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
 	m.albedo_texture = tex
 	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	m.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
-	m.billboard_keep_scale = true
 	m.no_depth_test = true
 	m.render_priority = 1
 	return m
@@ -881,6 +879,12 @@ func _scale_plate_of(node: Node3D, cam: Camera3D) -> void:
 	var plate := node.get_node_or_null("Plate") as Node3D
 	if plate != null:
 		plate.scale = Vector3.ONE * k
+		# 绕 Y 轴面向镜头（替代材质 billboard）：血条 fill 的 position.x 左对齐在 plate 局部系 = 屏幕水平，
+		# 不会随镜头 yaw 旋转错位，充能点/状态图标也随之稳定。
+		var to_cam: Vector3 = cam.global_position - plate.global_position
+		to_cam.y = 0.0
+		if to_cam.length() > 0.001:
+			plate.look_at(plate.global_position + to_cam, Vector3.UP)
 
 
 ## F：镜头对准选中单位；没选中就回棋盘默认位置。
@@ -1799,14 +1803,10 @@ const UNIT_CARDS := {
 }
 
 
-## 侧边栏卡牌显示谁？优先级：鼠标悬停 > 选中（战斗期 _selected / 布阵期 _deploy_selected）。
+## 侧边栏卡牌显示谁？只认鼠标悬停——光标在单位上才显示，离开即隐藏（选中单位不再常驻卡牌）。
 func _display_unit_id() -> String:
 	if _hover_unit != "":
 		return _hover_unit
-	if _phase == PHASE_BATTLE and _selected >= 0 and _game != null and _game.state.units.has(_selected):
-		return str(_game.state.units[_selected].unit_id)
-	if _phase == PHASE_DEPLOY and _deploy_selected != "":
-		return _deploy_selected
 	return ""
 
 
@@ -2353,7 +2353,7 @@ func _make_piece(p: Dictionary) -> Node3D:
 	var plate := Node3D.new()
 	plate.name = "Plate"
 	plate.position = Vector3(0.0, PLATE_Y_BOSS if p["is_boss"] else PLATE_Y, 0.0)
-	plate.rotation.y = -root.rotation.y   # 抵消棋子朝向：牌内 x 偏移必须对齐世界 x（图标/充能点才不会斜着排）
+	# 面向镜头由 _scale_plate_of 每帧绕 Y 轴 look_at 承担（不再抵消棋子朝向 / 材质 billboard）
 	root.add_child(plate)
 
 	var bg := MeshInstance3D.new()
@@ -2395,7 +2395,6 @@ func _make_piece(p: Dictionary) -> Node3D:
 		ic.hframes = STATUS_ICON_COLS
 		ic.vframes = STATUS_ICON_ROWS
 		ic.pixel_size = PLATE_ICON / float(STATUS_ICON_PX)
-		ic.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 		ic.no_depth_test = true
 		ic.shaded = false
 		ic.visible = false
@@ -2408,7 +2407,6 @@ func _make_piece(p: Dictionary) -> Node3D:
 	more.font = _ui_font
 	more.font_size = 48
 	more.pixel_size = 0.0115
-	more.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	more.no_depth_test = true
 	more.modulate = Color(0.97, 0.98, 1.0)
 	more.outline_size = 14
@@ -2538,14 +2536,17 @@ func _unhandled_input(event: InputEvent) -> void:
 	if _phase == PHASE_TITLE:
 		return
 	# 触控板捏合缩放（macOS trackpad pinch）—— Godot 把它当 MagnifyGesture，不是滚轮。
+	# 双指远离(factor>1)=拉近、双指靠近(factor<1)=拉远（标准方向；factor 乘进距离会让方向反过来，故取倒数）。
 	if event is InputEventMagnifyGesture:
 		if event.factor != 1.0:
-			_rig.zoom(event.factor)
+			_rig.zoom(1.0 / event.factor)
 		return
-	# 触控板双指滑动（部分平台以 PanGesture 送达）：按住 Alt/Option 时竖滑调俯仰、横滑转向
+	# 触控板双指滑动（PanGesture）：按住 Alt/Option 时竖滑调俯仰、横滑转向；否则上下滑动 = 缩放（上滑拉近、下滑拉远）。
 	if event is InputEventPanGesture:
 		if event.alt_pressed:
 			_rig.rotate_drag(event.delta.x * 4.0, event.delta.y * 4.0)
+		else:
+			_rig.zoom_by_pan(event.delta.y)
 		return
 	if event is InputEventMouseButton:
 		if event.button_index == MOUSE_BUTTON_WHEEL_UP or event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
@@ -2591,6 +2592,10 @@ func _unhandled_input(event: InputEvent) -> void:
 				_rig.reset()
 			KEY_M:
 				_toggle_sound()
+			KEY_C:
+				_rig.zoom_step(true)    # 拉近镜头
+			KEY_V:
+				_rig.zoom_step(false)   # 拉远镜头
 
 
 ## 右键 / ESC：先取消「等输入的技能」，没有再取消选中。

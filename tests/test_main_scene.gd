@@ -216,8 +216,8 @@ func _run() -> void:
 	_ok(e_base != null and e_base.material_override == main._mat_base_white, "精灵单位：圆形白色底座")
 	e_piece.queue_free()
 
-	# ⑩ 侧边栏卡牌：悬停 / 选中显示对应卡面，切换阵营标签，标题界面隐藏
-	_ok(main._card_panel.visible and main._card_img.texture != null, "布阵默认选中 → 侧边栏显示卡牌")
+	# ⑩ 侧边栏卡牌：仅悬停显示（选中不再常驻），切换阵营标签，标题界面隐藏
+	_ok(not main._card_panel.visible, "布阵默认选中 → 不再常驻卡牌（仅悬停显示）")
 	main._set_hover_unit("vibranium_t_rex")
 	_ok(main._card_panel.visible and main._card_race.text == "机械龙族", "悬停龙族单位 → 卡面 + 机械龙族标签")
 	_ok(main._card_img.texture.resource_path.ends_with("Slide31.png"), "卡面对应振金霸王龙 Slide31")
