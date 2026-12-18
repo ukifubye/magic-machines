@@ -525,11 +525,17 @@ func _auto_pick_next() -> void:
 	_deploy_selected = ""
 
 
-func _my_boss_id() -> String:
+## 某种族的主将 unit_id（空串 = 找不到）。
+func _boss_id_for_race(race: String) -> String:
 	for id in UnitData.bosses():
-		if str(UnitData.get_unit(id).get("race", "")) == _my_race:
+		if str(UnitData.get_unit(id).get("race", "")) == race:
 			return str(id)
 	return ""
+
+
+## 当前阵营（玩家1）的主将。战斗期用；布阵期要用 _boss_id_for_race(_current_deploy_race()) 才能拿到当前 seat 的主将。
+func _my_boss_id() -> String:
+	return _boss_id_for_race(_my_race)
 
 
 ## 布阵期只画「主将 + 已落位单位」的预览棋子，全部用 unit_id 当键。
@@ -537,13 +543,13 @@ func _rebuild_deploy_pieces() -> void:
 	for node in _deploy_pieces.values():
 		node.queue_free()
 	_deploy_pieces.clear()
-	var boss := _my_boss_id()
+	var boss := _boss_id_for_race(_current_deploy_race())
 	if boss != "":
-		var bc: Vector2i = Deployment.boss_position(2, 0)
-		_deploy_pieces[boss] = _make_piece(ViewModel.deploy_piece(boss, bc, 0))
+		var bc: Vector2i = Deployment.boss_position(2, _deploy_seat)
+		_deploy_pieces[boss] = _make_piece(ViewModel.deploy_piece(boss, bc, _deploy_seat))
 	for uid in _deploy_picks:
 		if _deploy_assign.has(uid):
-			_deploy_pieces[uid] = _make_piece(ViewModel.deploy_piece(uid, _deploy_assign[uid], 0))
+			_deploy_pieces[uid] = _make_piece(ViewModel.deploy_piece(uid, _deploy_assign[uid], _deploy_seat))
 
 
 func _highlight_deploy_slots() -> void:
@@ -553,7 +559,7 @@ func _highlight_deploy_slots() -> void:
 	if _deploy_selected != "" and _deploy_assign.has(_deploy_selected):
 		_set_tile(_deploy_assign[_deploy_selected], _mat_select)
 	# 主将固定位单独标出来（不可移动，只是让玩家看清阵型）
-	_set_tile(Deployment.boss_position(2, 0), _mat_boss_slot)
+	_set_tile(Deployment.boss_position(2, _deploy_seat), _mat_boss_slot)
 
 
 ## 骰子颜色 → 中文单字。快速模式「6 选 4」要一色挑一个，板凳按钮得标出来。
@@ -1133,21 +1139,26 @@ func _build_ui() -> void:
 	menu_v.add_theme_constant_override("separation", 10)
 	_menu_panel.add_child(menu_v)
 	menu_v.add_child(UiKit.label("菜 单", 20, TITLE_TEXT))
+	var menu_close := _make_ghost_button("继续游戏")
+	menu_close.pressed.connect(func(): _menu_panel.visible = false)
+	menu_v.add_child(menu_close)
 	_restart_button = _make_ghost_button("重开一局")
 	_restart_button.pressed.connect(_start_new_game)
 	menu_v.add_child(_restart_button)
 	_save_button = _make_ghost_button("保存游戏")
 	_save_button.pressed.connect(_manual_save)
 	menu_v.add_child(_save_button)
+	var load_button := _make_ghost_button("载入游戏")
+	load_button.pressed.connect(func():
+		_menu_panel.visible = false
+		_open_load_panel())
+	menu_v.add_child(load_button)
 	_to_title_button = _make_ghost_button("主菜单")
 	_to_title_button.pressed.connect(_show_title)
 	menu_v.add_child(_to_title_button)
 	_sound_button = _make_ghost_button("音效：开")
 	_sound_button.pressed.connect(_toggle_sound)
 	menu_v.add_child(_sound_button)
-	var menu_close := _make_ghost_button("继续游戏")
-	menu_close.pressed.connect(func(): _menu_panel.visible = false)
-	menu_v.add_child(menu_close)
 
 	# ── 底部：选中名签 → 技能栏 / 板凳栏 → 提示（互斥区共用同一列，alignment=END 贴底）
 	var bottom_col := VBoxContainer.new()
@@ -2151,8 +2162,8 @@ func _update_hover(screen_pos: Vector2) -> void:
 	if cell.x != -999 or cell.y != -999:
 		if _phase == PHASE_DEPLOY:
 			uid = _unit_at_slot(cell)
-			if uid == "" and cell == Deployment.boss_position(2, 0):
-				uid = _my_boss_id()
+			if uid == "" and cell == Deployment.boss_position(2, _deploy_seat):
+				uid = _boss_id_for_race(_current_deploy_race())
 		elif _phase == PHASE_BATTLE and _game != null:
 			var id := _piece_at(cell)
 			if id >= 0:

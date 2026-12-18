@@ -147,8 +147,8 @@ func build(ghost_factory: Callable) -> void:
 	_menu.set_anchors_preset(Control.PRESET_CENTER)
 	_menu.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	_menu.grow_vertical = Control.GROW_DIRECTION_BOTH
-	_menu.offset_left = -180.0
-	_menu.offset_right = 180.0
+	_menu.offset_left = -205.0
+	_menu.offset_right = 205.0
 	_menu.mouse_filter = Control.MOUSE_FILTER_STOP
 	_menu.mouse_entered.connect(_on_hub_enter)
 	_menu.mouse_exited.connect(_schedule_menu_close)
@@ -416,9 +416,9 @@ func _race_row() -> VBoxContainer:
 
 	var hb := HBoxContainer.new()
 	hb.alignment = BoxContainer.ALIGNMENT_CENTER
-	hb.add_theme_constant_override("separation", 10)
+	hb.add_theme_constant_override("separation", 16)
 
-	var dragon := _make_faction_button("机械龙族", Vector2(150, 64),
+	var dragon := _make_faction_button("机械龙族", Vector2(170, 64),
 		Color(0.87, 0.96, 0.98))
 	dragon.add_theme_stylebox_override("normal", _btn_tex("res://assets/ui/btn_dragon.png"))
 	dragon.add_theme_stylebox_override("hover", _btn_tex("res://assets/ui/btn_dragon_hover.png"))
@@ -427,7 +427,7 @@ func _race_row() -> VBoxContainer:
 	dragon.pressed.connect(_on_race_pick.bind(UnitData.RACE_DRAGON))
 	hb.add_child(dragon)
 
-	var elf := _make_faction_button("魔法精灵族", Vector2(150, 60),
+	var elf := _make_faction_button("魔法精灵族", Vector2(170, 64),
 		Color(0.97, 0.92, 0.81))
 	var esb := StyleBoxFlat.new()
 	esb.bg_color = Color(0.12, 0.16, 0.10, 0.96)
