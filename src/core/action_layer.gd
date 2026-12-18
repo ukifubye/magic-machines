@@ -25,7 +25,7 @@ const Stats = preload("res://src/core/stats.gd")
 ## 失败返回 {"ok": false, "error": "<错误码>", "events": []}。
 static func apply_action(state: BattleState, tm: TurnManager, action: Dictionary) -> Dictionary:
 	var err := ""
-	if state.pending_block.is_empty():
+	if state.pending_block.is_empty() or _block_is_stale(state):
 		err = _precheck(state, action)
 	else:
 		err = _precheck_block(state, action)   # 有待抵消响应：只接受 block / skip_block，跳过「当前玩家」校验
@@ -53,6 +53,8 @@ static func apply_action(state: BattleState, tm: TurnManager, action: Dictionary
 				err = "bad_args"
 		if err == "":
 			_append_indirect_damage(hp_before, events, action)
+			if _block_is_stale(state):
+				state.pending_block = {}   # 法师已被同一次结算打死：响应无人可答，清掉以免卡死对局
 			_finish(state, events)
 			return {"ok": true, "error": "", "events": events}
 	return {"ok": false, "error": err, "events": []}
@@ -66,7 +68,7 @@ static func _do_distribute(state: BattleState, action: Dictionary, events: Array
 	var actor: UnitInstance = res[0]
 	if not actor.has_trait(UnitData.TRAIT_QUEEN_RAGE):
 		return "bad_args"
-	var tid := int(action.get("target", -1))
+	var tid := _i(action.get("target", -1), -1)
 	if not state.units.has(tid):
 		return "invalid_target"
 	var target: UnitInstance = state.units[tid]
@@ -74,7 +76,7 @@ static func _do_distribute(state: BattleState, action: Dictionary, events: Array
 		return "invalid_target"
 	if HexGrid.distance(actor.position, target.position) > 3:
 		return "out_of_range"
-	var amount := int(_args(action).get("amount", 0))
+	var amount := _i(_args(action).get("amount", 0), 0)
 	if amount <= 0 or amount > actor.charges:
 		return "bad_args"
 	actor.charges -= amount
@@ -86,14 +88,14 @@ static func _do_distribute(state: BattleState, action: Dictionary, events: Array
 ## 有待抵消响应时，下一个动作必须是该法师的 block / skip_block。
 ## 「响应」不算回合动作：不校验 current_player（法师是被攻击方，此刻轮到对手）。
 static func _precheck_block(state: BattleState, action: Dictionary) -> String:
-	if int(action.get("seq", -1)) != state.next_seq:
+	if _i(action.get("seq", -1), -1) != state.next_seq:
 		return "seq_out_of_order"
 	if state.game_over or state.phase != BattleState.Phase.ACTION:
 		return "not_action_phase"
 	var atype := str(action.get("type", ""))
 	if atype != "block" and atype != "skip_block":
 		return "pending_block"
-	if int(action.get("actor", -1)) != int(state.pending_block.get("unit_id", -1)):
+	if _i(action.get("actor", -1), -1) != _i(state.pending_block.get("unit_id", -1), -1):
 		return "pending_block"
 	return ""
 
@@ -101,16 +103,16 @@ static func _precheck_block(state: BattleState, action: Dictionary) -> String:
 ## 魔力法球：被攻击后消耗 Y 个○抵消 Y 点伤害（回血，封顶最大生命）。
 static func _do_block(state: BattleState, action: Dictionary, events: Array) -> String:
 	var pb: Dictionary = state.pending_block
-	var actor := int(action.get("actor", -1))
-	if actor != int(pb.get("unit_id", -1)):
+	var actor := _i(action.get("actor", -1), -1)
+	if actor != _i(pb.get("unit_id", -1), -1):
 		return "pending_block"
 	var inst: UnitInstance = state.units.get(actor)
 	if inst == null or not inst.is_alive():
 		return "no_such_unit"
-	var amount := int(_args(action).get("amount", 0))
+	var amount := _i(_args(action).get("amount", 0), 0)
 	if amount < 0:
 		return "bad_args"
-	var cap := mini(inst.charges, int(pb.get("damage", 0)))
+	var cap := mini(inst.charges, _i(pb.get("damage", 0), 0))
 	if amount > cap:
 		return "bad_args"
 	if amount > 0:
@@ -123,7 +125,7 @@ static func _do_block(state: BattleState, action: Dictionary, events: Array) -> 
 
 ## 跳过抵消（法师方选择不消耗○）。
 static func _do_skip_block(state: BattleState, action: Dictionary, events: Array) -> String:
-	if int(action.get("actor", -1)) != int(state.pending_block.get("unit_id", -1)):
+	if _i(action.get("actor", -1), -1) != _i(state.pending_block.get("unit_id", -1), -1):
 		return "pending_block"
 	state.pending_block = {}
 	return ""
@@ -147,7 +149,7 @@ static func _append_indirect_damage(hp_before: Dictionary, events: Array, action
 	for ev in events:
 		if str(ev.get("type", "")) == "damaged":
 			reported[int(ev["target"])] = true
-	var actor := int(action.get("actor", -1)) if str(action.get("type", "")) == "skill" else -1
+	var actor := _i(action.get("actor", -1), -1) if str(action.get("type", "")) == "skill" else -1
 	var extra: Array = []
 	var ids: Array = hp_before.keys()
 	ids.sort()
@@ -173,20 +175,20 @@ static func _append_indirect_damage(hp_before: Dictionary, events: Array, action
 
 static func _precheck(state: BattleState, action: Dictionary) -> String:
 	# ① 序号：防重放与乱序
-	if int(action.get("seq", -1)) != state.next_seq:
+	if _i(action.get("seq", -1), -1) != state.next_seq:
 		return "seq_out_of_order"
 	# ② 阶段：对局结束或不在行动阶段一律拒绝
 	if state.game_over or state.phase != BattleState.Phase.ACTION:
 		return "not_action_phase"
 	# ③ 归属
-	if int(action.get("player", -1)) != state.current_player:
+	if _i(action.get("player", -1), -1) != state.current_player:
 		return "not_your_turn"
 	return ""
 
 
 ## 解析并校验 actor。返回 [inst, error]；pass / end_turn 不传 actor，返回 [null, ""]。
 static func _resolve_actor(state: BattleState, action: Dictionary) -> Array:
-	var id := int(action.get("actor", -1))
+	var id := _i(action.get("actor", -1), -1)
 	if not state.units.has(id):
 		return [null, "no_such_unit"]
 	var inst: UnitInstance = state.units[id]
@@ -210,6 +212,25 @@ static func _parse_pos(v) -> Variant:
 		if typeof(a[i]) != TYPE_INT and typeof(a[i]) != TYPE_FLOAT:
 			return null
 	return Vector2i(int(a[0]), int(a[1]))
+
+
+## 动作层读外部输入的取整：只有 int / float 才转换，其余（字典 / 数组 / null / 字符串）一律给 fallback。
+## 直接 `int(x)` 遇到字典或 null 会抛脚本错误，函数中途终止，序号等校验被悄悄绕过。
+static func _i(v, fallback: int) -> int:
+	if typeof(v) == TYPE_INT:
+		return v
+	if typeof(v) == TYPE_FLOAT:
+		return int(v)
+	return fallback
+
+
+## 待抵消响应是否已失效：目标法师不存在或已阵亡（例如同一次范围技能先触发响应、随后又把法师打死）。
+static func _block_is_stale(state: BattleState) -> bool:
+	if state.pending_block.is_empty():
+		return false
+	var uid := _i(state.pending_block.get("unit_id", -1), -1)
+	var inst: UnitInstance = state.units.get(uid)
+	return inst == null or not inst.is_alive()
 
 
 ## 动作的 args 一律当字典读；非字典视作空（技能路径会单独判错）。
@@ -356,7 +377,7 @@ static func _do_attack(state: BattleState, tm: TurnManager, action: Dictionary, 
 	var group = _group_of(state, actor, action)
 	if group == null:
 		return "invalid_group"
-	var tid := int(action.get("target", -1))
+	var tid := _i(action.get("target", -1), -1)
 	if not state.units.has(tid):
 		return "invalid_target"
 	var target: UnitInstance = state.units[tid]

@@ -360,13 +360,9 @@ static func _factory_produce(unit: UnitInstance, state: BattleState, args: Dicti
 	var cap := 3 - state.count_units("self_destruct_raptor", unit.owner)
 	var want := mini(x, cap)
 	var positions: Array = _positions_arg(args, "positions")
-	if not positions.is_empty():
-		if positions.size() < want:
-			return {"ok": false, "error": "落点数量不足"}
-		for pos in positions:
-			if not HexGrid.is_in_radius(pos) or state.has_unit_at(pos) \
-					or HexGrid.distance(unit.position, pos) != 1:
-				return {"ok": false, "error": "落点无效（须相邻空位）"}
+	var perr := _check_positions(unit, state, positions, want)
+	if perr != "":
+		return {"ok": false, "error": perr}
 	var produced := 0
 	if not positions.is_empty():
 		for pos in positions:
@@ -399,13 +395,9 @@ static func _druid_summon(unit: UnitInstance, state: BattleState, args: Dictiona
 	var cap := 3 - state.count_units("wolf_spirit", unit.owner)
 	var want := mini(x, cap)
 	var positions: Array = _positions_arg(args, "positions")
-	if not positions.is_empty():
-		if positions.size() < want:
-			return {"ok": false, "error": "落点数量不足"}
-		for pos in positions:
-			if not HexGrid.is_in_radius(pos) or state.has_unit_at(pos) \
-					or HexGrid.distance(unit.position, pos) != 1:
-				return {"ok": false, "error": "落点无效（须相邻空位）"}
+	var perr := _check_positions(unit, state, positions, want)
+	if perr != "":
+		return {"ok": false, "error": perr}
 	var produced := 0
 	if not positions.is_empty():
 		for pos in positions:
@@ -622,9 +614,29 @@ static func _positions_arg(args: Dictionary, key: String) -> Array:
 	for p in raw:
 		if p is Vector2i:
 			out.append(p)
-		elif p is Array and p.size() == 2 and p[0] is int and p[1] is int:
-			out.append(Vector2i(p[0], p[1]))
+		elif p is Array and p.size() == 2 \
+				and (p[0] is int or p[0] is float) and (p[1] is int or p[1] is float):
+			# JSON 往返后整数会变成 float；与 ActionLayer._parse_pos 口径一致，取整而不丢弃。
+			out.append(Vector2i(int(p[0]), int(p[1])))
 	return out
+
+
+## 校验「在相邻空位上」的落点数组（生产 / 召唤共用）。空数组表示让引擎自动选，直接通过。
+## 返回错误文案，"" 表示通过。重复格会让两个单位占同一格、快照无法恢复，必须拒绝。
+static func _check_positions(unit: UnitInstance, state: BattleState, positions: Array, want: int) -> String:
+	if positions.is_empty():
+		return ""
+	if positions.size() < want:
+		return "落点数量不足"
+	var seen := {}
+	for pos in positions:
+		if not HexGrid.is_in_radius(pos) or state.has_unit_at(pos) \
+				or HexGrid.distance(unit.position, pos) != 1:
+			return "落点无效（须相邻空位）"
+		if seen.has(pos):
+			return "落点重复"
+		seen[pos] = true
+	return ""
 
 
 static func _add_charge(inst: UnitInstance, amount: int) -> void:
