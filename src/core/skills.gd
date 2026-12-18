@@ -408,9 +408,11 @@ static func _treant_grow(unit: UnitInstance, state: BattleState, args: Dictionar
 	return {"ok": true}
 
 
-## 玄武力场：1 格内友方单位获得 guard（每次受伤-1，持续到下回合）。
+## 玄武力场：1 格内友方单位（含自己）获得 guard（每次受伤-1，持续到下回合）。
 static func _sword_guard(unit: UnitInstance, state: BattleState, args: Dictionary) -> Dictionary:
 	var guarded := 0
+	unit.add_status(UnitInstance.STATUS_GUARD, 2)
+	guarded += 1
 	for nb in HexGrid.neighbours(unit.position):
 		var t: UnitInstance = state.get_unit_at(nb)
 		if t != null and t.owner == unit.owner:
@@ -425,7 +427,7 @@ static func _queen_guard_song(unit: UnitInstance, state: BattleState, args: Dict
 	for c in HexGrid.cells_within(unit.position, 3):
 		var t: UnitInstance = state.get_unit_at(c)
 		if t != null and t.owner != unit.owner:
-			t.add_status(UnitInstance.STATUS_MOVE_DOWN, 1)
+			t.stack_status(UnitInstance.STATUS_MOVE_DOWN, 1)
 			t.add_status(UnitInstance.STATUS_ATK_DOWN, 1)
 			t.add_status(UnitInstance.STATUS_RANGE_DOWN, 1)
 			hit += 1

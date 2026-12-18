@@ -151,6 +151,12 @@ func add_status(name: String, duration: int) -> void:
 	statuses[name] = duration
 
 
+## 叠加式状态（移速-1 等「可叠加」效果）：层数累加。
+## 时长递减在 TurnManager 里对正数 duration 逐回合 -1，因此层数天然「每回合掉一层」。
+func stack_status(name: String, amount: int) -> void:
+	statuses[name] = int(statuses.get(name, 0)) + amount
+
+
 func remove_status(name: String) -> void:
 	statuses.erase(name)
 
@@ -178,8 +184,7 @@ func effective_move() -> int:
 	var m := base_move()
 	if has_status(STATUS_POISON):
 		m -= 1
-	if has_status(STATUS_MOVE_DOWN):
-		m -= 1
+	m -= int(statuses.get(STATUS_MOVE_DOWN, 0))   # 移速-1 可叠加（层数，rules.md #13）
 	if has_status(STATUS_MOVE_UP):
 		m += 1
 	return maxi(m, 0)

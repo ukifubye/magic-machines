@@ -61,7 +61,7 @@ static func damage_reduction(state: BattleState, target: UnitInstance) -> Dictio
 ## 目标单位在 radius 格内的己方「拥有某 trait」的单位（返回实例或 null）。
 static func _find_friendly_trait(state: BattleState, unit: UnitInstance, trait_id: String, radius: int) -> UnitInstance:
 	for other in state.units.values():
-		if other.id != unit.id and other.owner == unit.owner and other.has_trait(trait_id):
+		if other.owner == unit.owner and other.has_trait(trait_id):
 			if HexGrid.distance(unit.position, other.position) <= radius:
 				return other
 	return null

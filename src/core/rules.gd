@@ -372,11 +372,11 @@ static func _fire_aoe(state: BattleState, defender: UnitInstance, owner: int) ->
 
 static func _frost_aoe(state: BattleState, defender: UnitInstance, owner: int) -> void:
 	if defender.is_alive():
-		defender.add_status(UnitInstance.STATUS_MOVE_DOWN, 1)
+		defender.stack_status(UnitInstance.STATUS_MOVE_DOWN, 1)
 	for nb in HexGrid.neighbours(defender.position):
 		var u: UnitInstance = state.get_unit_at(nb)
 		if u != null:
-			u.add_status(UnitInstance.STATUS_MOVE_DOWN, 1)
+			u.stack_status(UnitInstance.STATUS_MOVE_DOWN, 1)
 
 
 static func _add_charge(inst: UnitInstance, amount: int) -> void:

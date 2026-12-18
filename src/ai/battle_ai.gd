@@ -206,9 +206,13 @@ static func _best_push_dir(st: BattleState, attacker: UnitInstance, target: Unit
 	var best := Vector2i.ZERO
 	var best_score := -1
 	var away := _dir_towards(attacker.position, target.position)
+	var base_dist := HexGrid.distance(attacker.position, target.position)
 	for d in HexGrid.DIRECTIONS:
 		var dest: Vector2i = target.position + d
 		if not HexGrid.is_in_radius(dest) or st.has_unit_at(dest):
+			continue
+		# 必须「远离剑甲龙」（与 action_layer 校验一致），否则动作会被 bad_args 拒绝
+		if HexGrid.distance(attacker.position, dest) <= base_dist:
 			continue
 		var friends := 0
 		for nb in HexGrid.neighbours(dest):
