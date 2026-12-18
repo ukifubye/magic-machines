@@ -39,6 +39,8 @@ static func apply_action(state: BattleState, tm: TurnManager, action: Dictionary
 				err = _do_attack(state, tm, action, events)
 			"skill":
 				err = _do_skill(state, tm, action, events)
+			"distribute":
+				err = _do_distribute(state, action, events)
 			_:
 				err = "bad_args"
 		if err == "":
@@ -46,6 +48,31 @@ static func apply_action(state: BattleState, tm: TurnManager, action: Dictionary
 			_finish(state, events)
 			return {"ok": true, "error": "", "events": events}
 	return {"ok": false, "error": err, "events": []}
+
+
+## 女王之怒：女王把 X 个○分配给 3 格内己方单位（0 AP，即时，不计入行动）。
+static func _do_distribute(state: BattleState, action: Dictionary, events: Array) -> String:
+	var res := _resolve_actor(state, action)
+	if res[1] != "":
+		return res[1]
+	var actor: UnitInstance = res[0]
+	if not actor.has_trait(UnitData.TRAIT_QUEEN_RAGE):
+		return "bad_args"
+	var tid := int(action.get("target", -1))
+	if not state.units.has(tid):
+		return "invalid_target"
+	var target: UnitInstance = state.units[tid]
+	if target.owner != actor.owner or target.id == actor.id or not target.is_alive():
+		return "invalid_target"
+	if HexGrid.distance(actor.position, target.position) > 3:
+		return "out_of_range"
+	var amount := int(_args(action).get("amount", 0))
+	if amount <= 0 or amount > actor.charges:
+		return "bad_args"
+	actor.charges -= amount
+	target.charges = mini(target.charges + amount, BattleState.MAX_CHARGES)
+	events.append({"type": "distributed", "from": actor.id, "to": target.id, "amount": amount})
+	return ""
 
 
 ## 动作前的血量快照：id -> [实例, hp]。事件补全只读它，不改状态。

@@ -207,11 +207,17 @@ static func deal_damage(state: BattleState, target: UnitInstance, amount: int, o
 ## 同 deal_damage，但把「实际扣掉的生命」一并返回：
 ## 战意汹涌这类以「造成的伤害」计数的△需要的是扣减后的值，
 ## 不是掷出的命中数（减伤、荒野形态都可能把伤害吃掉）。
-static func deal_damage_ex(state: BattleState, target: UnitInstance, amount: int, owner: int) -> Dictionary:
+## block：魔力法球「被攻击时消耗 X○ 抵御 X 点伤害」——由攻击动作传入法师方预声明的抵伤○数。
+static func deal_damage_ex(state: BattleState, target: UnitInstance, amount: int, owner: int, block: int = 0) -> Dictionary:
 	# 0 命中 = 没有受到伤害：不触发光环 / 女王之怒 / 蓄能中断，也不消耗荒野形态的判定
 	if amount <= 0:
 		return {"actual": 0, "killed": false}
 	var actual := amount
+	# 魔力法球：被攻击时消耗 block 个○抵 block 伤（最先结算，○是「魔法护盾」）
+	if block > 0 and target.has_trait(UnitData.TRAIT_ORB):
+		var b := mini(block, target.charges)
+		actual = maxi(actual - b, 0)
+		target.charges -= b
 	# 荒野形态：每个○抵消 1 点伤害；○耗尽自动解除形态
 	if target.has_status(UnitInstance.STATUS_BEAST):
 		var blocked := mini(target.charges, actual)

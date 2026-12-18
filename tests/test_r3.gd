@@ -48,6 +48,8 @@ func _initialize() -> void:
 	_test_precision_shot()
 	_test_paladin_aura()
 	_test_mage_surge()
+	_test_orb_block()
+	_test_queen_distribute()
 	_test_druid_beast()
 	_test_pierce_normal_attack()
 	_test_suppressive_fire()
@@ -672,6 +674,46 @@ func _test_mage_surge() -> void:
 			break
 		_eq(mage.charges, 2, "未命中时 ○ 保留")
 	_ok(proven, "该用例应至少命中一次")
+
+
+# ---------------------------------------------------------------- 魔力法球抵伤 / 女王分配
+
+func _test_orb_block() -> void:
+	_section = "orb_block"
+	var st := BattleState.new(7)
+	st.add_player(UnitData.RACE_ELF)
+	st.add_player(UnitData.RACE_DRAGON)
+	st.spawn_unit("elf_queen", 0, Vector2i(0, 5))
+	st.spawn_unit("mechanical_dragon_lord", 1, Vector2i(0, -5))
+	var mage_id := st.spawn_unit("high_elf_mage", 0, Vector2i(1, 1))
+	var mage: UnitInstance = st.units[mage_id]
+	mage.charges = 2
+	var hp0: int = mage.hp
+	var r: Dictionary = Rules.deal_damage_ex(st, mage, 3, 1, 2)
+	_eq(r["actual"], 1, "block 2 抵掉 2 伤（3→1）")
+	_eq(mage.charges, 0, "消耗 2○")
+	_eq(mage.hp, hp0 - 1, "只掉 1 血")
+
+
+func _test_queen_distribute() -> void:
+	_section = "queen_distribute"
+	var st := BattleState.new(8)
+	st.add_player(UnitData.RACE_ELF)
+	st.add_player(UnitData.RACE_DRAGON)
+	var q_id := st.spawn_unit("elf_queen", 0, Vector2i(0, 0))
+	var q: UnitInstance = st.units[q_id]
+	q.charges = 3
+	var t_id := st.spawn_unit("druid", 0, Vector2i(1, 0))
+	var t: UnitInstance = st.units[t_id]
+	t.charges = 0  # 清空「自然之力」开局 2○
+	var tm := TurnManager.new(st)
+	st.phase = BattleState.Phase.ACTION
+	var action := {"type": "distribute", "actor": q_id, "target": t_id, "args": {"amount": 2},
+		"seq": st.next_seq, "player": 0}
+	var res: Dictionary = ActionLayer.apply_action(st, tm, action)
+	_ok(res["ok"], "女王分配成功")
+	_eq(q.charges, 1, "女王剩 1○")
+	_eq(t.charges, 2, "德鲁伊得 2○")
 
 
 # ---------------------------------------------------------------- 荒野形态
