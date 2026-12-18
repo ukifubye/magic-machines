@@ -52,7 +52,8 @@
 | test_save_load（存档 / 读档 / 多存档槽） | 18 |
 | test_shared_ap（共享行动点：狼 / 自爆迅龙 / 王子+幻象） | 36 |
 | test_audit_fixes（卡面对照审计修复回归） | 17 |
-| **合计** | **1802** |
+| test_wolf_pack（协同攻击：每只狼 +1 / UI / AI） | 24 |
+| **合计** | **1826** |
 
 运行：`godot --headless --path . --script res://tests/<file>.gd`
 

@@ -309,7 +309,7 @@ static func _do_attack(state: BattleState, tm: TurnManager, action: Dictionary, 
 		if not target.is_alive():
 			break
 		var bonus := Rules.unstoppable_bonus(u, target)
-		var r: Dictionary = Rules.resolve_attack(u, target, state, bonus)
+		var r: Dictionary = Rules.resolve_attack(u, target, state, bonus, group.size() > 1)
 		Rules.mark_attacked(u, target)
 		events.append({"type": "dice", "unit": u.id,
 			"dice": r["dice"], "hits": r["hits"], "charges": r["charges"]})

@@ -2803,7 +2803,7 @@ func _show_skill_tip(s: Dictionary, button: Control) -> void:
 	var foot := "操作：%s" % str(s.get("how", ""))
 	if s.has("reason"):
 		foot = "× %s" % str(s["reason"])
-	foot += "\n" + SkillText.FOOTER
+	foot += "\n" + str(s.get("footer", SkillText.FOOTER))
 	_tip_turns.text = foot
 	_tip_turns.visible = true
 	_tip_panel.visible = true
@@ -2870,6 +2870,11 @@ func _on_skill_chosen(s: Dictionary) -> void:
 		_do_skill({})
 		return
 	_clear_highlights_preserve_select()
+	if _pending_skill == ViewModel.PACK_ID:
+		# 协同攻击：只把「至少 2 只狼打得到」的敌人标红
+		for tid in s.get("targets", []):
+			if _game.state.units.has(tid):
+				_set_tile(_game.state.units[tid].position, _mat_attack)
 	_hint_label.text = _input_hint(input, str(s["name"]))
 	_hint_label.visible = true
 	if input == "amount":
@@ -2933,6 +2938,9 @@ func _resolve_skill_input(cell: Vector2i) -> void:
 	var from_pos: Vector2i = _game.state.units[_selected].position if _selected >= 0 else Vector2i.ZERO
 	match _pending_input:
 		"enemy":
+			if _pending_skill == ViewModel.PACK_ID:
+				_do_pack_attack(uid)
+				return
 			if uid >= 0 and _game.state.units[uid].owner != _game.state.current_player:
 				_do_skill({"target": uid})
 			else:
@@ -2984,8 +2992,24 @@ func _resolve_skill_input(cell: Vector2i) -> void:
 
 ## 当前待输入技能的中文名，给提示语用。
 func _skill_display_name() -> String:
+	if _pending_skill == ViewModel.PACK_ID:
+		return "协同攻击"
 	var meta: Dictionary = Skills.skill_meta(_pending_skill)
 	return str(meta.get("name", _pending_skill))
+
+
+## 协同攻击：把所有打得到该目标的狼编成一组，一次攻击动作（共 1 AP，每只 +1 攻击）。
+## 点到打不到 / 只有 1 只狼打得到的目标时留在待输入状态，提示原因（右键 / ESC 取消）。
+func _do_pack_attack(target_id: int) -> void:
+	var ids: Array = _game.pack_attack_options().get(target_id, [])
+	if ids.size() < 2:
+		_hint_label.text = "「协同攻击」要点一个至少 2 只狼打得到的敌人（红格）· 右键 / ESC 取消"
+		return
+	_pending_skill = ""
+	_pending_input = ""
+	_pending_from = -1
+	_submit({"type": "attack", "actor": int(ids[0]), "target": target_id,
+		"args": {"group": ids.slice(1)}})
 
 
 func _do_skill(args: Dictionary) -> void:

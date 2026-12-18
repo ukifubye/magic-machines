@@ -149,6 +149,17 @@ static func _attack_action(attacker: UnitInstance, target: UnitInstance, st: Bat
 			if pd != Vector2i.ZERO:
 				return {"type": "attack", "actor": attacker.id, "target": target.id,
 					"args": {"push_dir": [pd.x, pd.y]}}
+	# 群狼共舞 + 狂暴嗜血：能一起打这个目标的狼同时宣告（共 1 AP，每只 +1 攻击）
+	if st != null and attacker.has_trait(UnitData.TRAIT_BLOODLUST):
+		var mates: Array = []
+		for u in st.units.values():
+			if u.id != attacker.id and u.owner == attacker.owner and u.has_trait(UnitData.TRAIT_BLOODLUST) \
+					and not u.has_attacked and not u.has_status(UnitInstance.STATUS_STUN) \
+					and Rules.attack_range(u, st).has(target.position):
+				mates.append(u.id)
+		mates.sort()
+		if not mates.is_empty():
+			return {"type": "attack", "actor": attacker.id, "target": target.id, "args": {"group": mates}}
 	return {"type": "attack", "actor": attacker.id, "target": target.id}
 
 

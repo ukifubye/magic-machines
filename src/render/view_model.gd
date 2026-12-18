@@ -217,6 +217,14 @@ static func selection(game, unit_id: int) -> Dictionary:
 				"reason": SkillText.locked_reason(u, sid),
 			})
 
+	# 群狼共舞 + 狂暴嗜血：「协同攻击」入口。不是 ★ 技能（不占技能名额），而是一次多狼同时宣告的攻击。
+	if u.has_trait(UnitData.TRAIT_BLOODLUST) and not st.game_over and u.owner == st.current_player:
+		var pack := pack_entry(game, unit_id)
+		if pack.has("reason"):
+			locked.append(pack)
+		else:
+			skills.append(pack)
+
 	return {
 		"unit_id": unit_id,
 		"move_cells": avail["move"],
@@ -228,6 +236,40 @@ static func selection(game, unit_id: int) -> Dictionary:
 		"has_attacked": u.has_attacked,
 		"has_moved": u.has_moved,
 	}
+
+
+## 协同攻击按钮的数据。`targets` = 有 ≥2 只狼（含选中的这只）打得到的敌方单位 id。
+## 没有可协同的目标时带 `reason`（灰显 + 悬停说明差什么）。
+const PACK_ID := "wolf_pack"
+
+
+static func pack_entry(game, unit_id: int) -> Dictionary:
+	var entry := {
+		"id": PACK_ID,
+		"name": "协同攻击",
+		"cost": 0,
+		"ap_cost": 1,
+		"input": "enemy",
+		"summary": "点一个敌人，所有打得到它且还没攻击的狼灵一起攻击：共用 1 点行动点，每只狼攻击力 +1（狂暴嗜血）。",
+		"how": "点一个敌方单位",
+		"footer": "不占★技能名额；本回合已付过「攻击」共享点时不再扣行动点",
+	}
+	var targets: Array = []
+	var opts: Dictionary = game.pack_attack_options()
+	var tids: Array = opts.keys()
+	tids.sort()
+	for tid in tids:
+		var ids: Array = opts[tid]
+		if ids.size() >= 2 and ids.has(unit_id):
+			targets.append(tid)
+	entry["targets"] = targets
+	if targets.is_empty():
+		var u: UnitInstance = game.state.units[unit_id]
+		if u.has_attacked or not game.can_attack(u):
+			entry["reason"] = "这只狼本回合不能再攻击"
+		else:
+			entry["reason"] = "需要至少 2 只狼同时打得到同一个敌人"
+	return entry
 
 
 ## 该单位本回合最多能花多少 ○（技能里 X 的上限）。

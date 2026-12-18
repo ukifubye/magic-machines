@@ -200,6 +200,31 @@ func available_for(unit_id: int) -> Dictionary:
 	return out
 
 
+## 协同攻击（群狼共舞 + 狂暴嗜血）：当前玩家每个敌方目标 → 现在能一起打它的狼灵 id（升序）。
+## 只含「打得到该目标、本回合还没攻击、未晕眩」的狼；行动点不足且本回合没付过共享点则返回空。
+## 纯查询：不消耗 RNG、不改状态。
+func pack_attack_options() -> Dictionary:
+	var out := {}
+	if state.game_over or state.phase != BattleState.Phase.ACTION:
+		return out
+	var me: int = state.current_player
+	var wolves: Array = []
+	for id in state.units.keys():
+		var u: UnitInstance = state.units[id]
+		if u.owner == me and u.has_trait(UnitData.TRAIT_BLOODLUST) and not u.has_attacked and can_attack(u):
+			wolves.append(u)
+	wolves.sort_custom(func(a, b): return a.id < b.id)
+	for w in wolves:
+		for cell in Rules.attack_range(w, state).keys():
+			var t: UnitInstance = state.get_unit_at(cell)
+			if t == null or t.owner == me:
+				continue
+			if not out.has(t.id):
+				out[t.id] = []
+			(out[t.id] as Array).append(w.id)
+	return out
+
+
 ## 该单位现在还能不能再打一次。与 `ActionLayer._do_attack` 的闸门保持同一口径：
 ## 火力覆盖允许 2 次，且第 2 次在同一 AP 内免费。
 func can_attack(u: UnitInstance) -> bool:

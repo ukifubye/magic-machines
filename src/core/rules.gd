@@ -112,8 +112,12 @@ static func _blockers(state: BattleState) -> Dictionary:
 ## 结算一次攻击：掷骰、命中、中毒加成、伤害、击杀、充能、增益扩散。
 ## bonus：势不可挡等「本次攻击临时加成」，由调用方算好传进来。
 ## 白色骰 → 攻击者充能；击杀 → 走统一死亡结算（主将+1○ / 引燃）。
-static func resolve_attack(attacker: UnitInstance, defender: UnitInstance, state: BattleState, bonus: int = 0) -> Dictionary:
-	var n := Stats.effective_attack(attacker, state) + bonus + bloodlust_bonus(attacker, defender, state)
+## coordinated = 这是一次「协同攻击」（多只狼同时宣告打同一目标）：狂暴嗜血按卡面每只 +1，
+## 而不是逐只累加（总数已知，不必再用「已攻击数量」代替）。
+static func resolve_attack(attacker: UnitInstance, defender: UnitInstance, state: BattleState, bonus: int = 0, coordinated: bool = false) -> Dictionary:
+	var blood: int = (1 if attacker.has_trait(UnitData.TRAIT_BLOODLUST) else 0) if coordinated \
+		else bloodlust_bonus(attacker, defender, state)
+	var n := Stats.effective_attack(attacker, state) + bonus + blood
 	var def_color: int = defender.color()
 	var dice: Array = roll_attack(attacker, maxi(n, 0), state, func(d: Array) -> int:
 		var rr: Dictionary = Combat.resolve_dice(d, def_color)
@@ -164,8 +168,8 @@ static func mark_attacked(unit: UnitInstance, target: UnitInstance) -> void:
 	unit.attacked_targets.append(target.id)
 
 
-## 狂暴嗜血：同族狼灵已经攻击过同一目标时，每有一只已攻击的狼 +1 攻击。
-## 实现口径见 rules.md #24（卡片写法在「同时宣告」下无法预先得知总数）。
+## 狂暴嗜血（逐只攻击时）：同族狼灵已经攻击过同一目标时，每有一只已攻击的狼 +1 攻击。
+## 实现口径见 rules.md #24。多只狼「协同攻击」同一目标时不走这里，每只固定 +1（见 resolve_attack）。
 static func bloodlust_bonus(attacker: UnitInstance, defender: UnitInstance, state: BattleState) -> int:
 	if not attacker.has_trait(UnitData.TRAIT_BLOODLUST):
 		return 0
