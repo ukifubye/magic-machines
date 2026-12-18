@@ -487,6 +487,8 @@ static func _weakest_adjacent_enemy(st: BattleState, u: UnitInstance):
 		var t: UnitInstance = st.get_unit_at(nb)
 		if t == null or t.owner == u.owner or not t.is_alive():
 			continue
+		if t.has_status(UnitInstance.STATUS_INVISIBLE):
+			continue   # 隐匿：不可被敌方选中（撕咬会被规则拒绝，AI 因此整回合停手）
 		if best == null or t.hp < best.hp or (t.hp == best.hp and t.id < best.id):
 			best = t
 	return best

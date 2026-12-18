@@ -97,6 +97,10 @@ static func _precheck_block(state: BattleState, action: Dictionary) -> String:
 		return "pending_block"
 	if _i(action.get("actor", -1), -1) != _i(state.pending_block.get("unit_id", -1), -1):
 		return "pending_block"
+	# 只有法师的所有者能答复：无状态同步下，任一端都能构造这条动作，不校验就能替对手决定抵消与否。
+	var mage: UnitInstance = state.units.get(_i(state.pending_block.get("unit_id", -1), -1))
+	if mage == null or _i(action.get("player", -1), -1) != mage.owner:
+		return "not_your_unit"
 	return ""
 
 
@@ -665,8 +669,15 @@ static func _do_pass(tm: TurnManager) -> String:
 
 static func _do_end_turn(state: BattleState, tm: TurnManager, events: Array) -> String:
 	# 充能 → 结算 → 换人 → 下一位 begin_turn（无中间交互，见 action-layer.md §十一）
+	var before: Array = state.units.keys()
+	before.sort()
 	tm.end_action()
 	events.append({"type": "turn_end", "next_player": state.current_player, "turn": state.turn_number})
+	# 下一位玩家回合开始时的流血致死发生在 tm 内部，没有击杀者；补发 died，
+	# 画面才有阵亡动画与音效（killer_owner = -1 不计入击杀统计）。
+	for id in before:
+		if not state.units.has(id):
+			events.append({"type": "died", "target": id, "killer_owner": -1})
 	return ""
 
 

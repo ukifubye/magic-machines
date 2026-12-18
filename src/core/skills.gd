@@ -171,6 +171,8 @@ static func _portal_link(unit: UnitInstance, state: BattleState, args: Dictionar
 	if HexGrid.distance(unit.position, from.position) > 3 or HexGrid.distance(unit.position, to.position) > 3:
 		return {"ok": false, "error": "目标须在 3 格内"}
 	var moved := mini(amount, from.charges)
+	if moved <= 0:
+		return {"ok": false, "error": "来源没有可转移的○"}   # 无效果不计费（rules.md #19）
 	from.charges -= moved
 	to.charges = mini(to.charges + moved, BattleState.MAX_CHARGES)
 	# 荒野形态：○ 全部耗尽自动解除（不只在受伤时）
@@ -196,6 +198,13 @@ static func _treant_sap(unit: UnitInstance, state: BattleState, args: Dictionary
 
 ## 震地波：相邻所有单位 1 伤害、击退 1 格、晕眩 1 回合；每影响 1 个敌人 +1○。
 static func _treant_quake(unit: UnitInstance, state: BattleState, args: Dictionary) -> Dictionary:
+	var has_neighbour := false
+	for nb0 in HexGrid.neighbours(unit.position):
+		if state.get_unit_at(nb0) != null:
+			has_neighbour = true
+			break
+	if not has_neighbour:
+		return {"ok": false, "error": "相邻没有单位"}   # 无效果不计费（rules.md #19）
 	var affected := 0
 	for nb in HexGrid.neighbours(unit.position):
 		var t: UnitInstance = state.get_unit_at(nb)
@@ -310,15 +319,18 @@ static func _lord_roar(unit: UnitInstance, state: BattleState, args: Dictionary)
 	var cells: Array = HexGrid.cone(unit.position, d)
 	if cells.is_empty():
 		return {"ok": false, "error": "方向无效"}
-	var hit := 0
+	var victims: Array = []
 	for c in cells:
 		if not HexGrid.is_in_radius(c):
 			continue
 		var t: UnitInstance = state.get_unit_at(c)
 		if t != null and t.owner != unit.owner:
-			t.add_status(UnitInstance.STATUS_STUN, 1)
-			hit += 1
-	return {"ok": true, "hit": hit}
+			victims.append(t)
+	if victims.is_empty():
+		return {"ok": false, "error": "范围内没有敌人"}   # 无效果不计费（rules.md #19）
+	for v in victims:
+		v.add_status(UnitInstance.STATUS_STUN, 1)
+	return {"ok": true, "hit": victims.size()}
 
 
 ## 双管齐下：同时对两个直线方向贯穿攻击（各掷一次）。
@@ -446,15 +458,18 @@ static func _sword_guard(unit: UnitInstance, state: BattleState, args: Dictionar
 
 ## 守御之歌：3 格内敌方单位下回合移速-1、攻击力-1、远程距离-1。
 static func _queen_guard_song(unit: UnitInstance, state: BattleState, args: Dictionary) -> Dictionary:
-	var hit := 0
+	var victims: Array = []
 	for c in HexGrid.cells_within(unit.position, 3):
 		var t: UnitInstance = state.get_unit_at(c)
 		if t != null and t.owner != unit.owner:
-			t.stack_status(UnitInstance.STATUS_MOVE_DOWN, 1)
-			t.add_status(UnitInstance.STATUS_ATK_DOWN, 1)
-			t.add_status(UnitInstance.STATUS_RANGE_DOWN, 1)
-			hit += 1
-	return {"ok": true, "hit": hit}
+			victims.append(t)
+	if victims.is_empty():
+		return {"ok": false, "error": "范围内没有敌人"}   # 无效果不计费（rules.md #19）
+	for v in victims:
+		v.stack_status(UnitInstance.STATUS_MOVE_DOWN, 1)
+		v.add_status(UnitInstance.STATUS_ATK_DOWN, 1)
+		v.add_status(UnitInstance.STATUS_RANGE_DOWN, 1)
+	return {"ok": true, "hit": victims.size()}
 
 
 ## 鼓舞之歌：3 格内友方单位移速+1、攻击力+1、远程距离+1（持续到下回合）。
