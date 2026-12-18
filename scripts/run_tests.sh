@@ -9,7 +9,7 @@ cd "$(dirname "$0")/.."
 run() { perl -e 'alarm shift; exec @ARGV' "$@"; }
 
 fail=0
-bad_pattern='SCRIPT ERROR|Parse Error|Failed to load script'
+bad_pattern='SCRIPT ERROR|Parse Error|Failed to load script|AI 动作被拒'
 
 for f in tests/test_*.gd; do
   t=$(basename "$f" .gd)
