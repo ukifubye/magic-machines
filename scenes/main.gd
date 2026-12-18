@@ -1854,6 +1854,54 @@ func _style_ghost_button(b: Button) -> void:
 	b.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
 
 
+## 数量选择按钮（选数量 / 骰数 / ○数）：不透明深底 + 阵营色描边 + 高亮大字。
+## ghost 按钮是透明底 + 暗字，浮在棋盘上时数字几乎看不清——数量选择是关键决策，必须用这个。
+## primary=false 用于「取消」这类次要按钮（灰描边、稍暗字）。
+func _make_amount_button(text: String, primary: bool = true) -> Button:
+	var b := Button.new()
+	b.text = text
+	b.focus_mode = Control.FOCUS_NONE
+	b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	b.custom_minimum_size = Vector2(64, 44)
+	b.add_theme_font_size_override("font_size", 16)
+	if primary:
+		b.add_theme_color_override("font_color", Color(0.98, 0.99, 1.0))
+		b.add_theme_color_override("font_hover_color", Color(1.0, 1.0, 1.0))
+		b.add_theme_color_override("font_pressed_color", Color(1.0, 1.0, 1.0))
+	else:
+		b.add_theme_color_override("font_color", Color(0.72, 0.77, 0.84))
+		b.add_theme_color_override("font_hover_color", Color(0.92, 0.95, 0.98))
+		b.add_theme_color_override("font_pressed_color", Color(0.92, 0.95, 0.98))
+	var a := _accent()
+	for state in ["normal", "hover", "pressed"]:
+		var sb := StyleBoxFlat.new()
+		sb.set_corner_radius_all(7)
+		sb.content_margin_left = 13.0
+		sb.content_margin_right = 13.0
+		sb.content_margin_top = 7.0
+		sb.content_margin_bottom = 7.0
+		match state:
+			"normal":
+				sb.bg_color = Color(0.17, 0.21, 0.28)   # 不透明深底（比棋盘亮一档，轮廓分明）
+				sb.border_color = Color(a, 0.9) if primary else Color(0.46, 0.53, 0.62)
+				sb.set_border_width_all(2)
+				sb.shadow_color = Color(0.0, 0.0, 0.0, 0.45)
+				sb.shadow_size = 6
+			"hover":
+				sb.bg_color = Color(a, 0.34) if primary else Color(0.24, 0.29, 0.37)
+				sb.border_color = Color(a, 1.0) if primary else Color(0.58, 0.65, 0.75)
+				sb.set_border_width_all(2)
+				sb.shadow_color = Color(a, 0.45) if primary else Color(0.0, 0.0, 0.0, 0.45)
+				sb.shadow_size = 8
+			"pressed":
+				sb.bg_color = Color(a, 0.55) if primary else Color(0.30, 0.35, 0.43)
+				sb.border_color = Color(a, 1.0) if primary else Color(0.58, 0.65, 0.75)
+				sb.set_border_width_all(2)
+		b.add_theme_stylebox_override(state, sb)
+	b.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+	return b
+
+
 ## 阵营色变了（标题选完阵营）时刷新所有亮色：状态卡描边、accent 按钮、名签、提示行、AP 圆点。
 func _refresh_accent() -> void:
 	var a := _accent()
@@ -3189,7 +3237,7 @@ func _make_skill_button(s: Dictionary, is_locked: bool) -> Button:
 	vb.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	b.add_child(vb)
 	vb.add_child(_make_label(str(s["name"]), 15, Color(0.99, 1.0, 1.0), true))
-	var cost_parts: Array[String] = ["%d AP" % int(s.get("ap_cost", 1))]
+	var cost_parts: Array[String] = ["%d 行动点" % int(s.get("ap_cost", 1))]
 	var charge_cost: int = int(s["cost"])
 	if charge_cost > 0:
 		cost_parts.append("○%d" % charge_cost)
@@ -3344,17 +3392,13 @@ func _show_amount_buttons(s: Dictionary) -> void:
 	var cap: int = ViewModel.max_amount(u)
 	var is_positions: bool = str(s.get("input", "")) == "positions"
 	for n in range(1, mini(cap, 3) + 1):
-		var b := _make_ghost_button("×%d" % n)
-		b.custom_minimum_size = Vector2(64, 44)
-		b.add_theme_font_size_override("font_size", 15)
+		var b := _make_amount_button("×%d" % n)
 		if is_positions:
 			b.pressed.connect(_start_positions.bind(n))
 		else:
 			b.pressed.connect(_do_skill.bind({"amount": n}))
 		_skill_panel.add_child(b)
-	var cancel := _make_ghost_button("取消")
-	cancel.custom_minimum_size = Vector2(72, 44)
-	cancel.add_theme_font_size_override("font_size", 15)
+	var cancel := _make_amount_button("取消", false)
 	cancel.pressed.connect(_cancel_pending)
 	_skill_panel.add_child(cancel)
 
@@ -3385,20 +3429,14 @@ func _show_surge_buttons() -> void:
 	_clear_skill_buttons()
 	var u = _game.state.units[_selected]
 	var cap := mini(u.charges, 3)
-	var none := _make_ghost_button("不加○")
-	none.custom_minimum_size = Vector2(64, 44)
-	none.add_theme_font_size_override("font_size", 14)
+	var none := _make_amount_button("不加○")
 	none.pressed.connect(_do_surge_attack.bind(0))
 	_skill_panel.add_child(none)
 	for n in range(1, cap + 1):
-		var b := _make_ghost_button("○×%d" % n)
-		b.custom_minimum_size = Vector2(64, 44)
-		b.add_theme_font_size_override("font_size", 14)
+		var b := _make_amount_button("○×%d" % n)
 		b.pressed.connect(_do_surge_attack.bind(n))
 		_skill_panel.add_child(b)
-	var cancel := _make_ghost_button("取消")
-	cancel.custom_minimum_size = Vector2(64, 44)
-	cancel.add_theme_font_size_override("font_size", 14)
+	var cancel := _make_amount_button("取消", false)
 	cancel.pressed.connect(func(): _pending_attack_target = -1)
 	_skill_panel.add_child(cancel)
 	_hint_label.text = "「魔力激荡」：命中时消耗○额外造成伤害，选几个○？"
@@ -3572,14 +3610,10 @@ func _show_rapid_dice(target_id: int) -> void:
 	_clear_skill_buttons()
 	var n: int = _rapid_remaining
 	for k in range(1, n + 1):
-		var b := _make_ghost_button("骰×%d" % k)
-		b.custom_minimum_size = Vector2(64, 44)
-		b.add_theme_font_size_override("font_size", 14)
+		var b := _make_amount_button("骰×%d" % k)
 		b.pressed.connect(_do_rapid_dice.bind(target_id, k))
 		_skill_panel.add_child(b)
-	var cancel := _make_ghost_button("取消")
-	cancel.custom_minimum_size = Vector2(64, 44)
-	cancel.add_theme_font_size_override("font_size", 14)
+	var cancel := _make_amount_button("取消", false)
 	cancel.pressed.connect(_cancel_pending)
 	_skill_panel.add_child(cancel)
 	_hint_label.text = "「速射」：给这个目标几颗骰？（剩余 %d）" % n
