@@ -31,7 +31,7 @@ const SEED_RANGE := 1000000
 
 ## 状态栏保留最近几条动作结果。只显示一条会被下一次选中立刻覆盖，
 ## 玩家永远看不到「造成 3 点伤害 · 命中 2」。
-const LOG_HISTORY_MAX := 3
+const LOG_HISTORY_MAX := 200
 
 ## 三个阶段：标题 → 布阵 → 战斗。布阵期 `_game` 为 null，棋盘上只有预览棋子。
 const PHASE_TITLE := "title"
@@ -73,6 +73,10 @@ const AI_STEP_DELAY := 0.45
 
 var _phase := PHASE_TITLE
 var _game = null
+## 撤销栈：每项 {snapshot: 动作前 Game 快照(含 rng_state), log: 动作前日志历史}。
+## 撤销 = pop 最近一项并恢复；快照含 rng.state，撤销后重复攻击骰子结果不变（防刷骰）。
+var _undo_stack: Array = []
+var _undo_button: Button
 
 ## 本局种子。测试可以预先赋值来固定骰子序列。
 var _seed := 0
@@ -137,6 +141,7 @@ var _pieces: Dictionary = {}         # instance_id -> Node3D
 # UI
 var _hud_label: Label
 var _log_label: Label
+var _log_scroll: ScrollContainer
 var _turn_button: Button
 var _start_button: Button
 var _skill_panel: HBoxContainer
@@ -284,6 +289,7 @@ func _start_new_game() -> void:
 	_save_slot = ""              # 新一局不覆盖上一局的存档
 	_phase = PHASE_DEPLOY
 	_game = null
+	_undo_stack.clear()         # 新一局清空撤销栈
 	_rig.reset()                 # 新一局镜头回正（上一局的缩放/平移/旋转不带过来）
 	_selected = -1
 	_selection_cache = {}
@@ -607,6 +613,7 @@ func _refresh_deploy_ui() -> void:
 	_sel_card.visible = false
 	_turn_button.visible = false
 	_start_button.visible = true
+	_undo_button.visible = false
 	_start_button.disabled = _deploy_assign.size() < Deployment.deploy_count(2, _quick_mode)
 	_skill_panel.visible = false
 	_bench_panel.visible = true
@@ -645,6 +652,7 @@ func _refresh_battle_ui() -> void:
 	_save_button.visible = _phase == PHASE_BATTLE
 	_turn_button.visible = true
 	_start_button.visible = false
+	_undo_button.visible = true
 	_bench_panel.visible = false
 	_skill_panel.visible = true
 	_hint_label.visible = true
@@ -963,12 +971,21 @@ func _build_ui() -> void:
 	log_card.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_hud_root.add_child(log_card)
 
+	# 窄 + 长 + 可滚动：ScrollContainer 承载日志，宽度收窄（不挡棋盘）、高度拉长、可上下滚动
+	var log_scroll := ScrollContainer.new()
+	_log_scroll = log_scroll
+	log_scroll.custom_minimum_size = Vector2(190, 264)
+	log_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	log_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	log_scroll.mouse_filter = Control.MOUSE_FILTER_PASS
+	log_card.add_child(log_scroll)
+
 	_log_label = Label.new()
 	_log_label.add_theme_font_size_override("font_size", 12)
 	_log_label.add_theme_color_override("font_color", Color(0.70, 0.76, 0.84))
 	_log_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_log_label.custom_minimum_size = Vector2(302, 0)
-	log_card.add_child(_log_label)
+	_log_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	log_scroll.add_child(_log_label)
 
 	# ── 右上：主操作 + 次级按钮
 	var right_col := VBoxContainer.new()
@@ -985,6 +1002,11 @@ func _build_ui() -> void:
 	_turn_button = _make_accent_button("结束回合")
 	_turn_button.pressed.connect(_on_end_turn)
 	right_col.add_child(_turn_button)
+
+	# 撤销：误操作时返回上一步。放结束回合正下方（同属回合控制，比「重开一局」更常用、更靠近主操作）。
+	_undo_button = _make_ghost_button("↶ 撤销")
+	_undo_button.pressed.connect(_on_undo)
+	right_col.add_child(_undo_button)
 
 	# 布阵阶段用「开始战斗」占同一个位置；两个按钮互斥显示（隐藏的那个不占 VBox 空间）
 	_start_button = _make_accent_button("开始战斗")
@@ -1953,6 +1975,7 @@ func _show_title() -> void:
 	Input.set_default_cursor_shape(Input.CURSOR_ARROW)
 	_turn_button.visible = false
 	_start_button.visible = false
+	_undo_button.visible = false
 	_restart_button.visible = false
 	_to_title_button.visible = false
 	_sound_button.visible = false
@@ -2031,6 +2054,9 @@ func _log(msg: String) -> void:
 	while _log_history.size() > LOG_HISTORY_MAX:
 		_log_history.pop_front()
 	_log_label.text = "\n".join(_log_history)
+	# 滚动到底部（最新日志）
+	if _log_scroll != null:
+		_log_scroll.scroll_vertical = _log_scroll.get_v_scroll_bar().max_value
 
 
 # ---------------------------------------------------------------- 棋子
@@ -3136,12 +3162,15 @@ func _submit(partial: Dictionary) -> void:
 		action["player"] = _game.state.units[uid].owner if _game.state.units.has(uid) else _game.state.current_player
 	else:
 		action["player"] = _game.state.current_player
+	var undo_snap: Dictionary = _game.snapshot()   # 动作前完整快照（含 rng_state）
+	var undo_log: Array = _log_history.duplicate()
 	var r: Dictionary = _game.apply(action)
 	if not r["ok"]:
 		_log("× %s" % _error_text(r["error"]))
 		_fx.play("error")
 		_select(_selected)   # 刷新一次高亮（比如 AP 用完）
 		return
+	_undo_stack.append({"snapshot": undo_snap, "log": undo_log})
 	_log(Narrator.describe(r["events"], _names))
 	_play_events(r["events"])
 	_after_action()
@@ -3395,6 +3424,37 @@ func _cancel_distribute() -> void:
 	_pending_distribute = false
 	_pending_distribute_target = -1
 	_select(_selected)
+
+
+## 撤销：pop 撤销栈最近一项，恢复到动作前（快照含 rng_state，撤销后重复攻击骰子结果不变）。
+func _on_undo() -> void:
+	if _game == null or _phase != PHASE_BATTLE or _ai_running or _undo_stack.is_empty():
+		return
+	var frame: Dictionary = _undo_stack.pop_back()
+	_game = Game.from_snapshot(frame["snapshot"])
+	_log_history = (frame["log"] as Array).duplicate()
+	if _log_label != null:
+		_log_label.text = "\n".join(_log_history)
+	# 重置选中与输入状态
+	_selected = -1
+	_selection_cache = {}
+	_pending_skill = ""
+	_pending_input = ""
+	_pending_amount = 0
+	_pending_positions = []
+	_pending_attack_target = -1
+	_pending_distribute = false
+	_pending_distribute_target = -1
+	_pending_from = -1
+	_clear_highlights()
+	_clear_skill_buttons()
+	# 刷新表现层（撤销可能改变单位集合——召唤 / 阵亡）
+	_rebuild_pieces()
+	_refresh_hud()
+	_refresh_sel_card()
+	_refresh_info_labels()
+	_refresh_unit_card()
+	_log("↶ 已撤销上一步。")
 
 
 func _on_end_turn() -> void:
