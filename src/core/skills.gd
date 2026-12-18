@@ -207,7 +207,9 @@ static func _treant_quake(unit: UnitInstance, state: BattleState, args: Dictiona
 		Rules.deal_damage(state, t, 1, unit.owner)
 		if t.is_alive():
 			_knockback(unit, t, state)
-			t.add_status(UnitInstance.STATUS_STUN, 1)
+			# 友军与施放者同 owner，会在本回合结束多结算一次 → duration +1 补偿
+			var stun_dur := 2 if t.owner == unit.owner else 1
+			t.add_status(UnitInstance.STATUS_STUN, stun_dur)
 		if t.owner != unit.owner:
 			affected += 1
 	_add_charge(unit, affected)
@@ -411,12 +413,12 @@ static func _treant_grow(unit: UnitInstance, state: BattleState, args: Dictionar
 ## 玄武力场：1 格内友方单位（含自己）获得 guard（每次受伤-1，持续到下回合）。
 static func _sword_guard(unit: UnitInstance, state: BattleState, args: Dictionary) -> Dictionary:
 	var guarded := 0
-	unit.add_status(UnitInstance.STATUS_GUARD, 2)
+	unit.add_status(UnitInstance.STATUS_GUARD, 1)
 	guarded += 1
 	for nb in HexGrid.neighbours(unit.position):
 		var t: UnitInstance = state.get_unit_at(nb)
 		if t != null and t.owner == unit.owner:
-			t.add_status(UnitInstance.STATUS_GUARD, 2)
+			t.add_status(UnitInstance.STATUS_GUARD, 1)
 			guarded += 1
 	return {"ok": true, "guarded": guarded}
 
@@ -440,9 +442,9 @@ static func _queen_inspire_song(unit: UnitInstance, state: BattleState, args: Di
 	for c in HexGrid.cells_within(unit.position, 3):
 		var t: UnitInstance = state.get_unit_at(c)
 		if t != null and t.owner == unit.owner:
-			t.add_status(UnitInstance.STATUS_MOVE_UP, 2)
-			t.add_status(UnitInstance.STATUS_ATK_UP, 2)
-			t.add_status(UnitInstance.STATUS_RANGE_UP, 2)
+			t.add_status(UnitInstance.STATUS_MOVE_UP, 1)
+			t.add_status(UnitInstance.STATUS_ATK_UP, 1)
+			t.add_status(UnitInstance.STATUS_RANGE_UP, 1)
 			hit += 1
 	return {"ok": true, "hit": hit}
 

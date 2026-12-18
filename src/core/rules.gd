@@ -376,7 +376,9 @@ static func _frost_aoe(state: BattleState, defender: UnitInstance, owner: int) -
 	for nb in HexGrid.neighbours(defender.position):
 		var u: UnitInstance = state.get_unit_at(nb)
 		if u != null:
-			u.stack_status(UnitInstance.STATUS_MOVE_DOWN, 1)
+			# 友军与施放者同 owner，会在本回合结束多结算一次 → 层数 +1 补偿
+			var layers := 2 if u.owner == owner else 1
+			u.stack_status(UnitInstance.STATUS_MOVE_DOWN, layers)
 
 
 static func _add_charge(inst: UnitInstance, amount: int) -> void:

@@ -27,6 +27,10 @@ const STATUS_BEAST := "beast"            # 荒野形态：熊（移速3 攻击4�
 const STATUS_UNYIELDING := "unyielding"  # 不屈：每回合最多受 1 点伤害
 const STATUS_ILLUSION := "illusion"      # 幻象分身（借用精灵王子卡面数据，❤1）
 
+# 「持续到己方下回合开始前」的状态：在「自己回合开始」递减（而非回合结束），
+# 用于「下回合开始前」语义（玄武力场 guard / 鼓舞之歌强化）。
+const TURN_START_DECAY := [STATUS_GUARD, STATUS_MOVE_UP, STATUS_ATK_UP, STATUS_RANGE_UP]
+
 var id: int                 # 实例唯一 id
 var unit_id: String         # UnitData.UNITS 的 key
 var owner: int              # 所属玩家下标（0/1/...）

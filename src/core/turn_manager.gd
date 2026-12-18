@@ -24,8 +24,27 @@ func begin_turn() -> void:
 	state.phase = BattleState.Phase.PREPARE
 	state.players[state.current_player]["action_points"] = BattleState.MAX_ACTION_POINTS
 	state.reset_action_flags(state.current_player)
+	_decay_turn_start_statuses()
 	Triggers.on_turn_start(state, state.current_player)
 	_prepare()
+
+
+## 「下回合开始前」类状态（guard / 鼓舞强化）在回合开始时递减——
+## 让它们在「己方下回合开始」这一时刻失效，而不是撑到回合结束。
+func _decay_turn_start_statuses() -> void:
+	for inst in state.units.values():
+		if inst.owner != state.current_player:
+			continue
+		for sn in UnitInstance.TURN_START_DECAY:
+			if not inst.statuses.has(sn):
+				continue
+			var d := int(inst.statuses[sn])
+			if d > 0:
+				d -= 1
+				if d <= 0:
+					inst.statuses.erase(sn)
+				else:
+					inst.statuses[sn] = d
 
 
 ## 准备阶段：流血 ❤-1（只结算「当前玩家」的单位——所有者回合开始才扣）。
@@ -93,6 +112,8 @@ func _settle() -> void:
 		if inst.owner != state.current_player:
 			continue
 		for status_name in inst.statuses.keys():
+			if status_name in UnitInstance.TURN_START_DECAY:
+				continue   # 回合开始递减的状态不在这里结算
 			var dur: int = inst.statuses[status_name]
 			if dur > 0:
 				dur -= 1
@@ -100,6 +121,8 @@ func _settle() -> void:
 					inst.statuses.erase(status_name)
 				else:
 					inst.statuses[status_name] = dur
+		# 己方回合结束：清掉本回合受伤标记，让热能工厂「蓄能」只认对手回合受伤
+		inst.damaged_this_round = false
 	Triggers.on_turn_end(state, state.current_player)
 	_advance_player()
 
