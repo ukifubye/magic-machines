@@ -209,6 +209,14 @@ var _pending_distribute := false   # 女王分配○：正在选目标
 var _pending_distribute_target := -1  # 女王分配○：选中的目标
 var _left_dragging := false      # 左键是否处于按住拖动（位移超阈值后转旋转视角）
 var _left_drag_moved := 0.0      # 本次左键按下累计位移（像素）
+# ── 移动端触摸：单指靠 Godot 的 emulate_mouse_from_touch 模拟鼠标（点选/拖动旋转已复用现有逻辑），
+#    双指捏合缩放 + 双指拖动平移在这里单独处理（见 _handle_screen_touch / _handle_screen_drag）。
+var _touch_points: Dictionary = {}       # 触摸点 index -> Vector2 位置
+var _two_finger_dist := 0.0              # 双指距离（捏合缩放）
+var _two_finger_mid_prev := Vector2.ZERO # 双指中点上一次位置（平移）
+var _two_finger_active := false          # 双指手势进行中（忽略模拟鼠标，防第一个手指拖旋转干扰）
+var _landscape_guard: ColorRect = null   # 移动端竖屏时的「请横屏」全屏遮罩
+var _landscape_label: Label = null
 var _pending_from := -1
 ## dir2 输入（双管齐下）暂存第一个方向；ZERO 表示还没选。
 var _pending_dir1 := Vector2i.ZERO
@@ -268,6 +276,7 @@ func _ready() -> void:
 	_build_light()
 	_build_ui()
 	_build_overlays()
+	_build_landscape_guard()
 	_title = TitleScreen.new()
 	_title.name = "TitleScreen"
 	_title.font = _ui_font
@@ -854,7 +863,49 @@ func _build_hex_prism() -> ArrayMesh:
 
 
 ## 每帧：中心水晶 / 选中光环的脉动，信息牌屏幕等大补偿。相机自己在 CameraRig 里跑。
+## ── 移动端横屏引导：竖屏（宽<高）时盖一层全屏遮罩提示转横屏；转横屏自动放行。
+## 只在 Web 平台生效（桌面窗口可自由拖动，不做限制）。
+func _build_landscape_guard() -> void:
+	var cl := CanvasLayer.new()
+	cl.layer = 100   # 最顶层，盖住一切 UI
+	add_child(cl)
+	_landscape_guard = ColorRect.new()
+	_landscape_guard.color = Color(0.03, 0.04, 0.06, 1.0)
+	_landscape_guard.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_landscape_guard.mouse_filter = Control.MOUSE_FILTER_STOP   # 拦截触摸，竖屏时别误点到底下的按钮
+	cl.add_child(_landscape_guard)
+	var v := VBoxContainer.new()
+	v.set_anchors_preset(Control.PRESET_CENTER)
+	v.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	v.grow_vertical = Control.GROW_DIRECTION_BOTH
+	v.alignment = BoxContainer.ALIGNMENT_CENTER
+	v.add_theme_constant_override("separation", 14)
+	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_landscape_guard.add_child(v)
+	var icon := Label.new()
+	icon.text = "↺"
+	icon.add_theme_font_size_override("font_size", 56)
+	icon.add_theme_color_override("font_color", Color(0.62, 0.70, 0.78))
+	icon.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(icon)
+	_landscape_label = Label.new()
+	_landscape_label.text = "请旋转设备至横屏"
+	_landscape_label.add_theme_font_size_override("font_size", 20)
+	_landscape_label.add_theme_color_override("font_color", Color(0.90, 0.93, 0.96))
+	_landscape_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(_landscape_label)
+	_landscape_guard.visible = false
+
+
+func _update_landscape_guard() -> void:
+	if _landscape_guard == null:
+		return
+	var size := get_viewport().get_visible_rect().size
+	_landscape_guard.visible = OS.has_feature("web") and size.x < size.y
+
+
 func _process(delta: float) -> void:
+	_update_landscape_guard()
 	# 中心格水晶纹章：极慢的轻摆 + 呼吸（和标题晶石的呼吸同语言；静止图案会像贴纸）
 	if _center_crystal_pivot != null:
 		_anim_t += delta
@@ -2684,8 +2735,80 @@ func _refresh_info_labels() -> void:
 #   Z / X     降低 / 抬高俯仰（也可左键上下拖）  R          视角复位      ESC        取消
 # 右键「按下→松开」位移 < CameraRig.DRAG_THRESHOLD 像素才算点击，否则是平移，两者不打架。
 
+## ── 移动端触摸（双指手势）──
+## 单指点选 / 单指拖动旋转由 Godot 的 emulate_mouse_from_touch 模拟成鼠标、复用现有鼠标逻辑；
+## 这里只补双指：捏合缩放 + 双指拖动平移。第二个手指按下即置 _two_finger_active，忽略第一个手指的模拟鼠标。
+func _touch_distance() -> float:
+	if _touch_points.size() < 2:
+		return 0.0
+	var pts: Array = _touch_points.values()
+	return (pts[0] as Vector2).distance_to(pts[1] as Vector2)
+
+
+func _touch_mid() -> Vector2:
+	if _touch_points.size() < 2:
+		return Vector2.ZERO
+	var pts: Array = _touch_points.values()
+	return ((pts[0] as Vector2) + (pts[1] as Vector2)) * 0.5
+
+
+func _handle_screen_touch(event: InputEventScreenTouch) -> bool:
+	if event.pressed:
+		_touch_points[event.index] = event.position
+		if _touch_points.size() == 2:
+			_two_finger_active = true
+			_two_finger_dist = _touch_distance()
+			_two_finger_mid_prev = _touch_mid()
+			_left_dragging = false        # 取消第一个手指的模拟鼠标拖动
+			_left_drag_moved = 0.0
+	else:
+		_touch_points.erase(event.index)
+		if _touch_points.size() < 2:
+			_two_finger_active = false
+			_two_finger_dist = 0.0
+			# 双指结束（剩 1 指）才取消残留的模拟鼠标拖动；单指松开（0 指）不设，
+			# 让模拟鼠标的 released 事件正常触发点选（_pick）
+			if _touch_points.size() == 1:
+				_left_dragging = false
+				_left_drag_moved = 0.0
+	return _two_finger_active
+
+
+func _handle_screen_drag(event: InputEventScreenDrag) -> bool:
+	if not _two_finger_active:
+		return false                    # 单指拖动交给模拟鼠标（旋转视角）
+	if not _touch_points.has(event.index):
+		return false
+	_touch_points[event.index] = event.position
+	if _touch_points.size() < 2:
+		return true
+	# 捏合缩放：双指远离(factor>1)=拉近
+	var new_dist := _touch_distance()
+	if _two_finger_dist > 0.0 and new_dist > 0.0:
+		var factor: float = new_dist / _two_finger_dist
+		if absf(factor - 1.0) > 0.002:
+			_rig.zoom(1.0 / factor)
+	_two_finger_dist = new_dist
+	# 双指拖动平移（用两指中点的位移，方向与「拖地图」一致）
+	var mid := _touch_mid()
+	var mid_delta := mid - _two_finger_mid_prev
+	if mid_delta.length() > 0.5:
+		_rig.pan_drag(mid_delta)
+	_two_finger_mid_prev = mid
+	return true
+
+
 func _unhandled_input(event: InputEvent) -> void:
 	if _phase == PHASE_TITLE:
+		return
+	# 移动端触摸：ScreenTouch 无条件吞掉（单指交给模拟鼠标、双指在这里处理）；双指时再忽略模拟鼠标。
+	if event is InputEventScreenTouch:
+		_handle_screen_touch(event)
+		get_viewport().set_input_as_handled()
+		return
+	if event is InputEventScreenDrag:
+		if _handle_screen_drag(event):
+			get_viewport().set_input_as_handled()
 		return
 	# 触控板捏合缩放（macOS trackpad pinch）—— Godot 把它当 MagnifyGesture，不是滚轮。
 	# 双指远离(factor>1)=拉近、双指靠近(factor<1)=拉远（标准方向；factor 乘进距离会让方向反过来，故取倒数）。
@@ -2701,6 +2824,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			_rig.zoom_by_pan(event.delta.y)
 		return
 	if event is InputEventMouseButton:
+		if _two_finger_active:
+			return   # 双指手势中：忽略模拟鼠标（第一个手指的模拟左键会拖旋转/误点选）
 		if event.button_index == MOUSE_BUTTON_WHEEL_UP or event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
 			if event.pressed:
 				_rig.wheel(event.button_index == MOUSE_BUTTON_WHEEL_UP)
@@ -2720,6 +2845,8 @@ func _unhandled_input(event: InputEvent) -> void:
 				_left_dragging = false
 			return
 	if event is InputEventMouseMotion:
+		if _two_finger_active:
+			return   # 双指手势中：忽略模拟鼠标移动
 		if _left_dragging:
 			# 左键按住拖动：超过阈值后按水平位移旋转视角，期间不做悬停检测
 			_left_drag_moved += event.relative.length()
