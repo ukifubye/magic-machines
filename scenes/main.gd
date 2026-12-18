@@ -182,6 +182,9 @@ var _ui_font: Font = null
 # 待完成的技能输入
 var _pending_skill := ""
 var _pending_input := ""
+var _pending_amount := 0           # positions 输入：要选的落点数量
+var _pending_positions: Array = [] # positions 输入：已选的落点 [q,r]
+var _pending_attack_target := -1   # 魔力激荡：选 surge 前的待攻击目标
 var _left_dragging := false      # 左键是否处于按住拖动（位移超阈值后转旋转视角）
 var _left_drag_moved := 0.0      # 本次左键按下累计位移（像素）
 var _pending_from := -1
@@ -2637,7 +2640,7 @@ func _on_cell(cell: Vector2i) -> void:
 					_submit({"type": "attack", "actor": _selected, "args": {"dir": [ds.x, ds.y]}})
 					return
 		elif targets.has(cell):
-			_submit({"type": "attack", "actor": _selected, "target": int(targets[cell])})
+			_begin_attack(int(targets[cell]))
 			return
 
 	# ④ 点己方单位 → 选中
@@ -2867,6 +2870,8 @@ func _on_skill_chosen(s: Dictionary) -> void:
 	_pending_input = input
 	_pending_from = -1
 	_pending_dir1 = Vector2i.ZERO
+	_pending_amount = 0
+	_pending_positions = []
 	if input == "none":
 		_do_skill({})
 		return
@@ -2880,6 +2885,11 @@ func _on_skill_chosen(s: Dictionary) -> void:
 	_hint_label.visible = true
 	if input == "amount":
 		_show_amount_buttons(s)
+	elif input == "positions":
+		if _pending_skill == "prince_mirror":
+			_start_positions(1)      # 幻象分身固定 1 个落点
+		else:
+			_show_amount_buttons(s)  # 生产 / 召唤先选数量
 
 
 func _input_hint(input: String, name: String) -> String:
@@ -2891,6 +2901,7 @@ func _input_hint(input: String, name: String) -> String:
 		"dir2": return "「%s」：依次点两个相邻格" % name
 		"from_to": return "「%s」：先后点两个己方单位" % name
 		"amount": return "「%s」：选数量" % name
+		"positions": return "「%s」：选数量后点落点格" % name
 	return ""
 
 
@@ -2906,11 +2917,15 @@ func _show_amount_buttons(s: Dictionary) -> void:
 		child.queue_free()
 	var u = _game.state.units[_selected]
 	var cap: int = ViewModel.max_amount(u)
+	var is_positions: bool = str(s.get("input", "")) == "positions"
 	for n in range(1, mini(cap, 3) + 1):
 		var b := _make_ghost_button("×%d" % n)
 		b.custom_minimum_size = Vector2(64, 40)
 		b.add_theme_font_size_override("font_size", 15)
-		b.pressed.connect(_do_skill.bind({"amount": n}))
+		if is_positions:
+			b.pressed.connect(_start_positions.bind(n))
+		else:
+			b.pressed.connect(_do_skill.bind({"amount": n}))
 		_skill_panel.add_child(b)
 	var cancel := _make_ghost_button("取消")
 	cancel.custom_minimum_size = Vector2(72, 40)
@@ -2919,11 +2934,66 @@ func _show_amount_buttons(s: Dictionary) -> void:
 	_skill_panel.add_child(cancel)
 
 
+## 进入「选落点」状态：依次点 n 个相邻空位，点满提交技能（amount + positions）。
+func _start_positions(n: int) -> void:
+	_pending_amount = n
+	_pending_positions = []
+	_hint_label.text = "「%s」：点 %d 个相邻空位落点（右键/ESC 取消）" % [_skill_display_name(), n]
+	_hint_label.visible = true
+	var u = _game.state.units[_selected]
+	for pos in _game.state.empty_neighbours(u.position):
+		_set_tile(pos, _mat_move)
+
+
+## 普通攻击入口：法师（魔力激荡）且有○时，先选消耗几个○加伤害，否则直接攻击。
+func _begin_attack(target: int) -> void:
+	var actor = _game.state.units.get(_selected)
+	if actor != null and actor.has_trait(UnitData.TRAIT_ORB) and actor.charges > 0:
+		_pending_attack_target = target
+		_show_surge_buttons()
+	else:
+		_submit({"type": "attack", "actor": _selected, "target": target})
+
+
+## 魔力激荡：弹窗选消耗几个○（0 = 不加伤害）。
+func _show_surge_buttons() -> void:
+	_clear_skill_buttons()
+	var u = _game.state.units[_selected]
+	var cap := mini(u.charges, 3)
+	var none := _make_ghost_button("不加○")
+	none.custom_minimum_size = Vector2(64, 40)
+	none.add_theme_font_size_override("font_size", 14)
+	none.pressed.connect(_do_surge_attack.bind(0))
+	_skill_panel.add_child(none)
+	for n in range(1, cap + 1):
+		var b := _make_ghost_button("○×%d" % n)
+		b.custom_minimum_size = Vector2(64, 40)
+		b.add_theme_font_size_override("font_size", 14)
+		b.pressed.connect(_do_surge_attack.bind(n))
+		_skill_panel.add_child(b)
+	var cancel := _make_ghost_button("取消")
+	cancel.custom_minimum_size = Vector2(64, 40)
+	cancel.add_theme_font_size_override("font_size", 14)
+	cancel.pressed.connect(func(): _pending_attack_target = -1)
+	_skill_panel.add_child(cancel)
+	_hint_label.text = "「魔力激荡」：命中时消耗○额外造成伤害，选几个○？"
+	_hint_label.visible = true
+
+
+## 提交带 surge 的攻击。
+func _do_surge_attack(n: int) -> void:
+	var target := _pending_attack_target
+	_pending_attack_target = -1
+	_submit({"type": "attack", "actor": _selected, "target": target, "args": {"surge": n}})
+
+
 func _cancel_pending() -> void:
 	_pending_skill = ""
 	_pending_input = ""
 	_pending_from = -1
 	_pending_dir1 = Vector2i.ZERO
+	_pending_amount = 0
+	_pending_positions = []
 	_select(_selected)
 
 
@@ -2989,6 +3059,22 @@ func _resolve_skill_input(cell: Vector2i) -> void:
 			else:
 				_cancel_pending()
 			return
+		"positions":
+			var u = _game.state.units[_selected]
+			if HexGrid.distance(u.position, cell) != 1 or not HexGrid.is_in_radius(cell) or _piece_at(cell) >= 0:
+				_hint_label.text = "落点必须是相邻空位（右键/ESC 取消）"
+				return
+			var key := [cell.x, cell.y]
+			if _pending_positions.has(key):
+				_hint_label.text = "这个落点已选过，换一个"
+				return
+			_pending_positions.append(key)
+			_set_tile(cell, _mat_select)
+			if _pending_positions.size() >= _pending_amount:
+				_do_skill({"amount": _pending_amount, "positions": _pending_positions})
+			else:
+				_hint_label.text = "已选 %d/%d 个落点" % [_pending_positions.size(), _pending_amount]
+			return
 
 
 ## 当前待输入技能的中文名，给提示语用。
@@ -3018,6 +3104,8 @@ func _do_skill(args: Dictionary) -> void:
 	_pending_skill = ""
 	_pending_input = ""
 	_pending_from = -1
+	_pending_amount = 0
+	_pending_positions = []
 	_submit({"type": "skill", "actor": _selected, "skill": skill_id, "args": args})
 
 
@@ -3028,7 +3116,13 @@ func _submit(partial: Dictionary) -> void:
 		return
 	var action := partial.duplicate()
 	action["seq"] = _game.state.next_seq
-	action["player"] = _game.state.current_player
+	var atype := str(action.get("type", ""))
+	if atype == "block" or atype == "skip_block":
+		# 响应动作：player 记被攻击方（法师），不是当前玩家
+		var uid := int(action.get("actor", -1))
+		action["player"] = _game.state.units[uid].owner if _game.state.units.has(uid) else _game.state.current_player
+	else:
+		action["player"] = _game.state.current_player
 	var r: Dictionary = _game.apply(action)
 	if not r["ok"]:
 		_log("× %s" % _error_text(r["error"]))
@@ -3161,6 +3255,63 @@ func _after_action() -> void:
 	else:
 		_refresh_hud()
 		_refresh_sel_card()
+	# 魔力法球：攻击命中后若有法师待抵消，弹出响应（人类）或 AI 自动抵消
+	if _game != null and not _game.state.pending_block.is_empty() and not _ai_running:
+		_prompt_block()
+
+
+## 魔力法球响应：法师方是人类则弹窗选抵消，是 AI 则自动抵消。
+func _prompt_block() -> void:
+	var pb: Dictionary = _game.state.pending_block
+	var uid := int(pb.get("unit_id", -1))
+	var inst = _game.state.units.get(uid)
+	if inst == null:
+		return
+	if _ai_enabled and inst.owner == AI_PLAYER:
+		_ai_auto_block()
+	else:
+		_show_block_buttons(uid)
+
+
+## AI 法师被攻击后：消耗○抵消到不亏（优先保住血量）。
+func _ai_auto_block() -> void:
+	var pb: Dictionary = _game.state.pending_block
+	var uid := int(pb.get("unit_id", -1))
+	var inst = _game.state.units.get(uid)
+	if inst == null:
+		return
+	var amount := mini(inst.charges, int(pb.get("damage", 0)))
+	_do_block(amount)
+
+
+## 弹窗让法师方选消耗几个○抵消。
+func _show_block_buttons(uid: int) -> void:
+	var pb: Dictionary = _game.state.pending_block
+	var damage := int(pb.get("damage", 0))
+	var inst = _game.state.units.get(uid)
+	var cap := mini(inst.charges, damage)
+	_clear_skill_buttons()
+	var none := _make_ghost_button("不抵消")
+	none.custom_minimum_size = Vector2(72, 40)
+	none.add_theme_font_size_override("font_size", 14)
+	none.pressed.connect(_do_block.bind(0))
+	_skill_panel.add_child(none)
+	for n in range(1, cap + 1):
+		var b := _make_ghost_button("○×%d" % n)
+		b.custom_minimum_size = Vector2(64, 40)
+		b.add_theme_font_size_override("font_size", 14)
+		b.pressed.connect(_do_block.bind(n))
+		_skill_panel.add_child(b)
+	_hint_label.text = "「魔力法球」：受到 %d 点伤害，消耗几个○抵消？" % damage
+	_hint_label.visible = true
+
+
+## 提交抵消动作。
+func _do_block(amount: int) -> void:
+	if _game == null or _game.state.pending_block.is_empty():
+		return
+	var uid := int(_game.state.pending_block.get("unit_id", -1))
+	_submit({"type": "block", "actor": uid, "args": {"amount": amount}})
 
 
 func _on_end_turn() -> void:
@@ -3201,6 +3352,8 @@ func _run_ai_turn() -> void:
 			break
 		if _game.state.current_player != AI_PLAYER:
 			break
+		if not _game.state.pending_block.is_empty():
+			break   # 有法师待抵消响应，暂停 AI，等人类选抵消
 		var a: Dictionary = BattleAI.next_action(_game)
 		if a.is_empty():
 			break

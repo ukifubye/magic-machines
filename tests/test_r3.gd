@@ -689,10 +689,28 @@ func _test_orb_block() -> void:
 	var mage: UnitInstance = st.units[mage_id]
 	mage.charges = 2
 	var hp0: int = mage.hp
-	var r: Dictionary = Rules.deal_damage_ex(st, mage, 3, 1, 2)
-	_eq(r["actual"], 1, "block 2 抵掉 2 伤（3→1）")
+	mage.hp = hp0 - 2   # 假装刚受了 2 点伤害
+	# 待抵消响应 + block 动作：回血 + 扣○
+	st.pending_block = {"unit_id": mage_id, "damage": 2}
+	var tm := TurnManager.new(st)
+	st.phase = BattleState.Phase.ACTION
+	var action := {"type": "block", "actor": mage_id, "args": {"amount": 2},
+		"seq": st.next_seq, "player": 0}
+	var res: Dictionary = ActionLayer.apply_action(st, tm, action)
+	_ok(res["ok"], "block 动作成功")
 	_eq(mage.charges, 0, "消耗 2○")
-	_eq(mage.hp, hp0 - 1, "只掉 1 血")
+	_eq(mage.hp, hp0, "回血 2 抵消伤害")
+	_eq(st.pending_block.is_empty(), true, "清除待抵消状态")
+	# 强制响应：pending_block 非空时，非 block/skip_block 动作被拒
+	st.pending_block = {"unit_id": mage_id, "damage": 1}
+	var pass_a := {"type": "pass", "seq": st.next_seq, "player": 0}
+	var r2: Dictionary = ActionLayer.apply_action(st, tm, pass_a)
+	_ok(not r2["ok"], "有待抵消时非 block 动作被拒")
+	# skip_block 清除
+	var skip := {"type": "skip_block", "actor": mage_id, "seq": st.next_seq, "player": 0}
+	var r3: Dictionary = ActionLayer.apply_action(st, tm, skip)
+	_ok(r3["ok"], "skip_block 成功")
+	_eq(st.pending_block.is_empty(), true, "skip 清除待抵消")
 
 
 func _test_queen_distribute() -> void:

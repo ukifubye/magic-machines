@@ -104,6 +104,18 @@ static func play_turn(game) -> Array:
 		var st: BattleState = game.state
 		if st.game_over or st.phase != BattleState.Phase.ACTION:
 			break
+		# 魔力法球待抵消响应：法师方（可能是对手）自动抵消，再继续当前玩家回合
+		if not st.pending_block.is_empty():
+			var uid := int(st.pending_block.get("unit_id", -1))
+			var inst: UnitInstance = st.units.get(uid)
+			if inst != null:
+				var amount := mini(inst.charges, int(st.pending_block.get("damage", 0)))
+				var ba := {"type": "block", "actor": uid, "args": {"amount": amount},
+					"seq": st.next_seq, "player": inst.owner}
+				var br: Dictionary = game.apply(ba)
+				if br["ok"]:
+					applied.append(ba)
+				continue
 		var a := next_action(game)
 		if a.is_empty():
 			break

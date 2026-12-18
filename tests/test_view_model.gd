@@ -193,7 +193,7 @@ func _skill_inputs() -> void:
 	_eq(missing, [], "所有技能都声明了输入类型")
 
 	# 取值合法
-	var legal := ["none", "ally", "enemy", "dest", "dir", "dir2", "amount", "from_to"]
+	var legal := ["none", "ally", "enemy", "dest", "dir", "dir2", "amount", "from_to", "positions"]
 	var bad: Array = []
 	for sid in ViewModel.SKILL_INPUT:
 		if not legal.has(ViewModel.SKILL_INPUT[sid]):
@@ -204,7 +204,7 @@ func _skill_inputs() -> void:
 	_eq(ViewModel.SKILL_INPUT["raptor_explode"], "none", "自爆直接发动")
 	_eq(ViewModel.SKILL_INPUT["lord_laser"], "enemy", "引导激光点敌方目标")
 	_eq(ViewModel.SKILL_INPUT["trex_trample"], "dest", "践踏点落点")
-	_eq(ViewModel.SKILL_INPUT["factory_produce"], "amount", "生产先选数量")
+	_eq(ViewModel.SKILL_INPUT["factory_produce"], "positions", "生产先选数量再选落点")
 
 	# selection 里带出的技能项要完整
 	var g = _mk()

@@ -138,6 +138,10 @@ static func resolve_attack(attacker: UnitInstance, defender: UnitInstance, state
 	var killed: bool = dmg["killed"]
 	Triggers.on_dealt_damage(state, attacker, dmg["actual"])
 	attacker.remove_status(UnitInstance.STATUS_INVISIBLE)  # 攻击解除隐匿
+	# 魔力法球：被攻击命中后，若法师存活且有○，进入「待抵消」响应（法师方选消耗几○抵消伤害）。
+	# 注意：这里不含 line_attack / resolve_assigned，它们各自在同位置补同一条逻辑。
+	if not killed and defender.has_trait(UnitData.TRAIT_ORB) and defender.charges > 0 and dmg["actual"] > 0:
+		state.pending_block = {"unit_id": defender.id, "damage": dmg["actual"]}
 	# 注意：这里不打「本回合已攻击」标记。★技能（撕咬 / 引导激光）也走本函数，
 	# 但「攻击」与「技能」是两种独立行动，各自每回合 1 次（rules.md / 行动表）。
 	# 标记由 ActionLayer 在真正的攻击动作里打。
@@ -207,17 +211,13 @@ static func deal_damage(state: BattleState, target: UnitInstance, amount: int, o
 ## 同 deal_damage，但把「实际扣掉的生命」一并返回：
 ## 战意汹涌这类以「造成的伤害」计数的△需要的是扣减后的值，
 ## 不是掷出的命中数（减伤、荒野形态都可能把伤害吃掉）。
-## block：魔力法球「被攻击时消耗 X○ 抵御 X 点伤害」——由攻击动作传入法师方预声明的抵伤○数。
-static func deal_damage_ex(state: BattleState, target: UnitInstance, amount: int, owner: int, block: int = 0) -> Dictionary:
+## 注：魔力法球「被攻击后抵消」不走这里，而是攻击结算后设置 pending_block，
+##     由法师方用独立的 block 动作回血 + 扣○（方案 A 响应机制）。
+static func deal_damage_ex(state: BattleState, target: UnitInstance, amount: int, owner: int) -> Dictionary:
 	# 0 命中 = 没有受到伤害：不触发光环 / 女王之怒 / 蓄能中断，也不消耗荒野形态的判定
 	if amount <= 0:
 		return {"actual": 0, "killed": false}
 	var actual := amount
-	# 魔力法球：被攻击时消耗 block 个○抵 block 伤（最先结算，○是「魔法护盾」）
-	if block > 0 and target.has_trait(UnitData.TRAIT_ORB):
-		var b := mini(block, target.charges)
-		actual = maxi(actual - b, 0)
-		target.charges -= b
 	# 荒野形态：每个○抵消 1 点伤害；○耗尽自动解除形态
 	if target.has_status(UnitInstance.STATUS_BEAST):
 		var blocked := mini(target.charges, actual)
@@ -299,6 +299,9 @@ static func line_attack(attacker: UnitInstance, dir: Vector2i, state: BattleStat
 			hits += 1
 		var dmg: Dictionary = deal_damage_ex(state, t, hits, attacker.owner)
 		Triggers.on_dealt_damage(state, attacker, dmg["actual"])
+		# 魔力法球：贯穿命中的法师（存活且有○）进入待抵消响应
+		if not dmg["killed"] and t.has_trait(UnitData.TRAIT_ORB) and t.charges > 0 and dmg["actual"] > 0:
+			state.pending_block = {"unit_id": t.id, "damage": dmg["actual"]}
 		results.append({"target_id": t.id, "hits": hits, "killed": dmg["killed"]})
 	attacker.remove_status(UnitInstance.STATUS_INVISIBLE)  # 攻击解除隐匿
 	return {"dice": dice, "charges": charges, "results": results}
@@ -320,6 +323,9 @@ static func resolve_assigned(attacker: UnitInstance, defender: UnitInstance, sta
 	var dmg: Dictionary = deal_damage_ex(state, defender, hits, attacker.owner)
 	Triggers.on_dealt_damage(state, attacker, dmg["actual"])
 	attacker.remove_status(UnitInstance.STATUS_INVISIBLE)
+	# 魔力法球：速射命中的法师（存活且有○）进入待抵消响应
+	if not dmg["killed"] and defender.has_trait(UnitData.TRAIT_ORB) and defender.charges > 0 and dmg["actual"] > 0:
+		state.pending_block = {"unit_id": defender.id, "damage": dmg["actual"]}
 	if r["charges"] > 0:
 		state.gain_charge(attacker, r["charges"])
 	return {"hits": hits, "charges": r["charges"], "killed": dmg["killed"]}

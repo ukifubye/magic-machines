@@ -16,7 +16,7 @@ const MAX_ACTION_POINTS := 3
 const MAX_CHARGES := 3
 
 ## 快照格式版本。字段有增删改时 +1，from_dict 据此拒绝旧格式。
-const SERIALIZE_VERSION := 2  # v2：单位新增 pending_charges（缺省 0，v1 快照仍可读）
+const SERIALIZE_VERSION := 3  # v3：新增 pending_block（魔力法球被攻击后抵消的待响应状态）
 
 var players: Array = []          # 每项 {race: String, action_points: int, boss_id: int}
 var units: Dictionary = {}       # instance_id -> UnitInstance
@@ -32,6 +32,9 @@ var next_seq: int = 1
 var game_over: bool = false
 ## 获胜玩家下标；-1 = 未分胜负或规则未覆盖（多人同时阵亡）。
 var winner: int = -1
+## 魔力法球「被攻击后抵消」的待响应状态：{unit_id: int, damage: int}；空 = 无待响应。
+## 非空时动作层只接受该法师的 block / skip_block 动作（强制响应，保证无状态同步确定性）。
+var pending_block: Dictionary = {}
 
 var _next_id: int = 1
 
@@ -262,6 +265,7 @@ func to_dict() -> Dictionary:
 		"next_seq": next_seq,
 		"game_over": game_over,
 		"winner": winner,
+		"pending_block": pending_block,
 		"next_id": _next_id,
 	}
 
@@ -300,6 +304,8 @@ static func from_dict(d: Dictionary) -> BattleState:
 	st.next_seq = _as_int(d.get("next_seq"), 1)
 	st.game_over = bool(d.get("game_over", false))
 	st.winner = _as_int(d.get("winner"), -1)
+	var pb = d.get("pending_block", {})
+	st.pending_block = pb if typeof(pb) == TYPE_DICTIONARY else {}
 	st._next_id = _as_int(d.get("next_id"), _max_unit_id(st.units) + 1)
 	return st
 

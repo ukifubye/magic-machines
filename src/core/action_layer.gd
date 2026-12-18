@@ -24,7 +24,11 @@ const Stats = preload("res://src/core/stats.gd")
 ## 执行一条动作。成功返回 {"ok": true, "error": "", "events": [...]}，
 ## 失败返回 {"ok": false, "error": "<错误码>", "events": []}。
 static func apply_action(state: BattleState, tm: TurnManager, action: Dictionary) -> Dictionary:
-	var err := _precheck(state, action)
+	var err := ""
+	if state.pending_block.is_empty():
+		err = _precheck(state, action)
+	else:
+		err = _precheck_block(state, action)   # 有待抵消响应：只接受 block / skip_block，跳过「当前玩家」校验
 	if err == "":
 		var events: Array = []
 		var hp_before := _hp_snapshot(state)
@@ -41,6 +45,10 @@ static func apply_action(state: BattleState, tm: TurnManager, action: Dictionary
 				err = _do_skill(state, tm, action, events)
 			"distribute":
 				err = _do_distribute(state, action, events)
+			"block":
+				err = _do_block(state, action, events)
+			"skip_block":
+				err = _do_skip_block(state, action, events)
 			_:
 				err = "bad_args"
 		if err == "":
@@ -72,6 +80,52 @@ static func _do_distribute(state: BattleState, action: Dictionary, events: Array
 	actor.charges -= amount
 	target.charges = mini(target.charges + amount, BattleState.MAX_CHARGES)
 	events.append({"type": "distributed", "from": actor.id, "to": target.id, "amount": amount})
+	return ""
+
+
+## 有待抵消响应时，下一个动作必须是该法师的 block / skip_block。
+## 「响应」不算回合动作：不校验 current_player（法师是被攻击方，此刻轮到对手）。
+static func _precheck_block(state: BattleState, action: Dictionary) -> String:
+	if int(action.get("seq", -1)) != state.next_seq:
+		return "seq_out_of_order"
+	if state.game_over or state.phase != BattleState.Phase.ACTION:
+		return "not_action_phase"
+	var atype := str(action.get("type", ""))
+	if atype != "block" and atype != "skip_block":
+		return "pending_block"
+	if int(action.get("actor", -1)) != int(state.pending_block.get("unit_id", -1)):
+		return "pending_block"
+	return ""
+
+
+## 魔力法球：被攻击后消耗 Y 个○抵消 Y 点伤害（回血，封顶最大生命）。
+static func _do_block(state: BattleState, action: Dictionary, events: Array) -> String:
+	var pb: Dictionary = state.pending_block
+	var actor := int(action.get("actor", -1))
+	if actor != int(pb.get("unit_id", -1)):
+		return "pending_block"
+	var inst: UnitInstance = state.units.get(actor)
+	if inst == null or not inst.is_alive():
+		return "no_such_unit"
+	var amount := int(_args(action).get("amount", 0))
+	if amount < 0:
+		return "bad_args"
+	var cap := mini(inst.charges, int(pb.get("damage", 0)))
+	if amount > cap:
+		return "bad_args"
+	if amount > 0:
+		inst.charges -= amount
+		inst.hp = mini(inst.hp + amount, inst.max_hp())
+		events.append({"type": "blocked", "unit": actor, "amount": amount})
+	state.pending_block = {}
+	return ""
+
+
+## 跳过抵消（法师方选择不消耗○）。
+static func _do_skip_block(state: BattleState, action: Dictionary, events: Array) -> String:
+	if int(action.get("actor", -1)) != int(state.pending_block.get("unit_id", -1)):
+		return "pending_block"
+	state.pending_block = {}
 	return ""
 
 

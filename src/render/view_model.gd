@@ -58,15 +58,15 @@ const SKILL_INPUT := {
 	"gatling_frost": "none",
 	"lord_roar": "dir",
 	"pterosaur_double": "dir2",
-	"factory_produce": "amount",
-	"druid_summon": "amount",
+	"factory_produce": "positions",
+	"druid_summon": "positions",
 	"treant_grow": "amount",
 	"sword_guard": "none",
 	"queen_guard_song": "none",
 	"queen_inspire_song": "none",
 	"ranger_invisible": "none",
 	"druid_beast": "none",
-	"prince_mirror": "none",
+	"prince_mirror": "positions",
 	"lord_laser": "enemy",
 }
 
