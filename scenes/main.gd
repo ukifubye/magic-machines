@@ -22,6 +22,7 @@ const Rules = preload("res://src/core/rules.gd")
 const UnitInstance = preload("res://src/core/unit_instance.gd")
 const Narrator = preload("res://src/render/narrator.gd")
 const BattleFx = preload("res://scenes/battle_fx.gd")
+const Die3D = preload("res://scenes/die3d.gd")
 const SkillText = preload("res://src/render/skill_text.gd")
 const CameraRig = preload("res://scenes/camera_rig.gd")
 
@@ -98,6 +99,7 @@ var _deploy_seat := 0                # 热座布阵：0=玩家1，1=玩家2
 var _deploy_assign_p0: Dictionary = {}  # 玩家1 的布阵（热座，切玩家2 时保存）
 var _deploy_selected := ""           # 拿起待落位的 unit_id，"" 表示没有
 var _deploy_pieces: Dictionary = {}  # unit_id -> Node3D（预览棋子）
+var _custom_deploy := false          # 已点「自定义部署」：清空默认布局，进入手动摆位
 
 # 棋盘
 var _tiles: Dictionary = {}          # Vector2i -> MeshInstance3D
@@ -177,6 +179,7 @@ var _sel_status_icons: Array[TextureRect] = []   # 状态图标（2D，取自同
 var _sel_status_more: Label                       # 状态超过上限时的「+N」角标
 var _sel_hp_fill_sb: StyleBoxFlat
 var _quick_toggle: CheckButton        # 布阵期的「快速模式」开关
+var _custom_deploy_btn: Button        # 布阵期的「自定义部署」按钮：清空默认布局进入手动摆位
 var _ghost_buttons: Array[Button] = []   # 幽灵小按钮，换阵营时要跟着换 hover 描边色
 
 # 右侧单位卡牌侧边栏（悬停 / 选中时出现）
@@ -247,9 +250,11 @@ var _music_slider: HSlider = null
 var _fullscreen_toggle: CheckButton = null
 var _sel_ring: MeshInstance3D
 var _skill_tip_active := false            # 技能按钮浮窗正在显示（此时状态图标浮窗逻辑别把它收掉）
-var _dice_panel: PanelContainer
-var _dice_text: RichTextLabel
-var _dice_tween: Tween
+var _dice_viewport: SubViewport          # 独立渲染 3D 骰子（透明背景，左下角显示）
+var _dice_tex: TextureRect               # 左下角显示骰子视口的贴图
+var _dice_root: Node3D                   # 视口内的骰子容器（骰子并排）
+var _dice_views: Array = []              # 当前显示的 Die3D 列表
+var _dice_anim_tween: Tween              # 骰子转动 + 淡出动画
 var _odds_panel: PanelContainer
 var _odds_label: Label
 var _result_layer: CanvasLayer
@@ -331,7 +336,8 @@ func _start_new_game() -> void:
 
 	_deploy_picks = Deployment.default_lineup(_my_race)
 	_deploy_slots = Deployment.deploy_slots(2, 0)
-	_deploy_assign = {}
+	_deploy_assign = Deployment.default_placement(_my_race, 0)
+	_custom_deploy = false
 	_deploy_seat = 0
 	_deploy_assign_p0 = {}
 	_deploy_selected = ""
@@ -339,7 +345,7 @@ func _start_new_game() -> void:
 	_rebuild_deploy_pieces()
 	_auto_pick_next()            # 先决定手上拿谁，再刷新界面才有正确的提示
 	_refresh_deploy_ui()
-	_log("布阵阶段：点下方的单位选中，再点亮的格子落位；点已摆好的棋子可取回。")
+	_log("布阵阶段：已用默认布局摆好。点「开始战斗」直接开打，或点「自定义部署」重摆。")
 
 
 ## 把布阵结果提交给 `Game.start`。走的是与自动开局完全相同的入口，
@@ -410,7 +416,8 @@ func _begin_battle() -> void:
 ## 热座：切换布阵玩家（seat 0=玩家1，1=玩家2），重建该玩家的阵容与部署位。
 func _start_deploy_seat(seat: int) -> void:
 	_deploy_seat = seat
-	_deploy_assign = {}
+	_deploy_assign = Deployment.default_placement(_current_deploy_race(), seat)
+	_custom_deploy = false
 	_deploy_selected = ""
 	_deploy_picks = Deployment.default_lineup(_current_deploy_race())
 	_deploy_slots = Deployment.deploy_slots(2, seat)
@@ -418,7 +425,7 @@ func _start_deploy_seat(seat: int) -> void:
 	_rebuild_deploy_pieces()
 	_auto_pick_next()
 	_refresh_deploy_ui()
-	_log("玩家 %d 布阵：点下方单位选中，再点亮格落位。" % (seat + 1))
+	_log("玩家 %d 布阵：已用默认布局摆好，点「开始战斗」或点「自定义部署」重摆。" % (seat + 1))
 
 
 func _current_deploy_race() -> String:
@@ -642,6 +649,7 @@ func _refresh_deploy_ui() -> void:
 	_hint_label.visible = true       # 从标题返回后曾被隐藏，这里必须设回
 	_ap_row.visible = false          # 布阵期没有行动点
 	_quick_toggle.visible = false   # 快速模式入口暂时隐藏（顶中央与「开始战斗」按钮重叠，待重排后再开放）
+	_custom_deploy_btn.visible = not _custom_deploy   # 默认布局态显示「自定义部署」；点进去后隐藏
 	_sel_card.visible = false
 	_turn_button.visible = false
 	_start_button.visible = true
@@ -651,8 +659,10 @@ func _refresh_deploy_ui() -> void:
 	_bench_panel.visible = true
 	if _deploy_selected != "":
 		_hint_label.text = "「%s」待落位：点一个亮的格子。" % _unit_name(_deploy_selected)
-	else:
+	elif _custom_deploy:
 		_hint_label.text = "点下方单位 → 点亮的格子落位。"
+	else:
+		_hint_label.text = "已用默认布局摆好：点「开始战斗」，或点「自定义部署」重摆。"
 	_refresh_accent()
 	_refresh_unit_card()
 
@@ -680,6 +690,20 @@ func _on_quick_mode_toggled(on: bool) -> void:
 	_log("快速模式已%s：本局摆 %d 个单位。" % ["开启" if on else "关闭", keep])
 
 
+## 「自定义部署」：清空默认布局，进入手动摆位（复用现有板凳 + 落位流程）。
+func _on_custom_deploy() -> void:
+	if _phase != PHASE_DEPLOY:
+		return
+	_deploy_assign = {}
+	_custom_deploy = true
+	_deploy_selected = ""
+	_fx.play("click")
+	_rebuild_deploy_pieces()
+	_auto_pick_next()
+	_refresh_deploy_ui()
+	_log("已切换为自定义部署：点下方单位选中，再点亮的格子落位。")
+
+
 func _refresh_battle_ui() -> void:
 	_save_button.visible = _phase == PHASE_BATTLE
 	_turn_button.visible = true
@@ -690,6 +714,7 @@ func _refresh_battle_ui() -> void:
 	_hint_label.visible = true
 	_ap_row.visible = true
 	_quick_toggle.visible = false
+	_custom_deploy_btn.visible = false
 	_clear_highlights()          # 布阵阶段的黄/绿格不能带进战斗
 	_refresh_sel_card()
 	_refresh_accent()
@@ -1127,6 +1152,14 @@ func _build_ui() -> void:
 	_start_button.add_theme_font_size_override("font_size", 16)
 	_start_button.pressed.connect(_begin_battle)
 	top_center.add_child(_start_button)
+
+	# 布阵阶段：默认布局旁边放「自定义部署」——点它清空默认布局，进入手动摆位流程
+	_custom_deploy_btn = _make_ghost_button("自定义部署")
+	_custom_deploy_btn.custom_minimum_size = Vector2(120, 44)
+	_custom_deploy_btn.add_theme_font_size_override("font_size", 15)
+	_custom_deploy_btn.pressed.connect(_on_custom_deploy)
+	_custom_deploy_btn.visible = false
+	top_center.add_child(_custom_deploy_btn)
 
 	# ── Esc 菜单（画面中央、不透明）：重开 / 保存 / 返回 / 音效
 	_menu_panel = PanelContainer.new()
@@ -2080,10 +2113,17 @@ const UNIT_CARDS := {
 }
 
 
-## 侧边栏卡牌显示谁？只认鼠标悬停——光标在单位上才显示，离开即隐藏（选中单位不再常驻卡牌）。
+## 侧边栏卡牌显示谁？悬停优先（桌面鼠标即时反馈）；触屏没有悬停，点击选中/只读查看
+## （战斗期）或手上拿起/待落位（布阵期）的单位也常驻显示——点空白时清空随之隐藏。
 func _display_unit_id() -> String:
 	if _hover_unit != "":
 		return _hover_unit
+	if _phase == PHASE_BATTLE and _game != null:
+		var inst := _selected if _selected >= 0 else _inspected_id
+		if inst >= 0 and _game.state.units.has(inst):
+			return str(_game.state.units[inst].unit_id)
+	elif _phase == PHASE_DEPLOY and _deploy_selected != "":
+		return _deploy_selected
 	return ""
 
 
@@ -2233,6 +2273,7 @@ func _show_title() -> void:
 	_hud_root.visible = false
 	_sel_card.visible = false
 	_quick_toggle.visible = false
+	_custom_deploy_btn.visible = false
 	_hover_unit = ""
 	_card_panel.visible = false
 	_set_status_tip("", -1, Vector2.ZERO)
@@ -3825,21 +3866,66 @@ func _lunge_at(attacker_id: int, target_id: int) -> void:
 	_fx.lunge(a, a.get_meta(&"rest", a.position), t.get_meta(&"rest", t.position))
 
 
-## 顶部居中的骰面条：谁掷了什么。约 2 秒后淡出。
-func _show_dice(unit_id: int, dice: Array) -> void:
-	if _dice_panel == null or dice.is_empty():
+## 左下角的 3D 六面骰：N 颗骰子旋转多圈 + 抛起约 0.6 秒，停在「结果面朝上」。
+## 结果即 `dice`（动作层已用确定性 RNG 掷出并据此结算），动画只展示它，二者天然一致。
+func _show_dice(_unit_id: int, dice: Array) -> void:
+	if _dice_root == null or dice.is_empty():
 		return
-	_dice_text.text = "[center]%s  掷出  %s[/center]" % [str(_names.get(unit_id, "单位")), Narrator.dice_bbcode(dice)]
-	_dice_panel.visible = true
-	_dice_panel.modulate.a = 1.0
-	if _dice_tween != null and _dice_tween.is_valid():
-		_dice_tween.kill()
-	if not _fx.animations:
-		return
-	_dice_tween = _dice_panel.create_tween()
-	_dice_tween.tween_interval(1.6)
-	_dice_tween.tween_property(_dice_panel, "modulate:a", 0.0, 0.4)
-	_dice_tween.tween_callback(func() -> void: _dice_panel.visible = false)
+	_clear_dice_views()
+	_dice_tex.visible = true
+	_dice_tex.modulate.a = 1.0
+
+	var faces: Array = []
+	for d in dice:
+		faces.append(int(d))
+
+	# 表现层随机只用于「起手姿态」，最终结果 faces[i] 是规则 RNG 定的，不影响结算。
+	var rng := RandomNumberGenerator.new()
+	rng.randomize()
+	var n := faces.size()
+	var spacing := 1.45
+
+	for i in n:
+		var die: Node3D = Die3D.new()
+		die.position = Vector3((i - (n - 1) * 0.5) * spacing, 0.0, 0.0)
+		_dice_root.add_child(die)
+		_dice_views.append(die)
+
+		var target: Vector3 = die.result_rotation(faces[i])   # 结果面朝上（弧度）
+		if not _fx.animations:
+			die.rotation = target   # 无动画：直接停结果面
+			continue
+
+		# 随机起手姿态 → 旋转到结果面朝上（绕 X 多转 2 圈，视觉更"转"）
+		die.rotation = Vector3(rng.randf_range(0.0, TAU), rng.randf_range(0.0, TAU), rng.randf_range(0.0, TAU))
+		var spin := die.create_tween()
+		spin.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+		spin.tween_property(die, "rotation", target + Vector3(TAU * 2.0, TAU * 1.5, 0.0), 0.6)
+
+		# 抛起再落下（0.6s）
+		var bounce := die.create_tween()
+		bounce.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+		bounce.tween_property(die, "position:y", 0.9, 0.3)
+		bounce.set_ease(Tween.EASE_IN)
+		bounce.tween_property(die, "position:y", 0.0, 0.3)
+
+	# 停稳后停留约 1.3 秒，整体淡出
+	if _dice_anim_tween != null and _dice_anim_tween.is_valid():
+		_dice_anim_tween.kill()
+	_dice_anim_tween = _dice_tex.create_tween()
+	_dice_anim_tween.tween_interval(1.9)
+	_dice_anim_tween.tween_property(_dice_tex, "modulate:a", 0.0, 0.4)
+	_dice_anim_tween.tween_callback(_clear_dice_views)
+
+
+## 清掉骰子视口里所有骰子（下一次掷骰或淡出结束时调用）。
+func _clear_dice_views() -> void:
+	for die in _dice_views:
+		if is_instance_valid(die):
+			die.queue_free()
+	_dice_views.clear()
+	if _dice_tex != null:
+		_dice_tex.visible = false
 
 
 func _after_action() -> void:
@@ -4092,26 +4178,62 @@ func _build_overlays() -> void:
 	layer.layer = 5
 	add_child(layer)
 
-	# 骰面条：顶部居中，战斗时掷骰才出现
-	_dice_panel = PanelContainer.new()
-	_dice_panel.set_anchors_preset(Control.PRESET_CENTER_TOP)
-	_dice_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	_dice_panel.offset_left = -190.0
-	_dice_panel.offset_right = 190.0
-	_dice_panel.offset_top = 52.0
-	_dice_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_dice_panel.add_theme_stylebox_override("panel", _sb_card(Color(0.75, 0.80, 0.88), 0.92, 0.35))
-	_dice_panel.visible = false
-	layer.add_child(_dice_panel)
-	_dice_text = RichTextLabel.new()
-	_dice_text.bbcode_enabled = true
-	_dice_text.fit_content = true
-	_dice_text.scroll_active = false
-	_dice_text.custom_minimum_size = Vector2(360, 26)
-	_dice_text.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_dice_text.add_theme_font_size_override("normal_font_size", 16)
-	_dice_text.add_theme_color_override("default_color", TITLE_TEXT)
-	_dice_panel.add_child(_dice_text)
+	# 3D 骰子：独立 SubViewport 渲染（透明背景），左下角 TextureRect 显示。
+	# 骰子容器 _dice_root 在视口内，_show_dice 往里面放 Die3D 并驱动旋转动画。
+	_dice_viewport = SubViewport.new()
+	_dice_viewport.transparent_bg = true
+	_dice_viewport.size = Vector2i(560, 120)
+	_dice_viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	_dice_viewport.msaa_3d = Viewport.MSAA_2X
+	_dice_viewport.own_world_3d = true   # 独立 3D 世界：骰子光照只由本视口内的灯/环境提供
+	add_child(_dice_viewport)
+
+	_dice_root = Node3D.new()
+	_dice_root.name = "DiceRoot"
+	_dice_viewport.add_child(_dice_root)
+
+	var dice_cam := Camera3D.new()
+	dice_cam.fov = 35.0   # 窄角长焦：放大骰子、减小透视畸变（近似正交）
+	dice_cam.position = Vector3(0, 2.5, 5.0)
+	dice_cam.current = true   # SubViewport 必须有 current 相机，否则黑屏
+	_dice_viewport.add_child(dice_cam)
+	dice_cam.look_at(Vector3.ZERO)   # 加入树后再 look_at（否则 Node not inside tree，朝向失效）
+
+	# 主光（斜上方）+ 补光（背阴面），让骰子有立方体立体感
+	var dice_light := DirectionalLight3D.new()
+	dice_light.rotation_degrees = Vector3(-48, -32, 0)
+	dice_light.light_energy = 1.1
+	_dice_viewport.add_child(dice_light)
+	var dice_ambient := DirectionalLight3D.new()
+	dice_ambient.rotation_degrees = Vector3(50, 150, 0)
+	dice_ambient.light_energy = 0.45
+	_dice_viewport.add_child(dice_ambient)
+
+	# 环境光兜底：方向灯照不到的面也有基础亮度，骰子不至于黑成一片
+	var dice_env := WorldEnvironment.new()
+	var env := Environment.new()
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color = Color(0.62, 0.63, 0.68)
+	env.ambient_light_energy = 0.6
+	dice_env.environment = env
+	_dice_viewport.add_child(dice_env)
+
+	# 左下角贴图：显示骰子视口
+	_dice_tex = TextureRect.new()
+	_dice_tex.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+	_dice_tex.grow_horizontal = Control.GROW_DIRECTION_END
+	_dice_tex.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	_dice_tex.offset_left = 24.0
+	_dice_tex.offset_right = 584.0   # 24 + 560 宽（必须设，否则宽度为负、纹理跑到别处）
+	_dice_tex.offset_top = -144.0
+	_dice_tex.offset_bottom = -24.0
+	_dice_tex.custom_minimum_size = Vector2(560, 120)
+	_dice_tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_dice_tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_dice_tex.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_dice_tex.texture = _dice_viewport.get_texture()
+	_dice_tex.visible = false
+	layer.add_child(_dice_tex)
 
 	# 命中率浮窗：悬停红色目标时跟着鼠标
 	_odds_panel = PanelContainer.new()

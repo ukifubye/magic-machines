@@ -66,10 +66,7 @@ func _run() -> void:
 	main._toggle_sound()
 	_ok(not fx._music.stream_paused, "取消静音后继续播放")
 
-	# ── 摆满开战
-	for i in main._deploy_picks.size():
-		main._on_bench_unit(main._deploy_picks[i])
-		main._on_deploy_cell(main._deploy_slots[i])
+	# ── 开战（默认布局已摆好，直接开战）
 	main._begin_battle()
 	await process_frame
 	_ok(main._phase == "battle", "进入战斗")
@@ -146,7 +143,7 @@ func _run() -> void:
 	])
 	_ok(main._stats["damage"][0] == dmg_before + 2, "伤害统计累加")
 	_ok(main._stats["attacks"][0] >= 1, "攻击次数统计")
-	_ok(main._dice_panel.visible and main._dice_text.text.contains("●"), "骰面条显示彩色骰点")
+	_ok(not main._dice_views.is_empty(), "左下角出现六面骰（%d 颗）" % main._dice_views.size())
 
 	# ── 阵亡：棋子从 _pieces 摘除，节点数与核心一致
 	var victim_id: int = defender.id

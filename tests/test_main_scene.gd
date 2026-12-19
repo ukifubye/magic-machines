@@ -40,10 +40,17 @@ func _run() -> void:
 	_ok(main._game == null, "布阵阶段还没有对局")
 	_ok(main._deploy_picks.size() == 6, "固定阵容 6 个单位")
 	_ok(main._deploy_slots.size() == 6, "拥有 6 个部署位")
-	_ok(main._deploy_assign.is_empty(), "初始没有落位")
-	_ok(main._start_button.disabled, "未摆满时「开始战斗」禁用")
-	_ok(main._deploy_pieces.size() == 1, "棋盘上只有主将预览")
-	_ok(main._deploy_selected == main._deploy_picks[0], "默认选中最前面的未落位单位")
+	_ok(main._deploy_assign.size() == 6, "初始默认布局已摆满 6 个")
+	_ok(not main._start_button.disabled, "默认布局摆满后「开始战斗」可用")
+	_ok(main._deploy_pieces.size() == 7, "棋盘上 6 个单位 + 主将预览")
+	_ok(main._deploy_selected == "", "默认布局摆满后没有待落位单位")
+
+	# ── ② 自定义部署：清空默认布局，进入手动摆位
+	main._on_custom_deploy()
+	_ok(main._deploy_assign.is_empty(), "自定义部署清空默认布局")
+	_ok(main._deploy_selected == main._deploy_picks[0], "自定义部署后默认选中最前面的未落位单位")
+	_ok(main._start_button.disabled, "自定义部署未摆满时「开始战斗」禁用")
+	_ok(main._deploy_pieces.size() == 1, "自定义部署后棋盘上只有主将预览")
 
 	# ── ② 落位 / 拿起 / 取回
 	var first_slot: Vector2i = main._deploy_slots[0]
@@ -171,10 +178,11 @@ func _run() -> void:
 	main._start_new_game()
 	_ok(main._phase == "deploy", "重开一局回到布阵阶段")
 	_ok(main._game == null, "重开后旧对局已丢弃")
-	_ok(main._deploy_assign.is_empty(), "重开后落位清空")
+	_ok(main._deploy_assign.size() == 6, "重开后默认布局摆满 6 个")
 
 	# ⑦ 快速模式开关入口暂时隐藏（顶中央与「开始战斗」按钮重叠）；切换逻辑仍在，直接调函数验证
 	_ok(not main._quick_toggle.visible, "布阵期隐藏「快速模式」开关（入口暂时下线）")
+	main._on_custom_deploy()   # 清空默认布局，进入手动摆位
 	for i in main._deploy_picks.size():
 		var f_uid: String = main._deploy_picks[i]
 		main._on_bench_unit(f_uid)

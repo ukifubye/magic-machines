@@ -23,6 +23,7 @@ func _ok(cond: bool, msg: String) -> void:
 
 
 func _place(main) -> void:
+	main._on_custom_deploy()   # 清空默认布局，进入手动摆位
 	for i in main._deploy_picks.size():
 		main._on_bench_unit(main._deploy_picks[i])
 		main._on_deploy_cell(main._deploy_slots[i])

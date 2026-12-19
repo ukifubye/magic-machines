@@ -41,7 +41,7 @@ func _run() -> void:
 	await process_frame
 	_ok(main._deploy_seat == 1, "玩家1 摆完 → 切换到玩家2 布阵")
 	_ok(main._phase == "deploy", "仍在布阵阶段")
-	_ok(main._deploy_assign.is_empty(), "玩家2 布阵从空开始")
+	_ok(main._deploy_assign.size() == 6, "玩家2 默认布局已摆满 6 个")
 
 	# ── 玩家2 布阵 → 开战
 	_place_all(main)
@@ -97,6 +97,7 @@ func _run() -> void:
 
 
 func _place_all(main) -> void:
+	main._on_custom_deploy()   # 先清空默认布局，进入手动摆位流程
 	for i in main._deploy_picks.size():
 		main._on_bench_unit(main._deploy_picks[i])
 		main._on_deploy_cell(main._deploy_slots[i])

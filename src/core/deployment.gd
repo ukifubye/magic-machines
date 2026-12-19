@@ -20,7 +20,6 @@ const BOSS_POSITIONS_2P := {
 }
 
 ## 每人可选部署位（自信 PPT 第 4 页的矢量形状还原，方法与验证见 docs/deployment.md）。
-## 主将坐在棋盘顶点，6 个可选位沿「向内」的两条 60° 边各延伸 3 格，全部落在最外环。
 ## 玩家 1 的六格是玩家 0 关于棋盘中心的点对称结果。
 const DEPLOY_SLOTS_2P := {
 	0: [
@@ -31,6 +30,32 @@ const DEPLOY_SLOTS_2P := {
 		Vector2i(-1, -4), Vector2i(-2, -3), Vector2i(-3, -2),
 		Vector2i(1, -5), Vector2i(2, -5), Vector2i(3, -5),
 	],
+}
+
+## 默认阵型：每族 6 个单位沿主将两侧各 3 个，顺序由设计者指定（近→远）。
+## left = 玩家视角的左手边（面向对手），right = 右手边。
+const DEFAULT_LAYOUT := {
+	UnitData.RACE_DRAGON: {
+		"left": ["space_portal", "gatling_thunder_dragon", "heat_factory"],
+		"right": ["vibranium_t_rex", "sword_armor_dragon", "wind_pterosaur"],
+	},
+	UnitData.RACE_ELF: {
+		"left": ["dark_elf_paladin", "druid", "elf_prince"],
+		"right": ["golden_treant", "high_elf_mage", "wood_elf_ranger"],
+	},
+}
+
+## 默认阵型的落位顺序：主将左手边 3 格（近→远）+ 右手边 3 格（近→远）。
+## 玩家 1 是玩家 0 的点对称，故左右两组槽位取负。
+const DEFAULT_SIDE_SLOTS := {
+	0: {
+		"left": [Vector2i(-1, 5), Vector2i(-2, 5), Vector2i(-3, 5)],
+		"right": [Vector2i(1, 4), Vector2i(2, 3), Vector2i(3, 2)],
+	},
+	1: {
+		"left": [Vector2i(1, -5), Vector2i(2, -5), Vector2i(3, -5)],
+		"right": [Vector2i(-1, -4), Vector2i(-2, -3), Vector2i(-3, -2)],
+	},
 }
 
 ## 非法坐标哨兵（与 scenes/main.gd 的约定一致）。
@@ -58,6 +83,23 @@ static func deploy_count(player_count: int, quick: bool = false) -> int:
 static func default_lineup(race: String) -> Array:
 	var out: Array = UnitData.deployable(race)
 	out.sort()
+	return out
+
+
+## 默认落位：返回 {unit_id: Vector2i}，主将固定位不在这里（boss_position 单独给）。
+## 用于「初始默认布局」，玩家点「自定义部署」才清空重摆。非 2 人对战返回空字典。
+static func default_placement(race: String, player_index: int) -> Dictionary:
+	var out := {}
+	var layout: Dictionary = DEFAULT_LAYOUT.get(race, {})
+	var sides: Dictionary = DEFAULT_SIDE_SLOTS.get(player_index, {})
+	var left: Array = layout.get("left", [])
+	var right: Array = layout.get("right", [])
+	var left_slots: Array = sides.get("left", [])
+	var right_slots: Array = sides.get("right", [])
+	for i in mini(left.size(), left_slots.size()):
+		out[str(left[i])] = left_slots[i]
+	for i in mini(right.size(), right_slots.size()):
+		out[str(right[i])] = right_slots[i]
 	return out
 
 
