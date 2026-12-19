@@ -3910,11 +3910,12 @@ func _show_dice(_unit_id: int, dice: Array) -> void:
 			die.rotation = target   # 无动画：直接停结果面
 			continue
 
-		# 随机起手姿态 → 旋转到结果面朝上（绕 X 多转 2 圈，视觉更"转"）
+		# 随机起手姿态 → 旋转到结果面朝向相机。
+		# 增量必须都是 TAU 的整数倍（整圈），否则会改变最终朝向（曾用 TAU*1.5 让骰子绕 Y 多转 180°，结果朝向玩家的面变成了对面、颜色和日志对不上）。
 		die.rotation = Vector3(rng.randf_range(0.0, TAU), rng.randf_range(0.0, TAU), rng.randf_range(0.0, TAU))
 		var spin := die.create_tween()
 		spin.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-		spin.tween_property(die, "rotation", target + Vector3(TAU * 2.0, TAU * 1.5, 0.0), 0.6)
+		spin.tween_property(die, "rotation", target + Vector3(TAU * 2.0, TAU * 2.0, 0.0), 0.6)
 
 		# 抛起再落下（0.6s）
 		var bounce := die.create_tween()
