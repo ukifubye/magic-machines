@@ -151,9 +151,8 @@ func _ui() -> void:
 	await process_frame
 	await process_frame
 	m._start_from_title("elf", "dragon", "hotseat")
-	_place(m)
+	# 默认部署已摆好，直接两次 begin_battle 完成热座两阶段（seat0 → seat1 → 开战）
 	m._begin_battle()
-	_place(m)
 	m._begin_battle()
 	await process_frame
 	var g: Game = m._game
