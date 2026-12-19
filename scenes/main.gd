@@ -254,7 +254,6 @@ var _dice_viewport: SubViewport          # 独立渲染 3D 骰子（透明背景
 var _dice_tex: TextureRect               # 左下角显示骰子视口的贴图
 var _dice_root: Node3D                   # 视口内的骰子容器（骰子并排）
 var _dice_views: Array = []              # 当前显示的 Die3D 列表
-var _dice_anim_tween: Tween              # 骰子转动 + 淡出动画
 var _odds_panel: PanelContainer
 var _odds_label: Label
 var _result_layer: CanvasLayer
@@ -2370,6 +2369,9 @@ func _log(msg: String) -> void:
 
 
 func _scroll_log_to_end() -> void:
+	if _log_scroll == null:
+		return
+	await get_tree().process_frame   # 等 RichTextLabel 布局重排，max_value 才是最新值
 	if _log_scroll != null:
 		_log_scroll.scroll_vertical = int(_log_scroll.get_v_scroll_bar().max_value)
 
@@ -3757,6 +3759,7 @@ func _do_skill(args: Dictionary) -> void:
 func _submit(partial: Dictionary) -> void:
 	if _game == null:
 		return
+	_clear_dice_views()   # 玩家执行新动作：清掉上一轮掷骰留下的骰子（骰子保留到下一次行动才消失）
 	var action := partial.duplicate()
 	action["seq"] = _game.state.next_seq
 	var atype := str(action.get("type", ""))
@@ -3806,6 +3809,12 @@ func _play_events(events: Array) -> void:
 	if _game == null:
 		return
 	var st: BattleState = _game.state
+	# 合并所有 dice 事件的骰子：协同攻击 = 多只狼各一个 dice 事件，合并成一次显示全部骰子。
+	var merged_dice: Array = []
+	for ev in events:
+		if str(ev["type"]) == "dice":
+			merged_dice.append_array(ev.get("dice", []))
+	var dice_shown := false
 	var attacker := -1
 	var k: float = _rig.dist / _rig.DIST_DEFAULT
 	for i in events.size():
@@ -3816,7 +3825,9 @@ func _play_events(events: Array) -> void:
 			"dice":
 				attacker = int(ev["unit"])
 				_fx.play("dice")
-				_show_dice(attacker, ev.get("dice", []))
+				if not dice_shown:
+					dice_shown = true
+					_show_dice(attacker, merged_dice)   # 协同攻击：一次显示全部狼的骰子
 				if st.units.has(attacker):
 					var seat: int = st.units[attacker].owner
 					_stats["attacks"][seat] += 1
@@ -3879,6 +3890,9 @@ func _show_dice(_unit_id: int, dice: Array) -> void:
 	for d in dice:
 		faces.append(int(d))
 
+	# 结果面朝向相机（从骰子指向相机），玩家看到结果面的正面而非侧面颜色
+	var cam_dir: Vector3 = Vector3(0, 2.5, 5.0).normalized()
+
 	# 表现层随机只用于「起手姿态」，最终结果 faces[i] 是规则 RNG 定的，不影响结算。
 	var rng := RandomNumberGenerator.new()
 	rng.randomize()
@@ -3891,7 +3905,7 @@ func _show_dice(_unit_id: int, dice: Array) -> void:
 		_dice_root.add_child(die)
 		_dice_views.append(die)
 
-		var target: Vector3 = die.result_rotation(faces[i])   # 结果面朝上（弧度）
+		var target: Vector3 = die.result_rotation(faces[i], cam_dir)   # 结果面朝向相机（弧度）
 		if not _fx.animations:
 			die.rotation = target   # 无动画：直接停结果面
 			continue
@@ -3909,13 +3923,7 @@ func _show_dice(_unit_id: int, dice: Array) -> void:
 		bounce.set_ease(Tween.EASE_IN)
 		bounce.tween_property(die, "position:y", 0.0, 0.3)
 
-	# 停稳后停留约 1.3 秒，整体淡出
-	if _dice_anim_tween != null and _dice_anim_tween.is_valid():
-		_dice_anim_tween.kill()
-	_dice_anim_tween = _dice_tex.create_tween()
-	_dice_anim_tween.tween_interval(1.9)
-	_dice_anim_tween.tween_property(_dice_tex, "modulate:a", 0.0, 0.4)
-	_dice_anim_tween.tween_callback(_clear_dice_views)
+	# 不再自动淡出：骰子保留到玩家执行下一个行动时才清除（见 _submit 开头 _clear_dice_views）。
 
 
 ## 清掉骰子视口里所有骰子（下一次掷骰或淡出结束时调用）。
@@ -4142,6 +4150,7 @@ func _run_ai_turn() -> void:
 			break
 		if not _game.state.pending_block.is_empty():
 			break   # 有法师待抵消响应，暂停 AI，等人类选抵消
+		_clear_dice_views()   # AI 执行新动作：清掉上一轮掷骰留下的骰子
 		var a: Dictionary = BattleAI.next_action(_game)
 		if a.is_empty():
 			break

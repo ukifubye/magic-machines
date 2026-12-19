@@ -154,7 +154,7 @@ static func resolve_attack(attacker: UnitInstance, defender: UnitInstance, state
 			_fire_aoe(state, defender, attacker.owner)
 		if attacker.has_status(UnitInstance.STATUS_FROST):
 			_frost_aoe(state, defender, attacker.owner)
-	return {"dice": dice, "hits": hits, "charges": r["charges"], "killed": killed, "defender_id": defender.id}
+	return {"dice": dice, "hits": hits, "actual": dmg["actual"], "reduced": dmg["reduced"], "aura": dmg["aura"], "charges": r["charges"], "killed": killed, "defender_id": defender.id}
 
 
 ## 攻击掷骰的统一入口。隐匿 = 优势：同样的 n 颗骰掷两组，取 score 较高的一组
@@ -216,22 +216,29 @@ static func deal_damage(state: BattleState, target: UnitInstance, amount: int, o
 static func deal_damage_ex(state: BattleState, target: UnitInstance, amount: int, owner: int) -> Dictionary:
 	# 0 命中 = 没有受到伤害：不触发光环 / 女王之怒 / 蓄能中断，也不消耗荒野形态的判定
 	if amount <= 0:
-		return {"actual": 0, "killed": false}
+		return {"actual": 0, "killed": false, "reduced": 0, "aura": 0}
 	var actual := amount
+	var reduced := 0   # 「抵消」掉的总伤害（荒野形态○ / guard / 守护光环），供日志展示
+	var aura := 0      # 其中由守护光环抵消的伤害（首伤-1），日志单独标注「光环抵消」
 	# 荒野形态：每个○抵消 1 点伤害；○耗尽自动解除形态
 	if target.has_status(UnitInstance.STATUS_BEAST):
 		var blocked := mini(target.charges, actual)
 		actual -= blocked
+		reduced += blocked
 		target.charges -= blocked
 		if target.charges <= 0:
 			target.remove_status(UnitInstance.STATUS_BEAST)
 	# 常规减伤（guard + 守护光环首伤-1）
 	var dr := Stats.damage_reduction(state, target)
-	actual = maxi(actual - dr["red"], 0)
-	if dr["aura_paladin"] != null:
-		target.damage_reduced_this_turn = true
-		# 卡面：「当回合结束时获得」——先记账，TurnManager 在充能阶段兑现
-		dr["aura_paladin"].pending_charges += 1
+	if dr["red"] > 0:
+		var before := actual
+		actual = maxi(actual - dr["red"], 0)
+		reduced += before - actual
+		if dr["aura_paladin"] != null:
+			aura = 1
+			target.damage_reduced_this_turn = true
+			# 卡面：「当回合结束时获得」——先记账，TurnManager 在充能阶段兑现
+			dr["aura_paladin"].pending_charges += 1
 	# 不屈龙魂（触发前）：伤害会把血量打到 <3 时，先把伤害截断在 hp=2（触发不屈、不吃致死一击）。
 	# 例：hp=3 受 3 点 → 只扣 1 点掉到 hp=2 并进入不屈，而非直接死到 0。
 	if target.has_trait(UnitData.TRAIT_UNYIELDING) \
@@ -248,8 +255,8 @@ static func deal_damage_ex(state: BattleState, target: UnitInstance, amount: int
 	_check_unyielding(target)
 	if not target.is_alive():
 		on_unit_death(state, target.id, owner)
-		return {"actual": actual, "killed": true}
-	return {"actual": actual, "killed": false}
+		return {"actual": actual, "killed": true, "reduced": reduced, "aura": aura}
+	return {"actual": actual, "killed": false, "reduced": reduced, "aura": aura}
 
 
 ## 不屈龙魂：❤<3 时进入不屈状态，立刻获得 2 个○（只触发一次）。
@@ -308,7 +315,7 @@ static func line_attack(attacker: UnitInstance, dir: Vector2i, state: BattleStat
 		# 魔力法球：贯穿命中的法师（存活且有○）进入待抵消响应
 		if not dmg["killed"] and t.has_trait(UnitData.TRAIT_ORB) and t.charges > 0 and dmg["actual"] > 0:
 			state.pending_block = {"unit_id": t.id, "damage": dmg["actual"]}
-		results.append({"target_id": t.id, "hits": hits, "killed": dmg["killed"]})
+		results.append({"target_id": t.id, "hits": hits, "actual": dmg["actual"], "reduced": dmg["reduced"], "aura": dmg["aura"], "killed": dmg["killed"]})
 	attacker.remove_status(UnitInstance.STATUS_INVISIBLE)  # 攻击解除隐匿
 	return {"dice": dice, "charges": charges, "results": results}
 
@@ -334,7 +341,7 @@ static func resolve_assigned(attacker: UnitInstance, defender: UnitInstance, sta
 		state.pending_block = {"unit_id": defender.id, "damage": dmg["actual"]}
 	if r["charges"] > 0:
 		state.gain_charge(attacker, r["charges"])
-	return {"hits": hits, "charges": r["charges"], "killed": dmg["killed"]}
+	return {"hits": hits, "actual": dmg["actual"], "reduced": dmg["reduced"], "aura": dmg["aura"], "charges": r["charges"], "killed": dmg["killed"]}
 
 
 ## 统一死亡结算：移除 + 击杀方主将 +1○（敌方才算）+ 引燃连锁。

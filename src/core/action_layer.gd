@@ -428,7 +428,7 @@ static func _do_attack(state: BattleState, tm: TurnManager, action: Dictionary, 
 		Rules.mark_attacked(u, target)
 		events.append({"type": "dice", "unit": u.id,
 			"dice": r["dice"], "hits": r["hits"], "charges": r["charges"]})
-		events.append({"type": "damaged", "target": target.id, "amount": r["hits"]})
+		events.append({"type": "damaged", "target": target.id, "amount": r["hits"], "actual": r["actual"], "reduced": r["reduced"], "aura": r["aura"]})
 		if r["charges"] > 0:
 			events.append({"type": "charged", "unit": u.id, "amount": r["charges"]})
 		# 势不可挡：命中后可以把目标推开一格
@@ -466,7 +466,7 @@ static func _do_pierce_attack(state: BattleState, tm: TurnManager, actor: UnitIn
 	events.append({"type": "dice", "unit": actor.id, "dice": r["dice"],
 		"hits": -1, "charges": r["charges"]})
 	for item in r["results"]:
-		events.append({"type": "damaged", "target": item["target_id"], "amount": item["hits"]})
+		events.append({"type": "damaged", "target": item["target_id"], "amount": item["hits"], "actual": item["actual"], "reduced": item["reduced"], "aura": item["aura"]})
 	_append_deaths(state, before, actor, events)
 	return ""
 
@@ -530,7 +530,7 @@ static func _do_rapid_attack(state: BattleState, tm: TurnManager, actor: UnitIns
 		var r: Dictionary = Rules.resolve_assigned(actor, t, state, slice)
 		events.append({"type": "dice", "unit": actor.id, "dice": slice,
 			"hits": r["hits"], "charges": r["charges"]})
-		events.append({"type": "damaged", "target": t.id, "amount": r["hits"]})
+		events.append({"type": "damaged", "target": t.id, "amount": r["hits"], "actual": r["actual"], "reduced": r["reduced"], "aura": r["aura"]})
 	_append_deaths(state, before, actor, events)
 	return ""
 

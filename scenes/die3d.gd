@@ -60,13 +60,14 @@ func _face_material(i: int) -> StandardMaterial3D:
 	return m
 
 
-## 让结果面朝上（世界 +Y）的最终旋转角（弧度）。
-## 用「面法线 → +Y」的轴角旋转算，避免手算 Euler 出错。
-func result_rotation(face: int) -> Vector3:
+## 让结果面朝向 target_dir（世界方向）的最终旋转角（弧度）。
+## 默认朝向相机（骰子在原点、相机在 (0,2.5,5) 方向），玩家看到的是结果面的正面，而非侧面颜色。
+## 用「面法线 → target_dir」的轴角旋转算，避免手算 Euler 出错。
+func result_rotation(face: int, target_dir: Vector3 = Vector3(0, 0.4472, 0.8944)) -> Vector3:
 	var n: Vector3 = FACE_NORMALS[clampi(face, 0, 5)]
-	var axis := n.cross(Vector3.UP)
+	var axis := n.cross(target_dir)
 	if axis.length() < 0.001:
-		return Vector3.ZERO if n.y > 0.0 else Vector3(PI, 0, 0)
+		return Vector3.ZERO if n.dot(target_dir) > 0.0 else Vector3(PI, 0, 0)
 	axis = axis.normalized()
-	var q := Quaternion(axis, n.angle_to(Vector3.UP))
+	var q := Quaternion(axis, n.angle_to(target_dir))
 	return q.get_euler()

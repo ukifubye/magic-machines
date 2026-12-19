@@ -83,11 +83,22 @@ static func describe(events: Array, names: Dictionary, owners: Dictionary = {}, 
 				else:
 					parts.append("%s 掷 %s" % [attacker, dice_bbcode(faces)])
 			"damaged":
-				var amt := int(ev["amount"])
-				if amt > 0:
-					parts.append("%s ♥-%d" % [_u(names, owners, viewer, ev["target"]), amt])
-				elif amt == 0:
-					parts.append("%s Miss" % _u(names, owners, viewer, ev["target"]))
+				var amt := int(ev["amount"])   # 原始命中数
+				var actual := int(ev.get("actual", amt))
+				var reduced := int(ev.get("reduced", 0))
+				var aura := int(ev.get("aura", 0))
+				var tname: String = _u(names, owners, viewer, ev["target"])
+				if amt == 0:
+					parts.append("%s Miss" % tname)
+				elif reduced > 0:
+					# 有减伤时说明白：攻击伤害 N、抵消（或光环抵消）M、实际扣血 K
+					var reduce_label: String = "光环抵消%d" % aura if aura > 0 else "抵消%d" % reduced
+					if actual > 0:
+						parts.append("%s 攻击伤害%d，%s，生命♥-%d" % [tname, amt, reduce_label, actual])
+					else:
+						parts.append("%s 攻击伤害%d，%s，生命不变" % [tname, amt, reduce_label])
+				else:
+					parts.append("%s ♥-%d" % [tname, actual])
 			"charged":
 				parts.append("%s ○+%d" % [_u(names, owners, viewer, ev["unit"]), int(ev["amount"])])
 			"pushed":
