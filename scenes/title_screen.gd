@@ -243,7 +243,7 @@ func _refresh_menu() -> void:
 		"mode":
 			_menu_box.add_child(_menu_button("人机模式", "", true, _on_mode_pick.bind("ai"), "res://assets/ui/icon_ai.png"))
 			_menu_box.add_child(_menu_button("热座模式", "", true, _on_mode_pick.bind("hotseat"), "res://assets/ui/icon_hotseat.png"))
-			_menu_box.add_child(_menu_button("联机模式", "大厅列表 · 快速匹配 · 房间码", true, _on_mode_pick.bind("online"), "res://assets/ui/icon_online.png"))
+			_menu_box.add_child(_menu_button("联机模式", "", true, _on_mode_pick.bind("online"), "res://assets/ui/icon_online.png"))
 			_menu_box.add_child(_menu_button("‹ 返回", "", true, _on_menu_back))
 		"race":
 			_menu_box.add_child(_race_row())
