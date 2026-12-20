@@ -1,5 +1,6 @@
 // 回合制游戏 WebSocket 中转服务器 —— 零游戏逻辑。
-// 职责仅五项：房间表 / 座位分配 / 动作序号单调 / 广播 / 历史补发（+ 部署同步 + 心跳保活）。
+// 职责：房间表 / 座位分配 / 动作序号单调 / 广播 / 历史补发（+ 部署同步 + 心跳保活
+//       + 大厅列表 + 快速匹配 + 一次性昵称）。
 // 不校验、不模拟、不存档 —— 两端客户端各自确定性重放同一份动作日志。
 //
 // 用法:
@@ -14,8 +15,10 @@ import { WebSocketServer } from "ws";
 const PORT = Number(process.argv[2] || process.env.PORT || 8080);
 const HEARTBEAT_MS = 30 * 1000;   // 30s 心跳，清死连接
 const ROOM_TTL_MS = 60 * 60 * 1000; // 空房间 1 小时后回收
+const NAME_MAX = 20;              // 昵称最长字符数
 
-const rooms = new Map(); // code -> { seats, seq, log, deploys, seed, last_active }
+const rooms = new Map(); // code -> { seats, seq, log, deploys, seed, last_active, name, nicknames, status, created_at }
+const matchQueue = [];   // 快速匹配队列：{ ws, name }
 
 function newRoom(code) {
   return {
@@ -25,7 +28,18 @@ function newRoom(code) {
     deploys: [null, null], // 两端各自的部署信息（sides）
     seed: Math.floor(Math.random() * 1e9), // 两端共用同一个种子
     last_active: Date.now(),
+    name: "",             // 房间名 = 创建者昵称（大厅列表展示；匹配房 = "A vs B"）
+    nicknames: [null, null], // 双方昵称（座位对应），横幅 / 大厅展示用
+    status: "waiting",    // waiting（可加入，出现在大厅） / playing（双方 ready 后，退出大厅）
+    created_at: Date.now(),
   };
+}
+
+// 昵称清洗：去控制字符、trim、截断到 NAME_MAX；空串返回 ""（调用方据此报 name_required）。
+function sanitizeName(raw) {
+  if (typeof raw !== "string") return "";
+  const s = raw.replace(/[\u0000-\u001f\u007f]/g, "").trim().slice(0, NAME_MAX);
+  return s;
 }
 
 function send(ws, obj) {
@@ -34,6 +48,35 @@ function send(ws, obj) {
 
 function broadcast(room, obj, except) {
   for (const ws of room.seats) if (ws && ws !== except) send(ws, obj);
+}
+
+function genCode() {
+  let code;
+  do { code = String(Math.floor(Math.random() * 900000) + 100000); } while (rooms.has(code));
+  return code;
+}
+
+// 尝试从匹配队列配对：队首两个「活连接」配对开新房，通知双方。
+function tryMatch() {
+  while (matchQueue.length && matchQueue[0].ws.readyState !== 1) matchQueue.shift();
+  if (matchQueue.length < 2) return;
+  const p1 = matchQueue.shift();
+  const p2 = matchQueue.shift();
+
+  const code = genCode();
+  const room = newRoom(code);
+  room.name = `${p1.name} vs ${p2.name}`;
+  room.nicknames[0] = p1.name;
+  room.nicknames[1] = p2.name;
+  rooms.set(code, room);
+  room.seats[0] = p1.ws;
+  room.seats[1] = p2.ws;
+  room.last_active = Date.now();
+  p1.ws.meta = { room: code, seat: 0, playerId: 1, nickname: p1.name };
+  p2.ws.meta = { room: code, seat: 1, playerId: 2, nickname: p2.name };
+
+  send(p1.ws, { t: "matched", room: code, seat: 0, playerId: 1, seed: room.seed, opponent: p2.name, log: room.log, deploys: room.deploys });
+  send(p2.ws, { t: "matched", room: code, seat: 1, playerId: 2, seed: room.seed, opponent: p1.name, log: room.log, deploys: room.deploys });
 }
 
 const wss = new WebSocketServer({ port: PORT });
@@ -48,18 +91,22 @@ wss.on("connection", (ws) => {
     try { msg = JSON.parse(raw); } catch { return; }
     if (!msg || typeof msg.t !== "string") return;
 
-    // --- 创建房间（生成 6 位纯数字房间码，创建者坐 seat 0）---
+    // --- 创建房间（6 位纯数字房间码，创建者坐 seat 0，昵称即房间名）---
     if (msg.t === "create") {
-      let code;
-      do { code = String(Math.floor(Math.random() * 900000) + 100000); } while (rooms.has(code));
+      const name = sanitizeName(msg.name);
+      if (name === "") return send(ws, { t: "error", reason: "name_required" });
+      const code = genCode();
       const room = newRoom(code);
+      room.name = name;
+      room.nicknames[0] = name;
       rooms.set(code, room);
       room.seats[0] = ws;
       room.last_active = Date.now();
-      ws.meta = { room: code, seat: 0, playerId: 1 };
+      ws.meta = { room: code, seat: 0, playerId: 1, nickname: name };
       send(ws, {
         t: "created",
         room: code,
+        name,
         playerId: 1,
         seat: 0,
         seed: room.seed,
@@ -69,19 +116,22 @@ wss.on("connection", (ws) => {
       return;
     }
 
-    // --- 加入房间（6 位纯数字房间码，房间必须已存在）---
+    // --- 加入房间（6 位纯数字房间码；重连 / 朋友约战随时可加，不校验 status）---
     if (msg.t === "join") {
       const code = String(msg.room || "").replace(/\D/g, "").slice(0, 6);
       if (code.length < 6) return send(ws, { t: "error", reason: "room_required" });
+      const name = sanitizeName(msg.name);
+      if (name === "") return send(ws, { t: "error", reason: "name_required" });
 
-      let room = rooms.get(code);
+      const room = rooms.get(code);
       if (!room) return send(ws, { t: "error", reason: "room_not_found" });
       const seat = room.seats.indexOf(null);
       if (seat === -1) return send(ws, { t: "error", reason: "room_full" });
 
       room.seats[seat] = ws;
+      room.nicknames[seat] = name;
       room.last_active = Date.now();
-      ws.meta = { room: code, seat, playerId: seat + 1 };
+      ws.meta = { room: code, seat, playerId: seat + 1, nickname: name };
 
       // seat 包带 seed + 完整动作日志 + 已到的部署：重连的客户端靠它快速追到当前局面
       send(ws, {
@@ -91,9 +141,45 @@ wss.on("connection", (ws) => {
         seed: room.seed,
         log: room.log,
         deploys: room.deploys,
+        opponent: room.nicknames[1 - seat],
       });
       broadcast(room, { t: "peer_joined", playerId: ws.meta.playerId }, ws);
       return;
+    }
+
+    // --- 大厅列表：列出所有可加入（waiting 且有空位）的房间 ---
+    if (msg.t === "list") {
+      const out = [];
+      const now = Date.now();
+      for (const [code, room] of rooms) {
+        if (room.status !== "waiting") continue;
+        if (room.seats.indexOf(null) === -1) continue;
+        out.push({
+          code,
+          name: room.name || code,
+          waiting_for: Math.floor((now - room.created_at) / 1000),
+        });
+      }
+      // Map 遍历顺序即插入顺序 = 创建顺序，无需再排
+      return send(ws, { t: "rooms", rooms: out });
+    }
+
+    // --- 快速匹配：进队列（攒够 2 人自动配对开新房）---
+    if (msg.t === "match") {
+      const name = sanitizeName(msg.name);
+      if (name === "") return send(ws, { t: "error", reason: "name_required" });
+      if (matchQueue.some((e) => e.ws === ws)) return; // 已在队列，忽略重复
+      matchQueue.push({ ws, name });
+      send(ws, { t: "matching" });
+      tryMatch();
+      return;
+    }
+
+    // --- 取消匹配 ---
+    if (msg.t === "match_cancel") {
+      const idx = matchQueue.findIndex((e) => e.ws === ws);
+      if (idx !== -1) matchQueue.splice(idx, 1);
+      return send(ws, { t: "match_cancelled" });
     }
 
     if (!ws.meta) return;
@@ -116,12 +202,18 @@ wss.on("connection", (ws) => {
     // --- 准备就绪（附部署信息，不进动作日志，两端到齐后各自开局）---
     if (msg.t === "ready") {
       room.deploys[ws.meta.seat] = msg.sides;
+      // 双方都 ready → 房间进入 playing，退出大厅列表
+      if (room.deploys[0] != null && room.deploys[1] != null) room.status = "playing";
       broadcast(room, { t: "ready", from: ws.meta.playerId, sides: msg.sides }, null);
       return;
     }
   });
 
   ws.on("close", () => {
+    // 若在匹配队列里，移除（避免把死连接配给活玩家）
+    const qi = matchQueue.findIndex((e) => e.ws === ws);
+    if (qi !== -1) matchQueue.splice(qi, 1);
+
     const m = ws.meta;
     if (!m) return;
     const room = rooms.get(m.room);

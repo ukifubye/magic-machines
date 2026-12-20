@@ -278,6 +278,12 @@ var _net_status: Label = null            # 联机大厅内的状态提示
 var _net_banner: Label = null            # 部署/战斗阶段的联机状态横幅（房间码/等待对方）
 var _net_code_input: LineEdit = null
 var _net_reconnecting := false           # 断线后是否正在自动重连
+var _net_name_input: LineEdit = null     # 昵称输入（一次性，创建房间时作为房间名）
+var _net_room_list: VBoxContainer = null # 大厅房间列表容器
+var _net_rooms: Array = []               # 最近一次 list 返回的房间摘要
+var _net_matching := false               # 是否正在匹配队列中
+var _net_room_name := ""                 # 房间名 / 对手昵称（横幅显示）
+var _net_match_btn: Button = null        # 快速匹配按钮（匹配中切换为「取消匹配」）
 
 
 func _ready() -> void:
@@ -2294,13 +2300,18 @@ func _net_show_lobby() -> void:
 	_net_deploys = [null, null]
 	_net_room_code = ""
 	_net_my_seat = 0
+	_net_matching = false
+	_net_room_name = ""
 	if _net_panel == null:
 		_build_net_panel()
-	_net_status.text = "创建房间，或输入对方的房间码加入。"
+	_net_status.text = "输入昵称，创建房间、快速匹配，或加入公开房间。"
 	_net_code_input.text = ""
+	if _net_match_btn != null:
+		_net_match_btn.text = "快速匹配"
 	_net_panel.visible = true
 	if _net_banner != null:
 		_net_banner.visible = false
+	_net_refresh_rooms()   # 进大厅自动刷新公开房间列表
 
 
 ## 构建联机大厅面板（独立浮层，浮在标题背景之上）。
@@ -2313,7 +2324,7 @@ func _build_net_panel() -> void:
 	_net_panel.set_anchors_preset(Control.PRESET_CENTER)
 	_net_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	_net_panel.grow_vertical = Control.GROW_DIRECTION_BOTH
-	_net_panel.custom_minimum_size = Vector2(400, 0)
+	_net_panel.custom_minimum_size = Vector2(460, 0)
 	_net_panel.add_theme_stylebox_override("panel", _sb_card(_accent(), 0.97, 0.6, 18.0))
 	layer.add_child(_net_panel)
 
@@ -2324,15 +2335,50 @@ func _build_net_panel() -> void:
 	v.add_child(_make_label("联机对战", 26, TITLE_TEXT))
 	_net_status = _make_label("", 15, TITLE_TEXT_DIM, false)
 	_net_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_net_status.custom_minimum_size = Vector2(360, 0)
+	_net_status.custom_minimum_size = Vector2(420, 0)
 	v.add_child(_net_status)
+
+	# 一次性昵称：创建房间时作为房间名
+	_net_name_input = LineEdit.new()
+	_net_name_input.custom_minimum_size = Vector2(0, 44)
+	_net_name_input.placeholder_text = "你的昵称（创建房间时会作为房间名）"
+	_net_name_input.max_length = 20
+	v.add_child(_net_name_input)
 
 	var create_btn := _make_accent_button("创建房间")
 	create_btn.pressed.connect(_net_create_room)
 	v.add_child(create_btn)
 
+	v.add_child(_make_divider("或快速匹配"))
+
+	_net_match_btn = _make_accent_button("快速匹配")
+	_net_match_btn.pressed.connect(_net_match)
+	v.add_child(_net_match_btn)
+
 	v.add_child(_make_divider("或加入房间"))
 
+	# 公开房间列表（可滚动）
+	var list_head := HBoxContainer.new()
+	list_head.add_theme_constant_override("separation", 8)
+	v.add_child(list_head)
+	var list_title := _make_label("公开房间", 15, TITLE_TEXT_DIM, false)
+	list_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	list_head.add_child(list_title)
+	var refresh_btn := _make_ghost_button("刷新")
+	refresh_btn.custom_minimum_size = Vector2(80, 40)
+	refresh_btn.pressed.connect(_net_refresh_rooms)
+	list_head.add_child(refresh_btn)
+
+	var scroll := ScrollContainer.new()
+	scroll.custom_minimum_size = Vector2(0, 120)
+	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	v.add_child(scroll)
+	_net_room_list = VBoxContainer.new()
+	_net_room_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_net_room_list.add_theme_constant_override("separation", 6)
+	scroll.add_child(_net_room_list)
+
+	# 房间码加入
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 8)
 	v.add_child(row)
@@ -2352,26 +2398,149 @@ func _build_net_panel() -> void:
 	v.add_child(back_btn)
 
 
-## 创建房间：连服务器 → send_create。
+## 取大厅输入的昵称（空则返回兜底名）。
+func _net_nickname() -> String:
+	var n := ""
+	if _net_name_input != null:
+		n = _net_name_input.text.strip_edges()
+	if n == "":
+		n = "玩家" + str(_net_my_seat + 1)
+	return n
+
+
+## 创建房间：连服务器 → send_create(昵称作房间名)。
 func _net_create_room() -> void:
+	if _net_name_input != null and _net_name_input.text.strip_edges() == "":
+		_net_status.text = "请先输入昵称（会作为房间名）。"
+		return
 	_net_status.text = "正在连接服务器…"
+	if _net != null:
+		_net.close()   # 关闭大厅 list 用的旧连接，避免泄漏
 	_net = _make_net_client()
 	_net.created_received.connect(_on_net_created)
 	_net.connect_to(NET_SERVER_URL, "")
-	_net.send_create()
+	_net.send_create(_net_nickname())
 
 
-## 加入房间：连服务器 → send_join(输入码)。
-func _net_join_room() -> void:
-	var code := _net_code_input.text.strip_edges()
+## 加入房间：连服务器 → send_join(输入码)。code 参数供「房间列表点选」复用。
+func _net_join_room(code: String = "") -> void:
+	if code == "":
+		code = _net_code_input.text.strip_edges()
 	if code.length() != 6 or not code.is_valid_int():
 		_net_status.text = "请输入 6 位数字房间码。"
 		return
 	_net_room_code = code
 	_net_status.text = "正在连接服务器…"
+	if _net != null:
+		_net.close()   # 关闭大厅 list 用的旧连接，避免泄漏
 	_net = _make_net_client()
 	_net.connect_to(NET_SERVER_URL, code)
-	_net.send_join()
+	_net.send_join(_net_nickname())
+
+
+## 刷新公开房间列表：连服务器（若未连）→ send_list。
+func _net_refresh_rooms() -> void:
+	if _net == null:
+		_net = _make_net_client()
+		_net.connect_to(NET_SERVER_URL, "")
+	_net_status.text = "正在刷新房间列表…"
+	_net.send_list()
+
+
+## 收到 rooms 回包：重建房间列表。
+func _on_net_rooms(rooms: Array) -> void:
+	_net_rooms = rooms
+	for c in _net_room_list.get_children():
+		c.queue_free()
+	if rooms.is_empty():
+		_net_room_list.add_child(_make_label("暂无公开房间，点「创建房间」开一局。", 13, TITLE_TEXT_DIM, false))
+		_net_status.text = "暂无公开房间。"
+	else:
+		_net_status.text = "共 %d 个公开房间，点「加入」进入。" % rooms.size()
+		for room in rooms:
+			_net_add_room_row(room)
+
+
+## 房间列表一行：房间名（创建者昵称）+ 等待时长 + 加入按钮。
+func _net_add_room_row(room: Dictionary) -> void:
+	var code := str(room.get("code", ""))
+	var name := str(room.get("name", code))
+	var wait := int(room.get("waiting_for", 0))
+	var wait_txt := "刚刚"
+	if wait >= 60:
+		wait_txt = "%d 分钟" % (wait / 60)
+	elif wait > 0:
+		wait_txt = "%d 秒" % wait
+
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 8)
+	_net_room_list.add_child(row)
+
+	var name_label := _make_label("%s · 房间 %s" % [name, code], 14, TITLE_TEXT, false)
+	name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(name_label)
+
+	var wait_label := _make_label(wait_txt, 13, TITLE_TEXT_DIM, false)
+	row.add_child(wait_label)
+
+	var join_btn := _make_ghost_button("加入")
+	join_btn.custom_minimum_size = Vector2(64, 36)
+	join_btn.pressed.connect(_net_join_room.bind(code))
+	row.add_child(join_btn)
+
+
+## 快速匹配：连服务器 → send_match(昵称)；已匹配中则取消。
+func _net_match() -> void:
+	if _net_matching:
+		_net_match_cancel()
+		return
+	if _net_name_input != null and _net_name_input.text.strip_edges() == "":
+		_net_status.text = "请先输入昵称。"
+		return
+	if _net == null:
+		_net = _make_net_client()
+		_net.connect_to(NET_SERVER_URL, "")
+	_net_status.text = "正在匹配…"
+	_net.send_match(_net_nickname())
+
+
+## 取消匹配。
+func _net_match_cancel() -> void:
+	if _net != null:
+		_net.send_match_cancel()
+	_net_matching = false
+	if _net_match_btn != null:
+		_net_match_btn.text = "快速匹配"
+	_net_status.text = "已取消匹配。"
+
+
+func _on_net_matching() -> void:
+	_net_matching = true
+	if _net_match_btn != null:
+		_net_match_btn.text = "取消匹配"
+	_net_status.text = "已进入匹配队列，正在寻找对手…"
+
+
+func _on_net_match_cancelled() -> void:
+	_net_matching = false
+	if _net_match_btn != null:
+		_net_match_btn.text = "快速匹配"
+	_net_status.text = "已取消匹配。"
+
+
+## 匹配成功：记录房间/座位/种子/对手，进入部署（与 join 成功同路径）。
+func _on_net_matched(info: Dictionary) -> void:
+	_net_matching = false
+	if _net_match_btn != null:
+		_net_match_btn.text = "快速匹配"
+	_net_room_code = str(info.get("room", ""))
+	_net_seed = int(info.get("seed", 0))
+	_net_my_seat = int(info.get("seat", 0))
+	_net_room_name = str(info.get("opponent", ""))
+	_net_apply_deploys(info.get("deploys", [null, null]))
+	_net_panel.visible = false
+	_net_enter_deploy()
+	_net_update_banner()
 
 
 ## 建一个联好信号的 NetClient。
@@ -2383,12 +2552,17 @@ func _make_net_client() -> NetClient:
 	c.peer_left.connect(_on_net_peer_left)
 	c.error_received.connect(_on_net_error)
 	c.connection_closed.connect(_on_net_closed)
+	c.rooms_received.connect(_on_net_rooms)
+	c.matched_received.connect(_on_net_matched)
+	c.matching_received.connect(_on_net_matching)
+	c.match_cancelled_received.connect(_on_net_match_cancelled)
 	return c
 
 
 ## 收到 created：记录房间码/座位/种子，进入部署，等对方加入。
 func _on_net_created(info: Dictionary) -> void:
 	_net_room_code = str(info.get("room", ""))
+	_net_room_name = str(info.get("name", ""))
 	_net_seed = int(info.get("seed", 0))
 	_net_my_seat = int(info.get("seat", 0))
 	_net_panel.visible = false
@@ -2400,6 +2574,7 @@ func _on_net_created(info: Dictionary) -> void:
 func _on_net_seat(info: Dictionary) -> void:
 	_net_seed = int(info.get("seed", 0))
 	_net_my_seat = int(info.get("seat", 0))
+	_net_room_name = str(info.get("opponent", ""))
 	_net_apply_deploys(info.get("deploys", [null, null]))
 	if _net_reconnecting:
 		_net_reconnecting = false
@@ -2597,7 +2772,11 @@ func _net_update_banner() -> void:
 	_net_banner.visible = true
 	var me_ready := _net_deploys[_net_my_seat] != null
 	var peer_ready := _net_deploys[1 - _net_my_seat] != null
-	var msg := "房间 %s · " % _net_room_code
+	var msg := ""
+	if _net_room_name != "":
+		msg = "房间 %s（%s）· " % [_net_room_code, _net_room_name]
+	else:
+		msg = "房间 %s · " % _net_room_code
 	if _net_state == "battle":
 		msg += "对局中"
 	elif me_ready and not peer_ready:
@@ -2618,6 +2797,8 @@ func _net_leave() -> void:
 		_net = null
 	_net_state = ""
 	_net_ready = false
+	_net_matching = false
+	_net_room_name = ""
 	_net_deploys = [null, null]
 	if _net_panel != null:
 		_net_panel.visible = false

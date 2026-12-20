@@ -53,7 +53,7 @@ func _run() -> void:
 	var a := NetClient.new()
 	a.connect_to("ws://localhost:18080", "")
 	a.created_received.connect(func(info: Dictionary): box["created"] = info)
-	a.send_create()
+	a.send_create("甲")
 	for i in 300:
 		a.poll()
 		await process_frame
@@ -65,7 +65,7 @@ func _run() -> void:
 	var b := NetClient.new()
 	b.connect_to("ws://localhost:18080", room)
 	b.seat_received.connect(func(info: Dictionary): box["seat_b"] = info)
-	b.send_join()
+	b.send_join("乙")
 	for i in 300:
 		a.poll()
 		b.poll()
@@ -114,7 +114,7 @@ func _run() -> void:
 	b2.seat_received.connect(func(info: Dictionary): box["seat_b2"] = info)
 	b2.error_received.connect(func(reason: String): box["b2_error"] = reason)
 	b2.connection_closed.connect(func(): box["b2_closed"] = true)
-	b2.send_join()
+	b2.send_join("乙")
 	for i in 300:
 		a.poll()
 		b2.poll()

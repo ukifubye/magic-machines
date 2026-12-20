@@ -40,7 +40,7 @@ func _run() -> void:
 	var a := NetClient.new()
 	a.connect_to("ws://localhost:18080", "")
 	a.created_received.connect(func(info: Dictionary): box["created"] = info)
-	a.send_create()
+	a.send_create("测试A")
 	for i in 300:
 		a.poll()
 		await process_frame
@@ -55,7 +55,7 @@ func _run() -> void:
 	var b := NetClient.new()
 	b.connect_to("ws://localhost:18080", room_code)
 	b.seat_received.connect(func(info: Dictionary): box["seat_b"] = info)
-	b.send_join()
+	b.send_join("测试B")
 	for i in 300:
 		a.poll()
 		b.poll()
