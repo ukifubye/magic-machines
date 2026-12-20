@@ -390,6 +390,8 @@ hover 水晶展开主菜单（新建/载入/设置/退出）：
 
 **冷编译修复**：消除 5 处 class_name 自引用（`Game.new`×3、`BattleState.new`、`UnitInstance.new`），改用 `load("res://...")`，无 `.godot` 缓存时也能冷编译通过（CI / 新 clone 不再踩坑）。
 
+**固定伤害/贯穿攻击的伤害日志修复**：践踏 / 震地波（固定伤害、不掷骰）与双管齐下（贯穿攻击）之前把伤害明细丢在规则层，被光环/减伤完全抵消时（血量差=0）日志整片空白——「踩过圣武士没显示」的根因。现改用 `deal_damage_ex` 收集 `actual`/`reduced`/`aura`，`_do_skill` 补拼 `damaged` 事件，完整显示「攻击伤害N，光环抵消M，生命不变」。
+
 **测试**：新增 `test_net.gd`（10 项）、`test_net_play.gd`（15 项）、`test_net_reconnect.gd`（6 项）；全量 26 套全绿。
 
 ## 关键迭代与架构决策
