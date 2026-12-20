@@ -607,6 +607,14 @@ static func _do_skill(state: BattleState, tm: TurnManager, action: Dictionary, e
 		for atk in atks:
 			events.append({"type": "dice", "unit": int(atk.get("unit", u.id)), "dice": atk.get("dice", []), "hits": int(atk.get("hits", 0)), "charges": int(atk.get("charges", 0))})
 			events.append({"type": "damaged", "target": int(atk.get("target", -1)), "amount": int(atk.get("hits", 0)), "actual": int(atk.get("actual", 0)), "reduced": int(atk.get("reduced", 0)), "aura": int(atk.get("aura", 0))})
+		# 固定伤害型技能（践踏 / 震地波等，不掷骰、直接 deal_damage）：把每个受击单位的伤害明细补成 damaged 事件
+		for dmg in res.get("damages", []):
+			events.append({"type": "damaged", "target": int(dmg.get("target", -1)), "amount": int(dmg.get("amount", 0)), "actual": int(dmg.get("actual", 0)), "reduced": int(dmg.get("reduced", 0)), "aura": int(dmg.get("aura", 0))})
+		# 贯穿攻击型技能（双管齐下等，一次掷骰命中一条线上的多个单位）：每方向拼一次 dice + 每个受击单位一个 damaged
+		for la in res.get("line_attacks", []):
+			events.append({"type": "dice", "unit": u.id, "dice": la.get("dice", []), "hits": 0, "charges": int(la.get("charges", 0))})
+			for r in la.get("results", []):
+				events.append({"type": "damaged", "target": int(r.get("target_id", -1)), "amount": int(r.get("hits", 0)), "actual": int(r.get("actual", 0)), "reduced": int(r.get("reduced", 0)), "aura": int(r.get("aura", 0))})
 	if not skill_free:
 		tm.spend_action_points(cost)
 		state.mark_shared_paid(actor.owner, sgroup, "skill")

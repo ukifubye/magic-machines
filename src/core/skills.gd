@@ -206,11 +206,13 @@ static func _treant_quake(unit: UnitInstance, state: BattleState, args: Dictiona
 	if not has_neighbour:
 		return {"ok": false, "error": "相邻没有单位"}   # 无效果不计费（rules.md #19）
 	var affected := 0
+	var damages: Array = []
 	for nb in HexGrid.neighbours(unit.position):
 		var t: UnitInstance = state.get_unit_at(nb)
 		if t == null:
 			continue
-		Rules.deal_damage(state, t, 1, unit.owner)
+		var dmg: Dictionary = Rules.deal_damage_ex(state, t, 1, unit.owner)
+		damages.append({"target": t.id, "amount": 1, "actual": dmg["actual"], "reduced": dmg["reduced"], "aura": dmg["aura"]})
 		if t.is_alive():
 			_knockback(unit, t, state)
 			# 友军与施放者同 owner，会在本回合结束多结算一次 → duration +1 补偿
@@ -219,7 +221,7 @@ static func _treant_quake(unit: UnitInstance, state: BattleState, args: Dictiona
 		if t.owner != unit.owner:
 			affected += 1
 	_add_charge(unit, affected)
-	return {"ok": true, "affected": affected}
+	return {"ok": true, "affected": affected, "damages": damages}
 
 
 ## 生命回复会不会产生效果。满血且没有流血/中毒时是空转——
@@ -305,12 +307,14 @@ static func _trex_trample(unit: UnitInstance, state: BattleState, args: Dictiona
 		return {"ok": false, "error": "距离超出移速"}
 	if state.has_unit_at(dest):
 		return {"ok": false, "error": "终点被占"}
+	var damages: Array = []
 	for c in HexGrid.cells_between(unit.position, dest):
 		var t: UnitInstance = state.get_unit_at(c)
 		if t != null:
-			Rules.deal_damage(state, t, 1, unit.owner)
+			var dmg: Dictionary = Rules.deal_damage_ex(state, t, 1, unit.owner)
+			damages.append({"target": t.id, "amount": 1, "actual": dmg["actual"], "reduced": dmg["reduced"], "aura": dmg["aura"]})
 	state.move_unit(unit.id, dest)
-	return {"ok": true}
+	return {"ok": true, "damages": damages}
 
 
 ## 燃烧弹：本回合攻击命中目标及相邻敌方额外 +1 火伤（自我增益）。
@@ -360,9 +364,9 @@ static func _pterosaur_double(unit: UnitInstance, state: BattleState, args: Dict
 	# 两条直线上都没有单位 = 空挥：不生效、不计费（rules.md #19）
 	if not _line_has_unit(unit, dir1, state) and not _line_has_unit(unit, dir2, state):
 		return {"ok": false, "error": "直线上没有目标"}
-	Rules.line_attack(unit, dir1, state)
-	Rules.line_attack(unit, dir2, state)
-	return {"ok": true}
+	var la1: Dictionary = Rules.line_attack(unit, dir1, state)
+	var la2: Dictionary = Rules.line_attack(unit, dir2, state)
+	return {"ok": true, "line_attacks": [la1, la2]}
 
 
 ## 从 unit 沿 dir 在有效射程内是否有任何单位。
