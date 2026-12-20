@@ -14,6 +14,7 @@ magicmachines.kiidschool.cn {
     # 游戏网页版静态文件（Caddy 自动处理 .wasm MIME、HTTPS 证书、HTTP→HTTPS 301）
     handle {
         root * /opt/magic-machines/web
+        encode gzip
         file_server
     }
 }
