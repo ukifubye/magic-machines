@@ -289,6 +289,25 @@ var _net_matching := false               # 是否正在匹配队列中
 var _net_room_name := ""                 # 房间名 / 对手昵称（横幅显示）
 var _net_match_btn: Button = null        # 快速匹配按钮（匹配中切换为「取消匹配」）
 
+# ── 新手教程（引导关卡）
+var _tut_active := false                 # 是否在教程中
+var _tut_step := 0                       # 当前步骤索引
+var _tut_panel: PanelContainer = null    # 教程提示面板
+var _tut_text: Label = null              # 教程文案
+var _tut_skip: Button = null             # 「跳过教程」按钮
+var _tut_next: Button = null             # 「开始战斗 / 下一步」按钮（intro/deploy 步用）
+
+## 教程步骤：每步一个 action 字段，对应要求玩家执行的动作。
+## intro/deploy 是引导步（等玩家点按钮）；move/attack/skill/end_turn 是操作步（等玩家执行动作）；free 自由发挥。
+const TUT_STEPS := [
+	{"id": "intro", "action": "intro", "text": "欢迎来到「机械魔法战棋」！\n你的目标只有一个：先消灭敌方主将（金色底座那个）。\n先摆好部队，点「开始战斗」。"},
+	{"id": "deploy", "action": "deploy", "text": "这是你的部队，已在默认位置摆好。\n点「开始战斗」进入战场。"},
+	{"id": "move", "action": "move", "text": "点击选中一个你的单位，\n再点它脚下的绿色格子移动过去。"},
+	{"id": "attack", "action": "attack", "text": "选中单位后，红格是它的攻击范围。\n移动到能打到敌人的位置，点红色敌人攻击。"},
+	{"id": "end_turn", "action": "end_turn", "text": "行动点用完或打完了，点【结束回合】\n轮到对手行动。"},
+	{"id": "free", "action": "free", "text": "现在轮到你自由发挥！\n消灭敌方主将就获胜。（对手会放水，别慌）"},
+]
+
 
 func _ready() -> void:
 	_ui_font = _load_cjk_font()
@@ -320,6 +339,7 @@ func _ready() -> void:
 	_title.quit_requested.connect(_on_quit)
 	_title.settings_requested.connect(_open_settings)
 	_title.load_requested.connect(_open_load_panel)
+	_title.tutorial_requested.connect(_start_tutorial)
 	_show_title()
 	_load_settings()
 
@@ -2811,6 +2831,151 @@ func _net_leave() -> void:
 	_show_title()
 
 
+# ---------------------------------------------------------------- 新手教程
+
+## 启动教程：固定机械龙族，对手 AI 放水，进入部署后逐步引导。
+func _start_tutorial() -> void:
+	_tut_active = true
+	_tut_step = 0
+	_my_race = UnitData.RACE_DRAGON
+	_game_mode = "tutorial"
+	_ai_enabled = true
+	_enemy_race_override = ""
+	_title.layer.visible = false
+	_title.reset_menu()
+	if _menu_panel != null:
+		_menu_panel.visible = false
+	_hud_root.visible = true
+	_start_new_game()
+	_build_tut_panel()
+	_tut_update()
+
+
+## 构建教程提示面板（底部横幅：文案 + 下一步/跳过按钮）。
+func _build_tut_panel() -> void:
+	if _tut_panel != null:
+		return
+	var layer := CanvasLayer.new()
+	layer.layer = 9
+	add_child(layer)
+	_tut_panel = PanelContainer.new()
+	_tut_panel.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	_tut_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_tut_panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	_tut_panel.offset_left = 80.0
+	_tut_panel.offset_right = -80.0
+	_tut_panel.offset_top = -150.0
+	_tut_panel.offset_bottom = -16.0
+	_tut_panel.add_theme_stylebox_override("panel", _sb_card(_accent(), 0.97, 0.72, 14.0))
+	layer.add_child(_tut_panel)
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 16)
+	_tut_panel.add_child(h)
+	_tut_text = _make_label("", 16, TITLE_TEXT, false)
+	_tut_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_tut_text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_tut_text.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	h.add_child(_tut_text)
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 8)
+	col.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	h.add_child(col)
+	_tut_next = _make_accent_button("开始战斗")
+	_tut_next.custom_minimum_size = Vector2(120, 44)
+	_tut_next.pressed.connect(_tut_on_next)
+	col.add_child(_tut_next)
+	_tut_skip = _make_ghost_button("跳过教程")
+	_tut_skip.custom_minimum_size = Vector2(120, 36)
+	_tut_skip.pressed.connect(_tut_skip_now)
+	col.add_child(_tut_skip)
+
+
+## 刷新教程面板：文案 + 「下一步」按钮显隐。
+func _tut_update() -> void:
+	if not _tut_active or _tut_panel == null:
+		return
+	_tut_panel.visible = true
+	var action := str(TUT_STEPS[_tut_step].get("action", ""))
+	_tut_text.text = str(TUT_STEPS[_tut_step].get("text", ""))
+	# 引导步（intro/deploy）显示按钮，等玩家点；操作步（move/attack/end_turn）隐藏按钮，等玩家执行动作自动推进
+	_tut_next.visible = action == "intro" or action == "deploy"
+	_tut_next.text = "开始战斗" if action == "deploy" else "开始"
+	_tut_skip.visible = true
+
+
+## intro/deploy 步的「开始/下一步」按钮。
+func _tut_on_next() -> void:
+	if not _tut_active:
+		return
+	var action := str(TUT_STEPS[_tut_step].get("action", ""))
+	if action == "deploy":
+		_begin_battle()   # 与正常开局同入口
+	_tut_advance()
+
+
+## 推进到下一步（到末尾则结束教程）。
+func _tut_advance() -> void:
+	if not _tut_active:
+		return
+	_tut_step += 1
+	if _tut_step >= TUT_STEPS.size():
+		_tut_end()
+		return
+	_tut_update()
+
+
+## 玩家动作成功应用后调用：若正是本步骤要求的动作，推进。
+func _tut_check_action(action_type: String) -> void:
+	if not _tut_active or _tut_step < 0 or _tut_step >= TUT_STEPS.size():
+		return
+	if str(TUT_STEPS[_tut_step].get("action", "")) == action_type:
+		_tut_advance()
+
+
+## 教程中：当前动作是否被允许（操作步只放行本步骤要求的动作）。
+func _tut_allow(action_type: String) -> bool:
+	if not _tut_active or _tut_step < 0 or _tut_step >= TUT_STEPS.size():
+		return true
+	var action := str(TUT_STEPS[_tut_step].get("action", ""))
+	match action:
+		"move":
+			return action_type == "move"
+		"attack":
+			return action_type == "move" or action_type == "attack"
+		"end_turn":
+			return action_type == "end_turn"
+		_:
+			return true   # intro / deploy / free 不限制
+
+
+## 操作被教程锁定时，给一句提醒（只写日志，不打断）。
+func _tut_hint_locked() -> void:
+	if not _tut_active or _tut_step < 0 or _tut_step >= TUT_STEPS.size():
+		return
+	_log(str(TUT_STEPS[_tut_step].get("text", "")).split("\n")[0])
+
+
+## 教程放水 AI：对手只结束回合（不移动不攻击），保证新手第一局必赢。
+func _tut_ai_action() -> Dictionary:
+	return {"type": "end_turn"}
+
+
+## 跳过教程：关面板、清标志，AI 恢复正常（若已在战斗）。
+func _tut_skip_now() -> void:
+	var was_battle := _phase == PHASE_BATTLE
+	_tut_end()
+	if was_battle:
+		_log("已跳过教程，现在是正常对战。")
+
+
+## 结束教程：隐藏面板、清标志、清状态。
+func _tut_end() -> void:
+	_tut_active = false
+	_tut_step = 0
+	if _tut_panel != null:
+		_tut_panel.visible = false
+
+
 func _show_title() -> void:
 	if _game != null and not _game.state.game_over:
 		_save_game()         # 从战斗中返回：先存盘，方便「载入游戏」接着打
@@ -3689,6 +3854,9 @@ func _on_cell(cell: Vector2i) -> void:
 
 	# ② 点可走格 → 移动
 	if _selected >= 0 and _in_list(_selection_cache.get("move_cells", []), cell):
+		if not _tut_allow("move"):
+			_tut_hint_locked()
+			return
 		_submit({"type": "move", "actor": _selected, "to": [cell.x, cell.y]})
 		return
 
@@ -3698,8 +3866,16 @@ func _on_cell(cell: Vector2i) -> void:
 		var actor = _game.state.units.get(_selected)
 		var targets: Dictionary = _selection_cache.get("attack_targets", {})
 		var is_pierce: bool = actor != null and actor.has_trait(UnitData.TRAIT_PIERCE_LASER)
+		var d: Vector2i = _adjacent_dir(actor.position, cell) if is_pierce else Vector2i.ZERO
+		var is_attack_click := false
 		if is_pierce:
-			var d := _adjacent_dir(actor.position, cell)
+			is_attack_click = (d != Vector2i.ZERO and _dir_is_open(d)) or (targets.has(cell) and HexGrid.same_line(actor.position, cell))
+		elif targets.has(cell):
+			is_attack_click = true
+		if is_attack_click and not _tut_allow("attack"):
+			_tut_hint_locked()
+			return
+		if is_pierce:
 			if d != Vector2i.ZERO and _dir_is_open(d):
 				_submit({"type": "attack", "actor": _selected, "args": {"dir": [d.x, d.y]}})
 				return
@@ -4366,6 +4542,7 @@ func _apply_action_local(action: Dictionary) -> bool:
 	_log(Narrator.describe(r["events"], _names, _names_owner, _log_viewer()))
 	_play_events(r["events"])
 	_after_action()
+	_tut_check_action(str(action.get("type", "")))   # 教程：动作成功后检查步骤是否完成
 	return true
 
 
@@ -4527,6 +4704,8 @@ func _after_action() -> void:
 	_sync_pieces()
 	if _game != null and _game.state.game_over and not _result_shown:
 		_result_shown = true
+		if _tut_active:
+			_tut_end()   # 教程胜利：隐藏教程面板（对局已结束）
 		_show_result_later()
 	if _odds_panel != null:
 		_odds_panel.visible = false
@@ -4699,6 +4878,9 @@ func _on_undo() -> void:
 func _on_end_turn() -> void:
 	if _game == null or _phase != PHASE_BATTLE or _ai_running:
 		return
+	if not _tut_allow("end_turn"):
+		_tut_hint_locked()
+		return
 	_pending_skill = ""
 	_pending_input = ""
 	_submit({"type": "end_turn"})
@@ -4738,7 +4920,7 @@ func _run_ai_turn() -> void:
 		if not _game.state.pending_block.is_empty():
 			break   # 有法师待抵消响应，暂停 AI，等人类选抵消
 		_clear_dice_views()   # AI 执行新动作：清掉上一轮掷骰留下的骰子
-		var a: Dictionary = BattleAI.next_action(_game)
+		var a: Dictionary = _tut_ai_action() if _tut_active else BattleAI.next_action(_game)
 		if a.is_empty():
 			break
 		a["seq"] = _game.state.next_seq

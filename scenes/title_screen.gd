@@ -12,6 +12,7 @@ signal rules_toggled
 signal quit_requested
 signal settings_requested
 signal load_requested
+signal tutorial_requested
 
 var layer: CanvasLayer
 var panel: VBoxContainer
@@ -244,6 +245,7 @@ func _refresh_menu() -> void:
 			_menu_box.add_child(_menu_button("人机模式", "", true, _on_mode_pick.bind("ai"), "res://assets/ui/icon_ai.png"))
 			_menu_box.add_child(_menu_button("热座模式", "", true, _on_mode_pick.bind("hotseat"), "res://assets/ui/icon_hotseat.png"))
 			_menu_box.add_child(_menu_button("联机模式", "", true, _on_mode_pick.bind("online"), "res://assets/ui/icon_online.png"))
+			_menu_box.add_child(_menu_button("新手教程", "", true, _on_tutorial))
 			_menu_box.add_child(_menu_button("‹ 返回", "", true, _on_menu_back))
 		"race":
 			_menu_box.add_child(_race_row())
@@ -261,6 +263,10 @@ func _on_mode_pick(mode: String) -> void:
 	_p0_race = ""
 	_menu_level = "race"
 	_refresh_menu()
+
+
+func _on_tutorial() -> void:
+	tutorial_requested.emit()
 
 
 func _on_menu_back() -> void:
