@@ -110,18 +110,18 @@ static func tutorial_sides() -> Array:
 	return [
 		{
 			"race": UnitData.RACE_DRAGON,
-			"boss_cell": Vector2i(0, -2),
+			"boss_cell": Vector2i(0, 2),
 			"units": [
-				{"id": "sword_armor_dragon", "cell": Vector2i(-1, -1)},
-				{"id": "vibranium_t_rex", "cell": Vector2i(1, -1)},
+				{"id": "sword_armor_dragon", "cell": Vector2i(-1, 1)},
+				{"id": "vibranium_t_rex", "cell": Vector2i(1, 1)},
 			],
 		},
 		{
 			"race": UnitData.RACE_ELF,
-			"boss_cell": Vector2i(0, 2),
+			"boss_cell": Vector2i(0, -2),
 			"units": [
-				{"id": "wood_elf_ranger", "cell": Vector2i(-1, 1)},
-				{"id": "elf_prince", "cell": Vector2i(1, 1)},
+				{"id": "wood_elf_ranger", "cell": Vector2i(-1, -1)},
+				{"id": "elf_prince", "cell": Vector2i(1, -1)},
 			],
 		},
 	]

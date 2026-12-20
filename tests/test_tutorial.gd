@@ -64,6 +64,17 @@ func _run() -> void:
 	_ok("move 步禁止 attack", not main._tut_allow("attack"))
 	_ok("move 步禁止 end_turn", not main._tut_allow("end_turn"))
 
+	# ── 第一关技能锁定
+	_ok("第一关禁止技能", not main._tut_allow("skill"))
+
+	# ── 视角：龙方（玩家0）主将在北侧 (0,2)，相机 yaw=0 从龙身后看向精灵
+	var boss_north := false
+	for uid in main._game.state.units:
+		var u = main._game.state.units[uid]
+		if u.is_boss() and u.owner == 0 and u.position == Vector2i(0, 2):
+			boss_north = true
+	_ok("龙方主将在北侧（视角从龙身后）", boss_north)
+
 	# ── 实际移动 → 推进到 attack（验证动作钩子）
 	var pid: int = _player_unit(main)
 	_ok("找到玩家单位", pid >= 0)
@@ -88,6 +99,18 @@ func _run() -> void:
 	_ok("free 步允许 move", main._tut_allow("move"))
 	_ok("free 步允许 attack", main._tut_allow("attack"))
 	_ok("free 步允许 end_turn", main._tut_allow("end_turn"))
+
+	# ── 骰子说明：第一次攻击后显示，下一个动作隐藏
+	main._tut_dice_update("attack")
+	_ok("第一次攻击后显示骰子说明", main._tut_dice_panel.visible)
+	main._tut_dice_update("end_turn")
+	_ok("下一个动作后隐藏骰子说明", not main._tut_dice_panel.visible)
+
+	# ── 第二关：解锁技能
+	main._tut_start_stage2()
+	await process_frame
+	_ok("进入第二关", main._tut_stage == 2)
+	_ok("第二关解锁技能", main._tut_allow("skill"))
 
 	# ── 放水规则：allow_attack=false 时 AI 不返回 attack 动作（照常移动/放技能）
 	var a_noatk: Dictionary = BattleAI.next_action(main._game, -1, false)

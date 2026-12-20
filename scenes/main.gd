@@ -292,19 +292,28 @@ var _net_match_btn: Button = null        # 快速匹配按钮（匹配中切换�
 # ── 新手教程（引导关卡）
 var _tut_active := false                 # 是否在教程中
 var _tut_step := 0                       # 当前步骤索引
+var _tut_stage := 1                      # 1 = 第一关（基础），2 = 第二关（技能解锁）
+var _tut_steps: Array = TUT_STEPS_1      # 当前关的步骤表
 var _tut_panel: PanelContainer = null    # 教程提示面板
 var _tut_text: Label = null              # 教程文案
 var _tut_skip: Button = null             # 「跳过教程」按钮
-var _tut_next: Button = null             # 「开始战斗 / 下一步」按钮（intro/deploy 步用）
+var _tut_next: Button = null             # 「开始」按钮（intro 步用）
+var _tut_dice_panel: PanelContainer = null  # 骰子规则说明浮窗
+var _tut_dice_shown := false             # 骰子说明是否已显示过（本次）
 
 ## 教程步骤：每步一个 action 字段，对应要求玩家执行的动作。
-## intro/deploy 是引导步（等玩家点按钮）；move/attack/skill/end_turn 是操作步（等玩家执行动作）；free 自由发挥。
-const TUT_STEPS := [
+## intro 是引导步（等玩家点按钮）；move/attack/end_turn 是操作步（等玩家执行动作）；free 自由发挥。
+## 第一关（基础）：移动 / 攻击 / 结束回合，技能锁定；第二关（技能解锁）：自由发挥 + 技能可用。
+const TUT_STEPS_1 := [
 	{"id": "intro", "action": "intro", "text": "欢迎来到「机械魔法战棋」！\n你的目标：先消灭敌方主将（金色底座那个）。\n点「开始」进入战场。"},
 	{"id": "move", "action": "move", "text": "点击选中一个你的单位，\n再点它脚下的绿色格子移动过去。"},
 	{"id": "attack", "action": "attack", "text": "红格是攻击范围。\n移动到能打到敌人的位置，点红色敌人攻击。"},
 	{"id": "end_turn", "action": "end_turn", "text": "行动点用完或打完了，点【结束回合】\n（或按空格键）轮到对手行动。"},
 	{"id": "free", "action": "free", "text": "现在轮到你自由发挥！\n消灭敌方主将就获胜。（对手会放水，别慌）"},
+]
+const TUT_STEPS_2 := [
+	{"id": "intro2", "action": "intro", "text": "第一关通过！现在解锁技能。\n选中单位后，点底部技能按钮（★）释放。\n技能要消耗行动点 + 充能 ○（消灭敌人得 ○）。"},
+	{"id": "free2", "action": "free", "text": "现在轮到你自由发挥！\n技能也解锁了，消灭敌方主将获胜。"},
 ]
 
 
@@ -2890,6 +2899,59 @@ func _tut_start_battle() -> void:
 	_log("战斗开始（教程 · 种子 %06d）。" % _seed)
 
 
+## 第一关胜利 → 第二关：相同布局，解锁技能，重开对局。
+func _tut_start_stage2() -> void:
+	_tut_stage = 2
+	_tut_steps = TUT_STEPS_2
+	_tut_step = 0
+	_tut_dice_shown = false
+	if _tut_dice_panel != null:
+		_tut_dice_panel.visible = false
+	_result_shown = false
+	_seed = _new_seed()
+	_undo_stack.clear()
+	_clear_pieces()
+	_tut_start_battle()
+	_tut_update()
+	_log("第一关通过！解锁技能机制。")
+
+
+## 构建骰子规则说明浮窗（挂在教程面板同一 CanvasLayer 下）。
+func _build_tut_dice_panel(layer: CanvasLayer) -> void:
+	if _tut_dice_panel != null:
+		return
+	_tut_dice_panel = PanelContainer.new()
+	_tut_dice_panel.anchor_left = 0.5
+	_tut_dice_panel.anchor_right = 0.5
+	_tut_dice_panel.anchor_top = 1.0
+	_tut_dice_panel.anchor_bottom = 1.0
+	_tut_dice_panel.offset_left = -250.0
+	_tut_dice_panel.offset_right = 250.0
+	_tut_dice_panel.offset_top = -330.0
+	_tut_dice_panel.offset_bottom = -176.0
+	_tut_dice_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_tut_dice_panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	_tut_dice_panel.add_theme_stylebox_override("panel", _sb_card(_accent(), 0.97, 0.72, 14.0))
+	_tut_dice_panel.visible = false
+	layer.add_child(_tut_dice_panel)
+	var lbl := _make_label("掷骰规则\n· 骰子数量 = 攻击方的攻击力\n· 骰面颜色 = 目标颜色 → 命中，计入伤害\n· 目标生命值降到 0 → 被消灭", 14, TITLE_TEXT, false)
+	lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_tut_dice_panel.add_child(lbl)
+
+
+## 骰子说明：第一次攻击（掷骰）后显示，玩家下一个动作时隐藏。
+func _tut_dice_update(action_type: String) -> void:
+	if not _tut_active or _tut_stage != 1 or _tut_dice_panel == null:
+		return
+	if action_type == "attack" and not _tut_dice_shown:
+		_tut_dice_shown = true
+		_tut_dice_panel.visible = true
+	elif _tut_dice_shown:
+		_tut_dice_shown = false
+		_tut_dice_panel.visible = false
+
+
 ## 构建教程提示面板（底部横幅：文案 + 下一步/跳过按钮）。
 func _build_tut_panel() -> void:
 	if _tut_panel != null:
@@ -2910,6 +2972,7 @@ func _build_tut_panel() -> void:
 	_tut_panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	_tut_panel.add_theme_stylebox_override("panel", _sb_card(_accent(), 0.97, 0.72, 14.0))
 	layer.add_child(_tut_panel)
+	_build_tut_dice_panel(layer)
 	var h := HBoxContainer.new()
 	h.add_theme_constant_override("separation", 16)
 	_tut_panel.add_child(h)
@@ -2937,8 +3000,8 @@ func _tut_update() -> void:
 	if not _tut_active or _tut_panel == null:
 		return
 	_tut_panel.visible = true
-	var action := str(TUT_STEPS[_tut_step].get("action", ""))
-	_tut_text.text = str(TUT_STEPS[_tut_step].get("text", ""))
+	var action := str(_tut_steps[_tut_step].get("action", ""))
+	_tut_text.text = str(_tut_steps[_tut_step].get("text", ""))
 	# 引导步（intro）显示按钮，等玩家点；操作步（move/attack/end_turn）隐藏按钮，等玩家执行动作自动推进
 	_tut_next.visible = action == "intro"
 	_tut_next.text = "开始"
@@ -2952,12 +3015,12 @@ func _tut_on_next() -> void:
 	_tut_advance()
 
 
-## 推进到下一步（到末尾则结束教程）。
+## 推进到下一步。第一关「free」步由胜利触发（见 _after_action），走到末尾即结束。
 func _tut_advance() -> void:
 	if not _tut_active:
 		return
 	_tut_step += 1
-	if _tut_step >= TUT_STEPS.size():
+	if _tut_step >= _tut_steps.size():
 		_tut_end()
 		return
 	_tut_update()
@@ -2965,17 +3028,20 @@ func _tut_advance() -> void:
 
 ## 玩家动作成功应用后调用：若正是本步骤要求的动作，推进。
 func _tut_check_action(action_type: String) -> void:
-	if not _tut_active or _tut_step < 0 or _tut_step >= TUT_STEPS.size():
+	if not _tut_active or _tut_step < 0 or _tut_step >= _tut_steps.size():
 		return
-	if str(TUT_STEPS[_tut_step].get("action", "")) == action_type:
+	if str(_tut_steps[_tut_step].get("action", "")) == action_type:
 		_tut_advance()
 
 
 ## 教程中：当前动作是否被允许（操作步只放行本步骤要求的动作）。
+## 第一关技能全程锁定；第二关解锁技能。
 func _tut_allow(action_type: String) -> bool:
-	if not _tut_active or _tut_step < 0 or _tut_step >= TUT_STEPS.size():
+	if not _tut_active or _tut_step < 0 or _tut_step >= _tut_steps.size():
 		return true
-	var action := str(TUT_STEPS[_tut_step].get("action", ""))
+	if action_type == "skill":
+		return _tut_stage >= 2
+	var action := str(_tut_steps[_tut_step].get("action", ""))
 	match action:
 		"move":
 			return action_type == "move"
@@ -2984,14 +3050,14 @@ func _tut_allow(action_type: String) -> bool:
 		"end_turn":
 			return action_type == "end_turn"
 		_:
-			return true   # intro / deploy / free 不限制
+			return true   # intro / free 不限制
 
 
 ## 操作被教程锁定时，给一句提醒（只写日志，不打断）。
 func _tut_hint_locked() -> void:
-	if not _tut_active or _tut_step < 0 or _tut_step >= TUT_STEPS.size():
+	if not _tut_active or _tut_step < 0 or _tut_step >= _tut_steps.size():
 		return
-	_log(str(TUT_STEPS[_tut_step].get("text", "")).split("\n")[0])
+	_log(str(_tut_steps[_tut_step].get("text", "")).split("\n")[0])
 
 
 ## 跳过教程：结束教程并回到标题（方案 A：不再转正常对局）。
@@ -3004,11 +3070,16 @@ func _tut_skip_now() -> void:
 func _tut_end() -> void:
 	_tut_active = false
 	_tut_step = 0
+	_tut_stage = 1
+	_tut_steps = TUT_STEPS_1
+	_tut_dice_shown = false
 	if HexGrid.board_radius != 5:
 		HexGrid.board_radius = 5   # 恢复标准棋盘
 		_rebuild_board()
 	if _tut_panel != null:
 		_tut_panel.visible = false
+	if _tut_dice_panel != null:
+		_tut_dice_panel.visible = false
 
 
 func _show_title() -> void:
@@ -4201,6 +4272,9 @@ func _clear_skill_buttons() -> void:
 # ---------------------------------------------------------------- 技能输入
 
 func _on_skill_chosen(s: Dictionary) -> void:
+	if not _tut_allow("skill"):
+		_tut_hint_locked()
+		return
 	var input: String = s["input"]
 	_pending_skill = s["id"]
 	_pending_input = input
@@ -4578,6 +4652,7 @@ func _apply_action_local(action: Dictionary) -> bool:
 	_play_events(r["events"])
 	_after_action()
 	_tut_check_action(str(action.get("type", "")))   # 教程：动作成功后检查步骤是否完成
+	_tut_dice_update(str(action.get("type", "")))    # 教程：第一次攻击后显示骰子说明
 	return true
 
 
@@ -4739,8 +4814,11 @@ func _after_action() -> void:
 	_sync_pieces()
 	if _game != null and _game.state.game_over and not _result_shown:
 		_result_shown = true
+		if _tut_active and _tut_stage == 1:
+			_tut_start_stage2()   # 第一关胜利 → 第二关（不弹结算）
+			return
 		if _tut_active:
-			_tut_end()   # 教程胜利：隐藏教程面板（对局已结束）
+			_tut_end()   # 第二关胜利：教程完成
 		_show_result_later()
 	if _odds_panel != null:
 		_odds_panel.visible = false
