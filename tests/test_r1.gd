@@ -283,7 +283,7 @@ func _test_deploy_slots() -> void:
 	# 全部在最外环上
 	var all_rim := true
 	for c in p0 + p1:
-		if HexGrid.distance(c, Vector2i.ZERO) != HexGrid.BOARD_RADIUS:
+		if HexGrid.distance(c, Vector2i.ZERO) != HexGrid.board_radius:
 			all_rim = false
 	_ok(all_rim, "所有可选位都在最外环（距中心 5 格）")
 

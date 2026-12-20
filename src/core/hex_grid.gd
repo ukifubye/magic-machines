@@ -14,8 +14,8 @@ const DIRECTIONS: Array[Vector2i] = [
 	Vector2i(-1, 0), Vector2i(-1, 1), Vector2i(0, 1),
 ]
 
-## 地图半径。半径 5 → 91 格。
-const BOARD_RADIUS := 5
+## 地图半径。半径 5 → 91 格。教程临时改为 2（19 格小棋盘），结束恢复 5。
+static var board_radius := 5
 
 ## 中央「魔法晶石」格。己方回合结束时，站在此格的己方单位获得 1 个充能标记 ○。
 const CENTER := Vector2i.ZERO
@@ -60,7 +60,9 @@ static func cells_within(origin: Vector2i, radius: int) -> Array:
 	return out
 
 
-static func is_in_radius(c: Vector2i, radius: int = BOARD_RADIUS) -> bool:
+static func is_in_radius(c: Vector2i, radius: int = -1) -> bool:
+	if radius < 0:
+		radius = board_radius
 	return distance(c, Vector2i.ZERO) <= radius
 
 

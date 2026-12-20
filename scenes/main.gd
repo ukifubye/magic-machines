@@ -300,11 +300,10 @@ var _tut_next: Button = null             # 「开始战斗 / 下一步」按钮�
 ## 教程步骤：每步一个 action 字段，对应要求玩家执行的动作。
 ## intro/deploy 是引导步（等玩家点按钮）；move/attack/skill/end_turn 是操作步（等玩家执行动作）；free 自由发挥。
 const TUT_STEPS := [
-	{"id": "intro", "action": "intro", "text": "欢迎来到「机械魔法战棋」！\n你的目标只有一个：先消灭敌方主将（金色底座那个）。\n先摆好部队，点「开始战斗」。"},
-	{"id": "deploy", "action": "deploy", "text": "这是你的部队，已在默认位置摆好。\n点「开始战斗」进入战场。"},
+	{"id": "intro", "action": "intro", "text": "欢迎来到「机械魔法战棋」！\n你的目标：先消灭敌方主将（金色底座那个）。\n点「开始」进入战场。"},
 	{"id": "move", "action": "move", "text": "点击选中一个你的单位，\n再点它脚下的绿色格子移动过去。"},
-	{"id": "attack", "action": "attack", "text": "选中单位后，红格是它的攻击范围。\n移动到能打到敌人的位置，点红色敌人攻击。"},
-	{"id": "end_turn", "action": "end_turn", "text": "行动点用完或打完了，点【结束回合】\n轮到对手行动。"},
+	{"id": "attack", "action": "attack", "text": "红格是攻击范围。\n移动到能打到敌人的位置，点红色敌人攻击。"},
+	{"id": "end_turn", "action": "end_turn", "text": "行动点用完或打完了，点【结束回合】\n（或按空格键）轮到对手行动。"},
 	{"id": "free", "action": "free", "text": "现在轮到你自由发挥！\n消灭敌方主将就获胜。（对手会放水，别慌）"},
 ]
 
@@ -867,7 +866,7 @@ func _mat(albedo: Color, emission: Color = Color(0, 0, 0)) -> StandardMaterial3D
 
 func _build_board() -> void:
 	_tile_mesh = _build_hex_prism()
-	for c in HexGrid.cells_in_radius(HexGrid.BOARD_RADIUS):
+	for c in HexGrid.cells_in_radius(HexGrid.board_radius):
 		var mi := MeshInstance3D.new()
 		mi.mesh = _tile_mesh
 		mi.position = HexLayout.axial_to_world(c)
@@ -888,6 +887,18 @@ func _build_board() -> void:
 	crystal_quad.material_override = _mat_center_crystal
 	crystal_quad.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_center_crystal_pivot.add_child(crystal_quad)
+
+
+## 重建棋盘（教程切换小棋盘用）：清掉旧格子与中心水晶，按当前 board_radius 重建。
+func _rebuild_board() -> void:
+	for c in _tiles.keys():
+		if is_instance_valid(_tiles[c]):
+			_tiles[c].queue_free()
+	_tiles.clear()
+	if _center_crystal_pivot != null:
+		_center_crystal_pivot.queue_free()
+		_center_crystal_pivot = null
+	_build_board()
 
 
 func _tile_default_color(c: Vector2i) -> void:
@@ -2846,9 +2857,37 @@ func _start_tutorial() -> void:
 	if _menu_panel != null:
 		_menu_panel.visible = false
 	_hud_root.visible = true
-	_start_new_game()
+	_save_slot = ""
+	_undo_stack.clear()
+	_rig.reset()
+	_reset_input_state()
+	_set_status_tip("", -1, Vector2.ZERO)
+	_seed = _new_seed()
+	_log_history.clear()
+	_reset_match_stats()
+	_fx.play_music("battle")
+	HexGrid.board_radius = 2   # 教程小棋盘（r=2，19 格）
+	_rebuild_board()
 	_build_tut_panel()
+	_tut_start_battle()
 	_tut_update()
+
+
+## 教程开局：固定小场景布局，直接进入战斗（跳过布阵）。
+func _tut_start_battle() -> void:
+	var r: Dictionary = Game.start_tutorial(_seed, Deployment.tutorial_sides())
+	if not r["ok"]:
+		push_error("教程开局失败：%s" % str(r.get("error")))
+		_tut_end()
+		_show_title()
+		return
+	_game = r["game"]
+	_phase = PHASE_BATTLE
+	_deploy_selected = ""
+	_clear_pieces()
+	_rebuild_pieces()
+	_refresh_battle_ui()
+	_log("战斗开始（教程 · 种子 %06d）。" % _seed)
 
 
 ## 构建教程提示面板（底部横幅：文案 + 下一步/跳过按钮）。
@@ -2900,19 +2939,16 @@ func _tut_update() -> void:
 	_tut_panel.visible = true
 	var action := str(TUT_STEPS[_tut_step].get("action", ""))
 	_tut_text.text = str(TUT_STEPS[_tut_step].get("text", ""))
-	# 引导步（intro/deploy）显示按钮，等玩家点；操作步（move/attack/end_turn）隐藏按钮，等玩家执行动作自动推进
-	_tut_next.visible = action == "intro" or action == "deploy"
-	_tut_next.text = "开始战斗" if action == "deploy" else "开始"
+	# 引导步（intro）显示按钮，等玩家点；操作步（move/attack/end_turn）隐藏按钮，等玩家执行动作自动推进
+	_tut_next.visible = action == "intro"
+	_tut_next.text = "开始"
 	_tut_skip.visible = true
 
 
-## intro/deploy 步的「开始/下一步」按钮。
+## intro 步的「开始」按钮。
 func _tut_on_next() -> void:
 	if not _tut_active:
 		return
-	var action := str(TUT_STEPS[_tut_step].get("action", ""))
-	if action == "deploy":
-		_begin_battle()   # 与正常开局同入口
 	_tut_advance()
 
 
@@ -2958,18 +2994,19 @@ func _tut_hint_locked() -> void:
 	_log(str(TUT_STEPS[_tut_step].get("text", "")).split("\n")[0])
 
 
-## 跳过教程：关面板、清标志，AI 恢复正常（若已在战斗）。
+## 跳过教程：结束教程并回到标题（方案 A：不再转正常对局）。
 func _tut_skip_now() -> void:
-	var was_battle := _phase == PHASE_BATTLE
 	_tut_end()
-	if was_battle:
-		_log("已跳过教程，现在是正常对战。")
+	_show_title()
 
 
-## 结束教程：隐藏面板、清标志、清状态。
+## 结束教程：隐藏面板、清标志、恢复标准棋盘。
 func _tut_end() -> void:
 	_tut_active = false
 	_tut_step = 0
+	if HexGrid.board_radius != 5:
+		HexGrid.board_radius = 5   # 恢复标准棋盘
+		_rebuild_board()
 	if _tut_panel != null:
 		_tut_panel.visible = false
 

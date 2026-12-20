@@ -108,6 +108,40 @@ static func start(seed_value: int, sides: Array, quick: bool = false) -> Diction
 	return {"ok": true, "error": "", "game": load("res://src/core/game.gd").new(st, tm)}
 
 
+## 教程对局：小棋盘 + 每方主将 + 少量单位，绕过「四色齐全 / 标准部署位」校验。
+## sides 形如 [{"race", "boss_cell", "units": [{"id", "cell"}, …]}, …]（见 Deployment.tutorial_sides）。
+static func start_tutorial(seed_value: int, sides: Array) -> Dictionary:
+	if sides.size() != PLAYER_COUNT:
+		return _fail("教程需要 %d 名玩家，实际 %d" % [PLAYER_COUNT, sides.size()])
+	var st := BattleState.new(seed_value)
+	for p in PLAYER_COUNT:
+		var side = sides[p]
+		if typeof(side.get("race")) != TYPE_STRING:
+			return _fail("玩家 %d 缺少 race" % p)
+		st.add_player(side["race"])
+	for p in PLAYER_COUNT:
+		var side = sides[p]
+		var boss_cell = _parse_cell(side.get("boss_cell"))
+		if boss_cell == null:
+			return _fail("玩家 %d 主将位非法" % p)
+		var boss_id := _race_boss(side["race"])
+		if boss_id == "":
+			return _fail("种族 %s 没有主将" % side["race"])
+		if st.has_unit_at(boss_cell):
+			return _fail("主将位 (%d, %d) 已被占用" % [boss_cell.x, boss_cell.y])
+		st.spawn_unit(boss_id, p, boss_cell)
+		for u in side.get("units", []):
+			var cell = _parse_cell(u.get("cell"))
+			if cell == null:
+				return _fail("玩家 %d 单位位非法" % p)
+			if st.has_unit_at(cell):
+				return _fail("格子 (%d, %d) 已被占用" % [cell.x, cell.y])
+			st.spawn_unit(str(u.get("id")), p, cell)
+	var tm := TurnManager.new(st)
+	tm.begin_turn()
+	return {"ok": true, "error": "", "game": load("res://src/core/game.gd").new(st, tm)}
+
+
 ## 该种族的主将卡牌 id。
 static func _race_boss(race: String) -> String:
 	for id in UnitData.UNITS:

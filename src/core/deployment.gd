@@ -103,6 +103,30 @@ static func default_placement(race: String, player_index: int) -> Dictionary:
 	return out
 
 
+## 教程对局布局：小棋盘（r=2）+ 每方主将 + 2 单位，近距开局（玩家走一步即可接敌）。
+## 返回 sides 数组，形如 [{"race", "boss_cell", "units": [{"id", "cell"}, …]}, …]。
+## 龙方（玩家 0，下方）对精灵方（玩家 1，上方）。单位 id 见 UnitData。
+static func tutorial_sides() -> Array:
+	return [
+		{
+			"race": UnitData.RACE_DRAGON,
+			"boss_cell": Vector2i(0, -2),
+			"units": [
+				{"id": "sword_armor_dragon", "cell": Vector2i(-1, -1)},
+				{"id": "vibranium_t_rex", "cell": Vector2i(1, -1)},
+			],
+		},
+		{
+			"race": UnitData.RACE_ELF,
+			"boss_cell": Vector2i(0, 2),
+			"units": [
+				{"id": "wood_elf_ranger", "cell": Vector2i(-1, 1)},
+				{"id": "elf_prince", "cell": Vector2i(1, 1)},
+			],
+		},
+	]
+
+
 ## 主将位置。3 人 / 4 人布局尚未还原，返回 INVALID_CELL。
 static func boss_position(player_count: int, player_index: int) -> Vector2i:
 	if player_count != 2:
