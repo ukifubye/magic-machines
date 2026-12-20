@@ -43,7 +43,8 @@ const MAX_ACTIONS_PER_TURN := 40
 
 ## 返回下一步动作（**不含** seq / player，由调用方补齐）。
 ## 无棋可走时返回 `{"type": "end_turn"}`；对局已结束时返回空字典。
-static func next_action(game, player: int = -1) -> Dictionary:
+## allow_attack=false 时跳过攻击竞价（只移动/放技能）——教程「每回合最多攻击一次」用。
+static func next_action(game, player: int = -1, allow_attack: bool = true) -> Dictionary:
 	var st: BattleState = game.state
 	if st.game_over or st.phase != BattleState.Phase.ACTION:
 		return {}
@@ -60,16 +61,17 @@ static func next_action(game, player: int = -1) -> Dictionary:
 		var u: UnitInstance = st.units[uid]
 		var avail: Dictionary = game.available_for(uid)
 
-		var targets: Array = avail["attack"].duplicate()
-		targets.sort()          # available_for 的字典序不可靠，排序保证确定性
-		for tid in targets:
-			if not st.units.has(tid):
-				continue
-			var t: UnitInstance = st.units[tid]
-			var score := _attack_score(u, t, st)
-			if score > best_score:
-				best_score = score
-				best = _attack_action(u, t, st)
+		if allow_attack:
+			var targets: Array = avail["attack"].duplicate()
+			targets.sort()          # available_for 的字典序不可靠，排序保证确定性
+			for tid in targets:
+				if not st.units.has(tid):
+					continue
+				var t: UnitInstance = st.units[tid]
+				var score := _attack_score(u, t, st)
+				if score > best_score:
+					best_score = score
+					best = _attack_action(u, t, st)
 
 		if ap <= 0:
 			continue

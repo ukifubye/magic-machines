@@ -238,6 +238,7 @@ func _refresh_menu() -> void:
 	match _menu_level:
 		"main":
 			_menu_box.add_child(_menu_button("新建游戏", "", true, _on_menu_new))
+			_menu_box.add_child(_menu_button("新手教程", "", true, _on_tutorial))
 			_menu_box.add_child(_menu_button("载入游戏", "", true, _on_menu_load))
 			_menu_box.add_child(_menu_button("设置", "", true, _on_menu_settings))
 			_menu_box.add_child(_menu_button("退出游戏", "", true, _on_menu_quit))
@@ -245,7 +246,6 @@ func _refresh_menu() -> void:
 			_menu_box.add_child(_menu_button("人机模式", "", true, _on_mode_pick.bind("ai"), "res://assets/ui/icon_ai.png"))
 			_menu_box.add_child(_menu_button("热座模式", "", true, _on_mode_pick.bind("hotseat"), "res://assets/ui/icon_hotseat.png"))
 			_menu_box.add_child(_menu_button("联机模式", "", true, _on_mode_pick.bind("online"), "res://assets/ui/icon_online.png"))
-			_menu_box.add_child(_menu_button("新手教程", "", true, _on_tutorial))
 			_menu_box.add_child(_menu_button("‹ 返回", "", true, _on_menu_back))
 		"race":
 			_menu_box.add_child(_race_row())

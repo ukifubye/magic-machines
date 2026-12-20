@@ -2859,13 +2859,16 @@ func _build_tut_panel() -> void:
 	layer.layer = 9
 	add_child(layer)
 	_tut_panel = PanelContainer.new()
-	_tut_panel.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
-	_tut_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	_tut_panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	# 底部横幅：横向铺满（左右留 80px 边距），纵向贴底、由内容撑高（顶部从底部往上 160px）
+	_tut_panel.anchor_left = 0.0
+	_tut_panel.anchor_right = 1.0
+	_tut_panel.anchor_top = 1.0
+	_tut_panel.anchor_bottom = 1.0
 	_tut_panel.offset_left = 80.0
 	_tut_panel.offset_right = -80.0
-	_tut_panel.offset_top = -150.0
+	_tut_panel.offset_top = -160.0
 	_tut_panel.offset_bottom = -16.0
+	_tut_panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	_tut_panel.add_theme_stylebox_override("panel", _sb_card(_accent(), 0.97, 0.72, 14.0))
 	layer.add_child(_tut_panel)
 	var h := HBoxContainer.new()
@@ -2953,11 +2956,6 @@ func _tut_hint_locked() -> void:
 	if not _tut_active or _tut_step < 0 or _tut_step >= TUT_STEPS.size():
 		return
 	_log(str(TUT_STEPS[_tut_step].get("text", "")).split("\n")[0])
-
-
-## 教程放水 AI：对手只结束回合（不移动不攻击），保证新手第一局必赢。
-func _tut_ai_action() -> Dictionary:
-	return {"type": "end_turn"}
 
 
 ## 跳过教程：关面板、清标志，AI 恢复正常（若已在战斗）。
@@ -4911,6 +4909,7 @@ func _maybe_run_ai() -> void:
 func _run_ai_turn() -> void:
 	_ai_running = true
 	var guard := 0
+	var attacks_this_turn := 0   # 教程放水：本回合 AI 攻击次数（每回合最多 1 次）
 	while guard < BattleAI.MAX_ACTIONS_PER_TURN:
 		guard += 1
 		if _game == null or _game.state.game_over:
@@ -4920,9 +4919,13 @@ func _run_ai_turn() -> void:
 		if not _game.state.pending_block.is_empty():
 			break   # 有法师待抵消响应，暂停 AI，等人类选抵消
 		_clear_dice_views()   # AI 执行新动作：清掉上一轮掷骰留下的骰子
-		var a: Dictionary = _tut_ai_action() if _tut_active else BattleAI.next_action(_game)
+		# 教程放水：AI 照常移动/放技能，但每回合最多攻击一次（攻击过 1 次后只移动）
+		var allow_attack := (not _tut_active) or attacks_this_turn < 1
+		var a: Dictionary = BattleAI.next_action(_game, -1, allow_attack)
 		if a.is_empty():
 			break
+		if str(a.get("type", "")) == "attack":
+			attacks_this_turn += 1
 		a["seq"] = _game.state.next_seq
 		a["player"] = AI_PLAYER
 		var r: Dictionary = _game.apply(a)

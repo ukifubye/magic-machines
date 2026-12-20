@@ -4,6 +4,7 @@ extends SceneTree
 
 const MainScene = preload("res://scenes/main.tscn")
 const ViewModel = preload("res://src/render/view_model.gd")
+const BattleAI = preload("res://src/ai/battle_ai.gd")
 
 var _pass := 0
 var _fail := 0
@@ -94,8 +95,9 @@ func _run() -> void:
 	_ok("free 步允许 attack", main._tut_allow("attack"))
 	_ok("free 步允许 end_turn", main._tut_allow("end_turn"))
 
-	# ── AI 放水：对手只 end_turn
-	_ok("放水 AI 只结束回合", main._tut_ai_action() == {"type": "end_turn"})
+	# ── 放水规则：allow_attack=false 时 AI 不返回 attack 动作（照常移动/放技能）
+	var a_noatk: Dictionary = BattleAI.next_action(main._game, -1, false)
+	_ok("放水(禁攻击)不返回 attack 动作", str(a_noatk.get("type", "")) != "attack")
 
 	# ── 跳过教程
 	main._tut_skip_now()
