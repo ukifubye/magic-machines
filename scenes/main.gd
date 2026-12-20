@@ -266,7 +266,7 @@ var _result_stats: Label
 const NetClient = preload("res://src/net/net_client.gd")
 ## 联机中继服务器地址：debug 构建连本地 localhost:8080，正式（release）导出连腾讯云生产 wss。
 ## 腾讯云：nginx 监听 443 做 TLS 终止，反代到本机 ws-relay-server（8080）。
-const NET_SERVER_PROD := "wss://magicmachines.kiidschool.cn"
+const NET_SERVER_PROD := "wss://magicmachines.kiidschool.cn/ws"
 
 func _net_server_url() -> String:
 	return "ws://localhost:8080" if OS.is_debug_build() else NET_SERVER_PROD
