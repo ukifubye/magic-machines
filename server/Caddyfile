@@ -1,0 +1,19 @@
+# Magic & Machines —— magicmachines.kiidschool.cn 同域双服务（Caddy 版）
+# 放到 /etc/caddy/Caddyfile（追加站点块），然后 systemctl reload caddy
+#
+# 目录约定：
+#   /opt/magic-machines/web/      ← 游戏网页版（build/web/ 的内容，排除 *.import）
+#   /opt/magic-machines/server/   ← ws-relay-server.js（监听 127.0.0.1:8080）
+
+magicmachines.kiidschool.cn {
+    # 联机 WebSocket：/ws → 本机 8080 relay（Caddy 自动处理 Upgrade 头）
+    handle /ws {
+        reverse_proxy 127.0.0.1:8080
+    }
+
+    # 游戏网页版静态文件（Caddy 自动处理 .wasm MIME、HTTPS 证书、HTTP→HTTPS 301）
+    handle {
+        root * /opt/magic-machines/web
+        file_server
+    }
+}

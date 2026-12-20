@@ -79,7 +79,7 @@ function tryMatch() {
   send(p2.ws, { t: "matched", room: code, seat: 1, playerId: 2, seed: room.seed, opponent: p1.name, log: room.log, deploys: room.deploys });
 }
 
-const wss = new WebSocketServer({ port: PORT });
+const wss = new WebSocketServer({ host: "127.0.0.1", port: PORT });
 
 wss.on("connection", (ws) => {
   ws.isAlive = true;

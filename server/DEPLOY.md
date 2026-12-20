@@ -1,7 +1,7 @@
 # 部署到腾讯云轻量服务器
 
 **magicmachines.kiidschool.cn**（已 ICP 备案）同域双服务：**根路径 `/` 直接打开游戏网页版**，`/ws` 走联机 WebSocket。
-架构：nginx 监听 443 做 TLS 终止 → 静态文件直出（游戏网页）+ `/ws` 反代到本机 `ws-relay-server.js`（127.0.0.1:8080），pm2 守护。
+架构：**Caddy** 监听 80/443（自动 HTTPS + HTTP→HTTPS 301 + .wasm MIME）→ 静态文件直出（游戏网页）+ `/ws` 反代到本机 `ws-relay-server.js`（127.0.0.1:8080），pm2 守护。
 
 ```
 浏览器打开 https://magicmachines.kiidschool.cn/  → 游戏网页版（index.html + .pck + .wasm）
@@ -10,17 +10,19 @@
 
 ## 0. 前置
 - 腾讯云轻量服务器（Ubuntu / Debian 均可），已绑定 magicmachines.kiidschool.cn，已 ICP 备案。
-- **DNS**：`magicmachines.kiidschool.cn` 已解析到服务器公网 IP（A 记录），否则 certbot 签发会报「DNS 未生效」。
+- **DNS**：`magicmachines.kiidschool.cn` 已解析到服务器公网 IP（A 记录）。
 - **安全组放行 80（HTTP）+ 443（HTTPS）TCP 入站**。8080 只监听本机、不必对外开。
+- **Caddy 已占用 80/443**（本机已有站点）。证书由 Caddy 自动申请 Let's Encrypt，无需 certbot。
 
 ## 1. 装环境
 ```bash
 sudo apt update
-sudo apt install -y nodejs npm nginx
+sudo apt install -y nodejs npm
 sudo npm i -g pm2
+# Caddy 已装（若没有：sudo apt install caddy）
 ```
 
-## 2. 上传代码（在开发机执行）
+## 2. 上传代码 + 网页版（在开发机执行）
 ```bash
 # ① relay 服务端
 rsync -av --exclude node_modules server/ root@<服务器公网IP>:/opt/magic-machines/server/
@@ -28,27 +30,31 @@ rsync -av --exclude node_modules server/ root@<服务器公网IP>:/opt/magic-mac
 ssh root@<服务器公网IP> "mkdir -p /opt/magic-machines/web"
 rsync -av --exclude '*.import' build/web/ root@<服务器公网IP>:/opt/magic-machines/web/
 ```
+> 网页版也可从 GitHub Release 下载 `web.tar.gz`，在服务器上解压到 `/opt/magic-machines/web/`：
+> `curl -L -o web.tar.gz <release下载链接> && tar -xzf web.tar.gz -C /opt/magic-machines/web/`
 
 ## 3. 装依赖 + pm2 守护（在服务器执行）
 ```bash
 cd /opt/magic-machines/server
 npm i --omit=dev
-pm2 start ecosystem.config.js
-pm2 save && pm2 startup   # 按提示再复制执行它打印的那一行，完成开机自启
-pm2 status                # 确认 magic-machines-relay 是 online
+pm2 start ecosystem.config.cjs        # 注意 .cjs（package.json 是 type:module，.js 会报错）
+pm2 save && pm2 startup               # 按提示复制执行它打印的那一行，完成开机自启
+pm2 status                            # 确认 magic-machines-relay 是 online
 ```
 
-## 4. SSL 证书 + nginx（在服务器执行）
+## 4. Caddy 站点配置（在服务器执行）
+把仓库里的 `Caddyfile` 内容合并进 `/etc/caddy/Caddyfile`（追加站点块），然后 reload：
+```caddyfile
+# server/Caddyfile 的站点块：
+magicmachines.kiidschool.cn {
+    handle /ws { reverse_proxy 127.0.0.1:8080 }
+    handle { root * /opt/magic-machines/web ; file_server }
+}
+```
 ```bash
-sudo apt install -y certbot python3-certbot-nginx
-sudo certbot --nginx -d magicmachines.kiidschool.cn   # 自动签发 + 写入 nginx
-# 用本仓库的 nginx-relay.conf 覆盖（静态 / 与 /ws 分流都已写好）
-sudo cp nginx-relay.conf /etc/nginx/conf.d/magic-machines-relay.conf
-sudo nginx -t && sudo systemctl reload nginx
+sudo systemctl reload caddy
 ```
-
-> 若 443 已被其它站点占用，别新建 server 块，把 `nginx-relay.conf` 里的 `location /` 和
-> `location /ws` 两段合并进现有站点的 server 块（`root` 指向 `/opt/magic-machines/web`）。
+> 已有站点监听 80/443 时，Caddy 会自动按 host 区分，无需新建端口；证书由 Caddy 自动签发。
 
 ## 5. 验证
 ```bash
@@ -72,6 +78,6 @@ curl -i -N \
 pm2 logs magic-machines-relay        # 看日志
 pm2 restart magic-machines-relay     # 重启
 pm2 reload magic-machines-relay      # 平滑重载
-# 更新游戏网页版：rsync build/web/ 到 /opt/magic-machines/web/（覆盖）
+# 更新游戏网页版：下载 GitHub Release web.tar.gz 或 rsync build/web/ 到 /opt/magic-machines/web/（覆盖）
 # 更新 relay：rsync server/ → pm2 restart
 ```
