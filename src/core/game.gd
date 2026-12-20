@@ -105,7 +105,7 @@ static func start(seed_value: int, sides: Array, quick: bool = false) -> Diction
 	# ④ 进入第一位玩家的行动阶段
 	var tm := TurnManager.new(st)
 	tm.begin_turn()
-	return {"ok": true, "error": "", "game": Game.new(st, tm)}
+	return {"ok": true, "error": "", "game": load("res://src/core/game.gd").new(st, tm)}
 
 
 ## 该种族的主将卡牌 id。
@@ -161,14 +161,14 @@ static func from_snapshot(snap) -> Game:
 	var st: BattleState = BattleState.from_dict(snap)
 	if st == null:
 		return null
-	return Game.new(st, TurnManager.new(st))
+	return load("res://src/core/game.gd").new(st, TurnManager.new(st))
 
 
 static func from_json(text: String) -> Game:
 	var st: BattleState = BattleState.from_json(text)
 	if st == null:
 		return null
-	return Game.new(st, TurnManager.new(st))
+	return load("res://src/core/game.gd").new(st, TurnManager.new(st))
 
 
 # ---------------------------------------------------------------- 查询（给表现层 / AI 用）

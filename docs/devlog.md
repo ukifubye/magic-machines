@@ -378,6 +378,20 @@ hover 水晶展开主菜单（新建/载入/设置/退出）：
 点击单位 → 右侧卡牌（振金霸王龙）+ 左下角骰子：
 ![Day16 点击单位卡牌](screenshots/2026-12-19_15_battle_card.png)
 
+## Day 17 · 联机对战（M1–M3）+ 撕咬攻击修复 + 冷编译修复
+
+**M1 网络层**：`src/net/net_client.gd`（NetClient，纯逻辑类）+ `server/ws-relay-server.js`（零游戏逻辑中继）。服务器五职责：房间（6 位纯数字码）/ 座位 / `seq` 单调去重 / 广播 / `log` 与 `deploys` 补发；30s 心跳 + 空房 1h 回收。协议：`create`→`created{room,playerId,seat,seed,log,deploys}`；`join{room}`→`seat`；`action{seq,payload}`；`ready{sides}`；`resync`；`peer_left`。
+
+**M2 联机闭环**：两端各自选阵营 + 各自部署 + `ready`（「等待对方准备」/「对方已准备好」）→ 双方 `Game.start(seed, sides)` 后确定性重放同一动作日志。`test_net_play.gd` 15 项验证两端状态逐字节一致（确定性是联机根基）。双浏览器实测：A 建房 775431 → B 输码加入 → 双方各自部署界面、房间码一致。
+
+**M3 断线重连**：断线自动重连（`_net_retry_connect`），重连收 `seat`（带完整 `log`）后从双方部署重新开局 + 重放日志追回局面（不播动画）；`test_net_reconnect.gd` 验证 b 断线重连后重放 2 条动作与 a 状态一致。
+
+**撕咬攻击动作修复**：`_trex_bite` / `_lord_laser` 的攻击结果之前被丢弃（只拼 `skill` 事件），现透传 `attack`/`attacks` 明细，`_do_skill` 补拼 `dice` + `damaged` 事件——撕咬现在完整显示「发动一次攻击（骰子+伤害），命中才触发流血」。
+
+**冷编译修复**：消除 5 处 class_name 自引用（`Game.new`×3、`BattleState.new`、`UnitInstance.new`），改用 `load("res://...")`，无 `.godot` 缓存时也能冷编译通过（CI / 新 clone 不再踩坑）。
+
+**测试**：新增 `test_net.gd`（10 项）、`test_net_play.gd`（15 项）、`test_net_reconnect.gd`（6 项）；全量 26 套全绿。
+
 ## 关键迭代与架构决策
 1. **规则引擎与表现层彻底解耦**：棋盘逻辑不依赖渲染节点，可脱离场景树独立运行（headless 测试）。
 2. **无状态同步**：随机数走同步种子 RNG；遍历顺序确定；坐标用整数数组 `[q,r]` 而非 `Vector2i`。
@@ -407,7 +421,7 @@ hover 水晶展开主菜单（新建/载入/设置/退出）：
 - ✅ Day 14：玩家反馈迭代（战斗日志收窄可滚动 / 撤销按钮防刷骰 / 触控板缩放方向反转 / 血条分离修复 / 卡牌仅悬停）
 - ✅ Day 15：战斗 UI 精简（顶中央主按钮 + Esc 菜单 + 快捷键）/ 日志符号化与骰子色块 / 底座对齐棋盘格 / 龙族模型放大 1.32x / 撤销图标 ⎌
 - ✅ Day 16：手机浏览器可玩（触屏适配 + 横屏引导 + 日志划动 + 右上角菜单按钮）/ 默认部署 + 自定义部署按钮 / 点击单位卡牌 / 攻击 3D 骰子（转动 0.6 秒停在结果面）
-- ⏳ 联网对战（R6）未开始
+- ✅ 联网对战（R6）：M1 网络层（WebSocket 零逻辑中继）+ M2 联机闭环（房间码 / 各自部署 / ready / 确定性重放）+ M3 断线重连（重放 log 追局面）；服务器待部署到腾讯云轻量服务器
 ## 发布前待办（GameJam 提交清单）
 > 除 3D 建模外，从「能玩」到「可发布」还差这些（按优先级）。
 **P0 上线门槛**

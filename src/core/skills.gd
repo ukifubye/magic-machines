@@ -274,7 +274,21 @@ static func _trex_bite(unit: UnitInstance, state: BattleState, args: Dictionary)
 	var res: Dictionary = Rules.resolve_attack(unit, target, state)
 	if res["hits"] > 0 and target.is_alive():
 		target.add_status(UnitInstance.STATUS_BLEED, -1)
-	return {"ok": true, "hits": res["hits"]}
+	# 把攻击结果透传出去，让动作层拼 dice / damaged 事件（表现层要能看到「发动了一次攻击」）
+	return {
+		"ok": true,
+		"hits": res["hits"],
+		"attack": {
+			"unit": unit.id,
+			"target": target.id,
+			"dice": res["dice"],
+			"hits": res["hits"],
+			"actual": res["actual"],
+			"reduced": res["reduced"],
+			"aura": res["aura"],
+			"charges": res["charges"],
+		},
+	}
 
 
 ## 践踏：直线移动穿过单位，被穿过的单位各受 1 伤害。
@@ -572,13 +586,15 @@ static func _lord_laser(unit: UnitInstance, state: BattleState, args: Dictionary
 	# 参战顺序决定骰序，必须按 id 固定，不能依赖字典遍历顺序
 	members.sort_custom(func(a, b): return a.id < b.id)
 	var shots: Array = []
+	var attacks: Array = []
 	for m in members:
 		if not target.is_alive() or not state.units.has(target.id):
 			break
 		var r: Dictionary = Rules.resolve_attack(m, target, state)
 		Rules.mark_attacked(m, target)   # 参战即消耗该单位本回合的攻击行动
 		shots.append({"unit": m.id, "hits": r["hits"], "killed": r["killed"]})
-	return {"ok": true, "shots": shots}
+		attacks.append({"unit": m.id, "target": target.id, "dice": r["dice"], "hits": r["hits"], "actual": r["actual"], "reduced": r["reduced"], "aura": r["aura"], "charges": r["charges"]})
+	return {"ok": true, "shots": shots, "attacks": attacks}
 
 
 ## 引导激光的候选参战单位：能打到目标、本回合还没攻击过的己方单位，按 id 升序。

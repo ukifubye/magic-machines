@@ -598,6 +598,15 @@ static func _do_skill(state: BattleState, tm: TurnManager, action: Dictionary, e
 				state.rollback(cp)
 			return "skill_failed"
 		events.append({"type": "skill", "unit": u.id, "skill": skill_id, "result": res})
+		# 攻击型技能（撕咬/引导激光等）：把技能内部发动的攻击补成 dice / damaged 事件，表现层才能显示掷骰与伤害
+		var atks: Array = []
+		if res.has("attack"):
+			atks.append(res["attack"])
+		elif res.has("attacks"):
+			atks = res["attacks"]
+		for atk in atks:
+			events.append({"type": "dice", "unit": int(atk.get("unit", u.id)), "dice": atk.get("dice", []), "hits": int(atk.get("hits", 0)), "charges": int(atk.get("charges", 0))})
+			events.append({"type": "damaged", "target": int(atk.get("target", -1)), "amount": int(atk.get("hits", 0)), "actual": int(atk.get("actual", 0)), "reduced": int(atk.get("reduced", 0)), "aura": int(atk.get("aura", 0))})
 	if not skill_free:
 		tm.spend_action_points(cost)
 		state.mark_shared_paid(actor.owner, sgroup, "skill")

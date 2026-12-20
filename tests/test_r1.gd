@@ -7,6 +7,7 @@ const UnitInstance = preload("res://src/core/unit_instance.gd")
 const TurnManager = preload("res://src/core/turn_manager.gd")
 const Deployment = preload("res://src/core/deployment.gd")
 const UnitData = preload("res://src/core/unit_data.gd")
+const HexGrid = preload("res://src/core/hex_grid.gd")
 
 var _pass := 0
 var _fail := 0

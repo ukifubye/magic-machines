@@ -275,7 +275,7 @@ func to_dict() -> Dictionary:
 static func from_dict(d: Dictionary) -> BattleState:
 	if validate_dict(d) != "":
 		return null
-	var st := BattleState.new(0)
+	var st = load("res://src/core/battle_state.gd").new(0)
 	# rng.state 是 64 位无符号整数，JSON 的 number 存不下，线上用字符串传递。
 	var rs = d.get("rng_state", 0)
 	if typeof(rs) == TYPE_STRING:

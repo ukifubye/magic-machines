@@ -1,0 +1,13 @@
+{
+  "name": "magic-machines-relay",
+  "version": "1.0.0",
+  "type": "module",
+  "private": true,
+  "description": "Magic&Machines 回合制联机 WebSocket 中转服务器（零游戏逻辑）",
+  "scripts": {
+    "start": "node ws-relay-server.js"
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  }
+}

@@ -19,6 +19,7 @@ const BattleAI = preload("res://src/ai/battle_ai.gd")
 const BattleState = preload("res://src/core/battle_state.gd")
 const Stats = preload("res://src/core/stats.gd")
 const Rules = preload("res://src/core/rules.gd")
+const Skills = preload("res://src/core/skills.gd")
 const UnitInstance = preload("res://src/core/unit_instance.gd")
 const Narrator = preload("res://src/render/narrator.gd")
 const BattleFx = preload("res://scenes/battle_fx.gd")
@@ -261,6 +262,23 @@ var _result_title: Label
 var _result_sub: Label
 var _result_stats: Label
 
+# ── 联机（R6）：网络层 + 房间状态
+const NetClient = preload("res://src/net/net_client.gd")
+## 联机中继服务器地址。本地开发用 localhost:8080；上线改成腾讯云轻量服务器的域名/端口（wss://）。
+const NET_SERVER_URL := "ws://localhost:8080"
+var _net: NetClient = null
+var _net_state := ""              # ""（未联机）/ room（大厅）/ deploy（部署）/ battle（战斗）
+var _net_room_code := ""
+var _net_seed := 0
+var _net_my_seat := 0
+var _net_deploys: Array = [null, null]   # 两端部署申报（按座位索引），都齐了才开局
+var _net_ready := false
+var _net_panel: PanelContainer = null    # 联机大厅（创建/加入房间）
+var _net_status: Label = null            # 联机大厅内的状态提示
+var _net_banner: Label = null            # 部署/战斗阶段的联机状态横幅（房间码/等待对方）
+var _net_code_input: LineEdit = null
+var _net_reconnecting := false           # 断线后是否正在自动重连
+
 
 func _ready() -> void:
 	_ui_font = _load_cjk_font()
@@ -373,6 +391,11 @@ func _begin_battle() -> void:
 		_log("还有 %d 个单位没摆。" % (count - _deploy_assign.size()))
 		return
 
+	# 联机：部署完点「开始战斗」→ 发 ready（附部署），等对方也准备好再开局
+	if _game_mode == "online":
+		_net_send_ready()
+		return
+
 	# 热座：玩家1 布阵完 → 保存并切换到玩家2 布阵
 	if _game_mode == "hotseat" and _deploy_seat == 0:
 		_deploy_assign_p0 = _deploy_assign.duplicate()
@@ -428,6 +451,8 @@ func _start_deploy_seat(seat: int) -> void:
 
 
 func _current_deploy_race() -> String:
+	if _game_mode == "online":
+		return _my_race   # 联机：只部署自己，座位只决定部署位
 	return _my_race if _deploy_seat == 0 else _enemy_race()
 
 
@@ -936,6 +961,8 @@ func _update_landscape_guard() -> void:
 
 
 func _process(delta: float) -> void:
+	if _net != null:
+		_net.poll()   # 联机：轮询 WebSocket 收包（seat/action/ready 等）
 	_update_landscape_guard()
 	# 中心格水晶纹章：极慢的轻摆 + 呼吸（和标题晶石的呼吸同语言；静止图案会像贴纸）
 	if _center_crystal_pivot != null:
@@ -2256,6 +2283,349 @@ func _make_divider(text: String) -> HBoxContainer:
 	return UiKit.divider(text)
 
 
+# ---------------------------------------------------------------- 联机（R6）
+
+## 显示联机大厅：创建房间 / 输入房间码加入。
+func _net_show_lobby() -> void:
+	_phase = PHASE_TITLE
+	_hud_root.visible = false
+	_net_state = "room"
+	_net_ready = false
+	_net_deploys = [null, null]
+	_net_room_code = ""
+	_net_my_seat = 0
+	if _net_panel == null:
+		_build_net_panel()
+	_net_status.text = "创建房间，或输入对方的房间码加入。"
+	_net_code_input.text = ""
+	_net_panel.visible = true
+	if _net_banner != null:
+		_net_banner.visible = false
+
+
+## 构建联机大厅面板（独立浮层，浮在标题背景之上）。
+func _build_net_panel() -> void:
+	var layer := CanvasLayer.new()
+	layer.layer = 9
+	add_child(layer)
+
+	_net_panel = PanelContainer.new()
+	_net_panel.set_anchors_preset(Control.PRESET_CENTER)
+	_net_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_net_panel.grow_vertical = Control.GROW_DIRECTION_BOTH
+	_net_panel.custom_minimum_size = Vector2(400, 0)
+	_net_panel.add_theme_stylebox_override("panel", _sb_card(_accent(), 0.97, 0.6, 18.0))
+	layer.add_child(_net_panel)
+
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 10)
+	_net_panel.add_child(v)
+
+	v.add_child(_make_label("联机对战", 26, TITLE_TEXT))
+	_net_status = _make_label("", 15, TITLE_TEXT_DIM, false)
+	_net_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_net_status.custom_minimum_size = Vector2(360, 0)
+	v.add_child(_net_status)
+
+	var create_btn := _make_accent_button("创建房间")
+	create_btn.pressed.connect(_net_create_room)
+	v.add_child(create_btn)
+
+	v.add_child(_make_divider("或加入房间"))
+
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 8)
+	v.add_child(row)
+	_net_code_input = LineEdit.new()
+	_net_code_input.custom_minimum_size = Vector2(0, 44)
+	_net_code_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_net_code_input.placeholder_text = "6 位数字房间码"
+	_net_code_input.max_length = 6
+	row.add_child(_net_code_input)
+	var join_btn := _make_ghost_button("加入")
+	join_btn.custom_minimum_size = Vector2(90, 44)
+	join_btn.pressed.connect(_net_join_room)
+	row.add_child(join_btn)
+
+	var back_btn := _make_ghost_button("返回标题")
+	back_btn.pressed.connect(_net_leave)
+	v.add_child(back_btn)
+
+
+## 创建房间：连服务器 → send_create。
+func _net_create_room() -> void:
+	_net_status.text = "正在连接服务器…"
+	_net = _make_net_client()
+	_net.created_received.connect(_on_net_created)
+	_net.connect_to(NET_SERVER_URL, "")
+	_net.send_create()
+
+
+## 加入房间：连服务器 → send_join(输入码)。
+func _net_join_room() -> void:
+	var code := _net_code_input.text.strip_edges()
+	if code.length() != 6 or not code.is_valid_int():
+		_net_status.text = "请输入 6 位数字房间码。"
+		return
+	_net_room_code = code
+	_net_status.text = "正在连接服务器…"
+	_net = _make_net_client()
+	_net.connect_to(NET_SERVER_URL, code)
+	_net.send_join()
+
+
+## 建一个联好信号的 NetClient。
+func _make_net_client() -> NetClient:
+	var c := NetClient.new()
+	c.seat_received.connect(_on_net_seat)
+	c.ready_received.connect(_on_net_ready)
+	c.action_received.connect(_on_net_action)
+	c.peer_left.connect(_on_net_peer_left)
+	c.error_received.connect(_on_net_error)
+	c.connection_closed.connect(_on_net_closed)
+	return c
+
+
+## 收到 created：记录房间码/座位/种子，进入部署，等对方加入。
+func _on_net_created(info: Dictionary) -> void:
+	_net_room_code = str(info.get("room", ""))
+	_net_seed = int(info.get("seed", 0))
+	_net_my_seat = int(info.get("seat", 0))
+	_net_panel.visible = false
+	_net_enter_deploy()
+	_net_update_banner()
+
+
+## 收到 seat：加入者记录座位/种子，补发已到的部署，进入部署。
+func _on_net_seat(info: Dictionary) -> void:
+	_net_seed = int(info.get("seed", 0))
+	_net_my_seat = int(info.get("seat", 0))
+	_net_apply_deploys(info.get("deploys", [null, null]))
+	if _net_reconnecting:
+		_net_reconnecting = false
+		_net_replay_log(info.get("log", []))
+		return
+	_net_panel.visible = false
+	_net_enter_deploy()
+	_net_update_banner()
+
+
+## 断线重连：从双方部署重新开局，重放动作日志追回当前局面（不播动画、不写日志）。
+func _net_replay_log(log: Array) -> void:
+	if _net_deploys[0] == null or _net_deploys[1] == null:
+		# 还没开局（部署阶段断线）：回到部署阶段继续等
+		_net_enter_deploy()
+		_net_update_banner()
+		return
+	var sides: Array = [
+		{"race": str(_net_deploys[0]["race"]), "picks": _net_deploys[0]["picks"], "slots": _net_deploys[0]["slots"]},
+		{"race": str(_net_deploys[1]["race"]), "picks": _net_deploys[1]["picks"], "slots": _net_deploys[1]["slots"]},
+	]
+	var r: Dictionary = Game.start(_net_seed, sides, false)
+	if not r["ok"]:
+		_log("重连开局失败：%s" % r["error"])
+		return
+	_game = r["game"]
+	_net_state = "battle"
+	_phase = PHASE_BATTLE
+	# 重放动作日志：只 apply，不播动画、不写战斗日志（重连一次重放几十条，播动画会卡几十秒）
+	for entry in log:
+		var payload = entry.get("payload", null)
+		if payload is Dictionary:
+			_game.apply(payload.duplicate())
+	_clear_pieces()
+	_rebuild_pieces()
+	_refresh_battle_ui()
+	_fx.play_music("battle")
+	_log_history.clear()
+	_log("已重连，对局恢复。")
+	_net_update_banner()
+
+
+## 从 seat 包补发部署（对方可能已 ready）。
+func _net_apply_deploys(deploys) -> void:
+	if deploys is Array:
+		for i in mini(deploys.size(), 2):
+			if deploys[i] is Dictionary:
+				_net_deploys[i] = deploys[i]
+
+
+## 收到对方 ready：记录部署，提示「对方已准备好」，齐了就开局。
+func _on_net_ready(info: Dictionary) -> void:
+	var from := int(info.get("from", -1))
+	var sides = info.get("sides", null)
+	if from >= 1 and from <= 2 and sides is Dictionary:
+		_net_deploys[from - 1] = sides
+	_net_update_banner()
+	_net_try_begin()
+
+
+## 收到动作广播：两端各自 apply（确定性重放）。
+func _on_net_action(entry: Dictionary) -> void:
+	if _game == null or _net_state != "battle":
+		return
+	var payload = entry.get("payload", null)
+	if payload is Dictionary:
+		_apply_action_local(payload.duplicate())
+
+
+func _on_net_peer_left(_id: int) -> void:
+	if _net_banner != null and _net_banner.visible:
+		_net_banner.text = "对方已离开，对局暂停。"
+
+
+func _on_net_error(reason: String) -> void:
+	if _net_reconnecting:
+		_net_reconnecting = false
+		if _net_banner != null:
+			_net_banner.visible = true
+			_net_banner.text = "重连失败：%s" % reason
+		return
+	if _net_status != null:
+		_net_status.text = "连接失败：%s" % reason
+
+
+func _on_net_closed() -> void:
+	if _net_state == "" or _net_state == "room":
+		# 大厅 / 未联机：断线只提示，不自动重连
+		if _net_status != null:
+			_net_status.text = "连接已断开。"
+		return
+	# 部署 / 战斗阶段：自动重连（重放 log 追回局面）
+	if _net_reconnecting:
+		return
+	_net_reconnecting = true
+	if _net_banner != null:
+		_net_banner.visible = true
+		_net_banner.text = "连接断开，正在重连…"
+	_net_retry_connect()
+
+
+## 断线重连：用原房间码重新 join，收到 seat（带 log）后重放。
+func _net_retry_connect() -> void:
+	if _net != null:
+		_net.close()
+	_net = _make_net_client()
+	_net.connect_to(NET_SERVER_URL, _net_room_code)
+	_net.send_join()
+
+
+## 发 ready（附自己的部署）。部署完点「开始战斗」时调用。
+func _net_send_ready() -> void:
+	var res := _deploy_result(_deploy_assign, Deployment.deploy_slots(2, _net_my_seat))
+	var sides := {"race": _my_race, "picks": res["picks"], "slots": res["slots"]}
+	_net_ready = true
+	_net_deploys[_net_my_seat] = sides
+	_net.send_ready(sides)
+	_net_update_banner()
+
+
+## 双方都 ready 了 → Game.start(seed, [deploys[0], deploys[1]])，进入战斗。
+func _net_try_begin() -> void:
+	if _net_deploys[0] == null or _net_deploys[1] == null:
+		return
+	if _net_state != "deploy":
+		return
+	var sides: Array = [
+		{"race": str(_net_deploys[0]["race"]), "picks": _net_deploys[0]["picks"], "slots": _net_deploys[0]["slots"]},
+		{"race": str(_net_deploys[1]["race"]), "picks": _net_deploys[1]["picks"], "slots": _net_deploys[1]["slots"]},
+	]
+	var r: Dictionary = Game.start(_net_seed, sides, false)
+	if not r["ok"]:
+		_log("开局失败：%s" % r["error"])
+		return
+	_game = r["game"]
+	_net_state = "battle"
+	_phase = PHASE_BATTLE
+	_deploy_selected = ""
+	_clear_pieces()
+	_rebuild_pieces()
+	_refresh_battle_ui()
+	_fx.play_music("battle")
+	_log_history.clear()
+	_log("战斗开始（种子 %06d）。" % _net_seed)
+	_net_update_banner()
+
+
+## 进入联机部署阶段：部署自己（座位 = _net_my_seat）。
+func _net_enter_deploy() -> void:
+	_net_state = "deploy"
+	_phase = PHASE_DEPLOY
+	_game = null
+	_undo_stack.clear()
+	_rig.reset()
+	_reset_input_state()
+	_set_status_tip("", -1, Vector2.ZERO)
+	_seed = _net_seed
+	_log_history.clear()
+	_reset_match_stats()
+	_fx.play_music("title")
+	_hud_root.visible = true
+	_deploy_seat = _net_my_seat
+	_deploy_picks = Deployment.default_lineup(_my_race)
+	_deploy_slots = Deployment.deploy_slots(2, _net_my_seat)
+	_deploy_assign = Deployment.default_placement(_my_race, _net_my_seat)
+	_custom_deploy = false
+	_deploy_assign_p0 = {}
+	_deploy_selected = ""
+	_clear_pieces()
+	_rebuild_deploy_pieces()
+	_auto_pick_next()
+	_refresh_deploy_ui()
+	_ensure_net_banner()
+	_log("联机布阵：已用默认布局摆好。点「开始战斗」提交，等对方准备好后开局。")
+
+
+## 联机状态横幅（部署/战斗阶段顶部）：房间码 + 准备状态。
+func _ensure_net_banner() -> void:
+	if _net_banner != null:
+		return
+	var layer := CanvasLayer.new()
+	layer.layer = 8
+	add_child(layer)
+	_net_banner = _make_label("", 16, TITLE_TEXT)
+	_net_banner.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	_net_banner.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_net_banner.offset_top = 10.0
+	_net_banner.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	layer.add_child(_net_banner)
+
+
+func _net_update_banner() -> void:
+	if _net_banner == null:
+		return
+	_net_banner.visible = true
+	var me_ready := _net_deploys[_net_my_seat] != null
+	var peer_ready := _net_deploys[1 - _net_my_seat] != null
+	var msg := "房间 %s · " % _net_room_code
+	if _net_state == "battle":
+		msg += "对局中"
+	elif me_ready and not peer_ready:
+		msg += "等待对方准备…"
+	elif peer_ready and not me_ready:
+		msg += "对方已准备好，请你部署并点「开始战斗」"
+	elif not me_ready:
+		msg += "请部署，点「开始战斗」提交"
+	else:
+		msg += "双方已准备"
+	_net_banner.text = msg
+
+
+## 离开联机，回标题。
+func _net_leave() -> void:
+	if _net != null:
+		_net.close()
+		_net = null
+	_net_state = ""
+	_net_ready = false
+	_net_deploys = [null, null]
+	if _net_panel != null:
+		_net_panel.visible = false
+	if _net_banner != null:
+		_net_banner.visible = false
+	_show_title()
+
+
 func _show_title() -> void:
 	if _game != null and not _game.state.game_over:
 		_save_game()         # 从战斗中返回：先存盘，方便「载入游戏」接着打
@@ -2309,6 +2679,18 @@ func _new_seed() -> int:
 
 
 func _start_from_title(race_p0: String = UnitData.RACE_DRAGON, race_p1: String = "", mode: String = "ai") -> void:
+	if mode == "online":
+		# 联机：选完阵营先进大厅（创建/加入房间），部署与开局走网络同步
+		_my_race = race_p0
+		_game_mode = "online"
+		_ai_enabled = false
+		_enemy_race_override = ""
+		_title.layer.visible = false
+		_title.reset_menu()
+		if _menu_panel != null:
+			_menu_panel.visible = false
+		_net_show_lobby()
+		return
 	_my_race = race_p0
 	_game_mode = mode
 	_enemy_race_override = race_p1   # 热座：玩家2的种族；人机/联机空串 → 自动取相反阵营
@@ -2353,6 +2735,8 @@ func _log_viewer() -> int:
 		return -1
 	if _game_mode == "hotseat":
 		return _game.state.current_player
+	if _game_mode == "online":
+		return _net_my_seat   # 联机：日志「我方」= 自己的座位
 	return 0
 
 
@@ -3762,13 +4146,29 @@ func _submit(partial: Dictionary) -> void:
 	_clear_dice_views()   # 玩家执行新动作：清掉上一轮掷骰留下的骰子（骰子保留到下一次行动才消失）
 	var action := partial.duplicate()
 	action["seq"] = _game.state.next_seq
+	_fill_action_player(action)
+	if _game_mode == "online":
+		# 联机：动作发服务器，广播回来后两端各自 apply（确定性重放）；本地不直接结算
+		if _game.state.current_player != _net_my_seat:
+			return
+		_net.send_action(action["seq"], action)
+		return
+	_apply_action_local(action)
+
+
+## 填 action 的 player 字段：block/skip_block 记被攻击方（法师），其余记当前玩家。
+func _fill_action_player(action: Dictionary) -> void:
 	var atype := str(action.get("type", ""))
 	if atype == "block" or atype == "skip_block":
-		# 响应动作：player 记被攻击方（法师），不是当前玩家
 		var uid := int(action.get("actor", -1))
 		action["player"] = _game.state.units[uid].owner if _game.state.units.has(uid) else _game.state.current_player
 	else:
 		action["player"] = _game.state.current_player
+
+
+## 把一条动作应用进本地对局（含撤销快照 + 日志 + 动画）。action 需已带 seq 和 player。
+## 本地模式 _submit 与联机收包共用这一条路径，保证两端结算一致。
+func _apply_action_local(action: Dictionary) -> bool:
 	var undo_snap: Dictionary = _game.snapshot()   # 动作前完整快照（含 rng_state）
 	var undo_log: Array = _log_history.duplicate()
 	var r: Dictionary = _game.apply(action)
@@ -3776,11 +4176,12 @@ func _submit(partial: Dictionary) -> void:
 		_log("× %s" % _error_text(r["error"]))
 		_fx.play("error")
 		_select(_selected)   # 刷新一次高亮（比如 AP 用完）
-		return
+		return false
 	_undo_stack.append({"snapshot": undo_snap, "log": undo_log})
 	_log(Narrator.describe(r["events"], _names, _names_owner, _log_viewer()))
 	_play_events(r["events"])
 	_after_action()
+	return true
 
 
 func _error_text(code: String) -> String:

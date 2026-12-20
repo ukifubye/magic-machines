@@ -5,6 +5,7 @@ extends SceneTree
 ## 无头运行：godot --headless --path . --script res://tests/test_main_scene.gd
 
 const MainScene = preload("res://scenes/main.tscn")
+const ViewModel = preload("res://src/render/view_model.gd")
 
 var _pass := 0
 var _fail := 0

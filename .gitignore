@@ -9,5 +9,9 @@
 # macOS
 .DS_Store
 
+# Node 服务器依赖
+/node_modules/
+server/node_modules/
+
 # 设计探索的中间素材（HTML mockup 引用的重复立绘/贴图，正式资产在 assets/ui/）
 sketches/assets/

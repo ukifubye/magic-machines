@@ -236,7 +236,7 @@ static func from_dict(d: Dictionary) -> UnitInstance:
 	var p: Array = d["pos"]
 	if not _is_num(p[0]) or not _is_num(p[1]):
 		return null
-	var inst := UnitInstance.new(_as_int(d.get("id"), 0), uid,
+	var inst = load("res://src/core/unit_instance.gd").new(_as_int(d.get("id"), 0), uid,
 		_as_int(d.get("owner"), 0), Vector2i(_as_int(p[0], 0), _as_int(p[1], 0)))
 	inst.hp = _as_int(d.get("hp"), inst.hp)
 	inst.charges = _as_int(d.get("charges"), inst.charges)
