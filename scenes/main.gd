@@ -264,8 +264,12 @@ var _result_stats: Label
 
 # ── 联机（R6）：网络层 + 房间状态
 const NetClient = preload("res://src/net/net_client.gd")
-## 联机中继服务器地址。本地开发用 localhost:8080；上线改成腾讯云轻量服务器的域名/端口（wss://）。
-const NET_SERVER_URL := "ws://localhost:8080"
+## 联机中继服务器地址：debug 构建连本地 localhost:8080，正式（release）导出连腾讯云生产 wss。
+## 腾讯云：nginx 监听 443 做 TLS 终止，反代到本机 ws-relay-server（8080）。
+const NET_SERVER_PROD := "wss://www.kiidschol.cn"
+
+func _net_server_url() -> String:
+	return "ws://localhost:8080" if OS.is_debug_build() else NET_SERVER_PROD
 var _net: NetClient = null
 var _net_state := ""              # ""（未联机）/ room（大厅）/ deploy（部署）/ battle（战斗）
 var _net_room_code := ""
@@ -2418,7 +2422,7 @@ func _net_create_room() -> void:
 		_net.close()   # 关闭大厅 list 用的旧连接，避免泄漏
 	_net = _make_net_client()
 	_net.created_received.connect(_on_net_created)
-	_net.connect_to(NET_SERVER_URL, "")
+	_net.connect_to(_net_server_url(), "")
 	_net.send_create(_net_nickname())
 
 
@@ -2434,7 +2438,7 @@ func _net_join_room(code: String = "") -> void:
 	if _net != null:
 		_net.close()   # 关闭大厅 list 用的旧连接，避免泄漏
 	_net = _make_net_client()
-	_net.connect_to(NET_SERVER_URL, code)
+	_net.connect_to(_net_server_url(), code)
 	_net.send_join(_net_nickname())
 
 
@@ -2442,7 +2446,7 @@ func _net_join_room(code: String = "") -> void:
 func _net_refresh_rooms() -> void:
 	if _net == null:
 		_net = _make_net_client()
-		_net.connect_to(NET_SERVER_URL, "")
+		_net.connect_to(_net_server_url(), "")
 	_net_status.text = "正在刷新房间列表…"
 	_net.send_list()
 
@@ -2499,7 +2503,7 @@ func _net_match() -> void:
 		return
 	if _net == null:
 		_net = _make_net_client()
-		_net.connect_to(NET_SERVER_URL, "")
+		_net.connect_to(_net_server_url(), "")
 	_net_status.text = "正在匹配…"
 	_net.send_match(_net_nickname())
 
@@ -2681,8 +2685,8 @@ func _net_retry_connect() -> void:
 	if _net != null:
 		_net.close()
 	_net = _make_net_client()
-	_net.connect_to(NET_SERVER_URL, _net_room_code)
-	_net.send_join()
+	_net.connect_to(_net_server_url(), _net_room_code)
+	_net.send_join(_net_nickname())
 
 
 ## 发 ready（附自己的部署）。部署完点「开始战斗」时调用。
