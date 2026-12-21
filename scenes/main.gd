@@ -235,7 +235,6 @@ var _names: Dictionary = {}                # instance_id -> 显示名（阵亡�
 var _names_owner: Dictionary = {}           # instance_id -> owner（日志敌我配色用）
 var _stats := {"damage": [0, 0], "kills": [0, 0], "attacks": [0, 0]}   # 按玩家座位统计，结算画面用
 var _result_shown := false
-var _sound_button: Button
 var _settings_panel: PanelContainer = null
 var _save_button: Button                # 战斗中的「保存游戏」
 var _load_panel: PanelContainer = null  # 标题「载入游戏」的存档列表
@@ -250,6 +249,7 @@ var _save_slot := ""                    # 当前对局绑定的存档文件（�
 var _sfx_slider: HSlider = null
 var _music_slider: HSlider = null
 var _fullscreen_toggle: CheckButton = null
+var _sound_toggle: CheckButton = null
 var _sel_ring: MeshInstance3D
 var _skill_tip_active := false            # 技能按钮浮窗正在显示（此时状态图标浮窗逻辑别把它收掉）
 var _dice_viewport: SubViewport          # 独立渲染 3D 骰子（透明背景，左下角显示）
@@ -1303,9 +1303,6 @@ func _build_ui() -> void:
 	_to_title_button = _make_ghost_button("主菜单")
 	_to_title_button.pressed.connect(_show_title)
 	menu_v.add_child(_to_title_button)
-	_sound_button = _make_ghost_button("音效：开")
-	_sound_button.pressed.connect(_toggle_sound)
-	menu_v.add_child(_sound_button)
 	var settings_button := _make_ghost_button("设置")
 	settings_button.pressed.connect(func():
 		_menu_panel.visible = false
@@ -1557,6 +1554,14 @@ func _build_ui() -> void:
 	set_v.add_theme_constant_override("separation", 12)
 	_settings_panel.add_child(set_v)
 	set_v.add_child(UiKit.label("设 置", 22, TITLE_TEXT))
+	_sound_toggle = CheckButton.new()
+	_sound_toggle.text = "音效"
+	_sound_toggle.focus_mode = Control.FOCUS_NONE
+	_sound_toggle.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	_sound_toggle.add_theme_font_size_override("font_size", 15)
+	_sound_toggle.add_theme_color_override("font_color", TITLE_TEXT_DIM)
+	_sound_toggle.toggled.connect(_on_sound_toggled)
+	set_v.add_child(_sound_toggle)
 	_sfx_slider = _make_setting_slider()
 	_music_slider = _make_setting_slider()
 	_sfx_slider.value_changed.connect(_on_sfx_changed)
@@ -1729,10 +1734,17 @@ func _on_fullscreen_toggled(on: bool) -> void:
 	_save_settings()
 
 
+func _on_sound_toggled(on: bool) -> void:
+	_fx.muted = not on
+	_save_settings()
+
+
 func _open_settings() -> void:
 	if _settings_panel == null:
 		return
-	# 打开时同步当前音量 / 全屏状态到控件（避免显示过期值）
+	# 打开时同步当前音效开关 / 音量 / 全屏状态到控件（避免显示过期值）
+	if _sound_toggle != null:
+		_sound_toggle.set_pressed_no_signal(not _fx.muted)
 	if _sfx_slider != null:
 		_sfx_slider.set_value_no_signal(_db_to_percent(_fx.volume_db))
 	if _music_slider != null:
@@ -2432,7 +2444,7 @@ func _net_show_lobby() -> void:
 	_net_room_name = ""
 	if _net_panel == null:
 		_build_net_panel()
-	_net_status.text = "输入昵称，创建房间、快速匹配，或加入公开房间。"
+	_net_status.text = ""
 	_net_code_input.text = ""
 	if _net_match_btn != null:
 		_net_match_btn.text = "快速匹配"
@@ -2521,15 +2533,20 @@ func _build_net_panel() -> void:
 	join_btn.pressed.connect(_net_join_room)
 	join_row.add_child(join_btn)
 
-	# ── 公开房间区
+	# ── 公开房间区（下半区：与上面的房间码加入用明显的阵营色分隔条 + 大标题区分）
+	var sep := ColorRect.new()
+	sep.custom_minimum_size = Vector2(0, 2)
+	sep.color = Color(_accent(), 0.55)
+	v.add_child(sep)
 	var list_head := HBoxContainer.new()
 	list_head.add_theme_constant_override("separation", 8)
 	v.add_child(list_head)
-	var list_title := _make_label("公开房间", 16, TITLE_TEXT_DIM, false)
+	var list_title := _make_label("公开房间", 22, _accent(), true)
 	list_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	list_head.add_child(list_title)
-	var refresh_btn := _make_ghost_button("刷新")
-	refresh_btn.custom_minimum_size = Vector2(88, 44)
+	var refresh_btn := _make_ghost_button("↺ 刷新")
+	refresh_btn.custom_minimum_size = Vector2(120, 52)
+	refresh_btn.add_theme_font_size_override("font_size", 17)
 	refresh_btn.pressed.connect(_net_refresh_rooms)
 	list_head.add_child(refresh_btn)
 
@@ -5442,7 +5459,8 @@ func _update_odds(cell: Vector2i, screen_pos: Vector2) -> void:
 
 func _toggle_sound() -> void:
 	_fx.muted = not _fx.muted
-	_sound_button.text = "音效：关" if _fx.muted else "音效：开"
+	if _sound_toggle != null:
+		_sound_toggle.set_pressed_no_signal(not _fx.muted)
 	_save_settings()
 	if not _fx.muted:
 		_fx.play("click")
