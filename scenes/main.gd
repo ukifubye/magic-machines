@@ -2451,8 +2451,9 @@ func _build_net_panel() -> void:
 	_net_name_input.placeholder_text = "你的昵称（创建房间时会作为房间名）"
 	_net_name_input.max_length = 20
 	if OS.has_feature("web"):
-		_net_name_input.editable = false   # Web：禁用内置键盘，点击改用原生 HTML input
-		_net_name_input.gui_input.connect(_on_net_line_gui.bind("name"))
+		# Web：桌面浏览器走 LineEdit 原生（物理键盘直接输入）；
+		# 只有手机触摸（虚拟键盘不弹）才用原生 HTML input 兜底。
+		_net_name_input.gui_input.connect(_on_net_touch_input.bind("name"))
 	v.add_child(_net_name_input)
 
 	# ── 主操作区：创建房间（accent 实心）+ 快速匹配（亮字 ghost）并排
@@ -2485,8 +2486,7 @@ func _build_net_panel() -> void:
 	_net_code_input.placeholder_text = "6 位数字房间码"
 	_net_code_input.max_length = 6
 	if OS.has_feature("web"):
-		_net_code_input.editable = false   # Web：禁用内置键盘，点击改用原生 HTML input
-		_net_code_input.gui_input.connect(_on_net_line_gui.bind("code"))
+		_net_code_input.gui_input.connect(_on_net_touch_input.bind("code"))
 	join_row.add_child(_net_code_input)
 	var join_btn := _make_ghost_button("加入")
 	join_btn.custom_minimum_size = Vector2(110, 46)
@@ -2605,12 +2605,10 @@ func _web_poll_input() -> void:
 		JavaScriptBridge.eval("var i=document.getElementById('mm_input'); if(i) i.remove();")
 
 
-## Web 端昵称/房间码输入框的点击处理：触摸点击 LineEdit 不会聚焦（内置键盘不弹），
-## 直接改用原生 HTML input 覆盖层输入。
-func _on_net_line_gui(field: String, event: InputEvent) -> void:
-	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-		_web_open_input(field)
-	elif event is InputEventScreenTouch and event.pressed:
+## Web 触摸设备：点击 LineEdit 时（手机虚拟键盘不弹）改用原生 HTML input 兜底。
+## 桌面浏览器鼠标点击不触发（走 LineEdit 原生物理键盘输入）。
+func _on_net_touch_input(field: String, event: InputEvent) -> void:
+	if event is InputEventScreenTouch and event.pressed:
 		_web_open_input(field)
 
 
