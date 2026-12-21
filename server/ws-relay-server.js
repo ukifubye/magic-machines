@@ -219,9 +219,10 @@ wss.on("connection", (ws) => {
     const room = rooms.get(m.room);
     if (!room) return;
     room.seats[m.seat] = null;
-    // 不判负、不销毁房间：对手掉线只是暂停，靠 log 续局
+    // 不判负、不立即销毁房间：单方（尤其创建者）短暂断线（手机切后台/网络抖动）只是暂停，
+    // 座位置空等它重连 join 找回；房间统一交给 TTL 定时器回收（双方都空且超时）。
+    // 之前这里 `seats.every(null)` 就删房，导致「创建者刚建房、对方还没来、创建者一断线」房间即被删、重连 room_not_found。
     broadcast(room, { t: "peer_left", playerId: m.playerId }, null);
-    if (room.seats.every((s) => s === null)) rooms.delete(m.room);
   });
 });
 

@@ -100,6 +100,7 @@ var _deploy_seat := 0                # 热座布阵：0=玩家1，1=玩家2
 var _deploy_assign_p0: Dictionary = {}  # 玩家1 的布阵（热座，切玩家2 时保存）
 var _deploy_selected := ""           # 拿起待落位的 unit_id，"" 表示没有
 var _deploy_pieces: Dictionary = {}  # unit_id -> Node3D（预览棋子）
+var _peer_deploy_pieces: Dictionary = {}  # 联机：对方 ready 后的部署预览棋子（unit_id -> Node3D）
 var _custom_deploy := false          # 已点「自定义部署」：清空默认布局，进入手动摆位
 
 # 棋盘
@@ -282,6 +283,7 @@ var _net_status: Label = null            # 联机大厅内的状态提示
 var _net_banner: Label = null            # 部署/战斗阶段的联机状态横幅（房间码/等待对方）
 var _net_code_input: LineEdit = null
 var _net_reconnecting := false           # 断线后是否正在自动重连
+var _net_peer_present := false           # 对方是否已加入房间（创建者视角：false=等待匹配中）
 var _net_name_input: LineEdit = null     # 昵称输入（一次性，创建房间时作为房间名）
 var _net_room_list: VBoxContainer = null # 大厅房间列表容器
 var _net_rooms: Array = []               # 最近一次 list 返回的房间摘要
@@ -721,6 +723,7 @@ func _refresh_deploy_ui() -> void:
 	_sel_card.visible = false
 	_turn_button.visible = false
 	_start_button.visible = true
+	_start_button.text = "准备好了" if _game_mode == "online" else "开始战斗"
 	_undo_button.visible = false
 	_start_button.disabled = _deploy_assign.size() < Deployment.deploy_count(2, _quick_mode)
 	_skill_panel.visible = false
@@ -1235,10 +1238,31 @@ func _build_ui() -> void:
 	_start_button.pressed.connect(_begin_battle)
 	top_center.add_child(_start_button)
 
-	# 布阵阶段：默认布局旁边放「自定义部署」——点它清空默认布局，进入手动摆位流程
+	# 布阵阶段：默认布局旁边放「自定义部署」——点它清空默认布局，进入手动摆位流程。
+	# 「自定义部署」是布阵期重要次级操作，不能像普通 ghost 那么暗：半实心底 + 亮字 + 阵营色描边。
 	_custom_deploy_btn = _make_ghost_button("自定义部署")
 	_custom_deploy_btn.custom_minimum_size = Vector2(120, 44)
 	_custom_deploy_btn.add_theme_font_size_override("font_size", 15)
+	_custom_deploy_btn.add_theme_color_override("font_color", Color(0.95, 0.97, 0.99))
+	_custom_deploy_btn.add_theme_color_override("font_hover_color", Color(1.0, 1.0, 1.0))
+	_custom_deploy_btn.add_theme_color_override("font_pressed_color", Color(1.0, 1.0, 1.0))
+	var cd_sb := StyleBoxFlat.new()
+	cd_sb.bg_color = Color(0.16, 0.20, 0.26, 0.92)
+	cd_sb.border_color = Color(_accent(), 0.75)
+	cd_sb.set_border_width_all(1)
+	cd_sb.set_corner_radius_all(6)
+	cd_sb.content_margin_left = 12.0
+	cd_sb.content_margin_right = 12.0
+	cd_sb.content_margin_top = 5.0
+	cd_sb.content_margin_bottom = 5.0
+	_custom_deploy_btn.add_theme_stylebox_override("normal", cd_sb)
+	var cd_hover: StyleBoxFlat = cd_sb.duplicate()
+	cd_hover.bg_color = Color(_accent(), 0.28)
+	cd_hover.border_color = Color(_accent(), 1.0)
+	_custom_deploy_btn.add_theme_stylebox_override("hover", cd_hover)
+	var cd_pressed: StyleBoxFlat = cd_sb.duplicate()
+	cd_pressed.bg_color = Color(_accent(), 0.42)
+	_custom_deploy_btn.add_theme_stylebox_override("pressed", cd_pressed)
 	_custom_deploy_btn.pressed.connect(_on_custom_deploy)
 	_custom_deploy_btn.visible = false
 	top_center.add_child(_custom_deploy_btn)
@@ -2408,6 +2432,7 @@ func _build_net_panel() -> void:
 	_net_name_input.custom_minimum_size = Vector2(0, 44)
 	_net_name_input.placeholder_text = "你的昵称（创建房间时会作为房间名）"
 	_net_name_input.max_length = 20
+	_net_name_input.focus_entered.connect(_on_net_name_focus)
 	v.add_child(_net_name_input)
 
 	var create_btn := _make_accent_button("创建房间")
@@ -2471,6 +2496,23 @@ func _net_nickname() -> String:
 	if n == "":
 		n = "玩家" + str(_net_my_seat + 1)
 	return n
+
+
+## Web 移动端：Godot 的 LineEdit 在手机浏览器上虚拟键盘可能不弹（输入无效），
+## 聚焦时用系统 prompt() 兜底（手机自带虚拟键盘），结果填回 LineEdit。
+func _on_net_name_focus() -> void:
+	if not OS.has_feature("web"):
+		return
+	var touch: bool = bool(JavaScriptBridge.eval("(('ontouchstart' in window) || (navigator.maxTouchPoints > 0))"))
+	if not touch:
+		return
+	var cur := ""
+	if _net_name_input != null:
+		cur = _net_name_input.text
+	var ret = JavaScriptBridge.eval("(function(){ var v = prompt('输入昵称', '%s'); return v === null ? '' : v; })()" % str(cur).replace("'", "\\'"))
+	if ret is String and str(ret).strip_edges() != "" and _net_name_input != null:
+		_net_name_input.text = str(ret).strip_edges()
+		_net_name_input.release_focus()
 
 
 ## 创建房间：连服务器 → send_create(昵称作房间名)。
@@ -2602,6 +2644,7 @@ func _on_net_matched(info: Dictionary) -> void:
 	_net_seed = int(info.get("seed", 0))
 	_net_my_seat = int(info.get("seat", 0))
 	_net_room_name = str(info.get("opponent", ""))
+	_net_peer_present = true    # 匹配成功，双方都在
 	_net_apply_deploys(info.get("deploys", [null, null]))
 	_net_panel.visible = false
 	_net_enter_deploy()
@@ -2615,6 +2658,7 @@ func _make_net_client() -> NetClient:
 	c.ready_received.connect(_on_net_ready)
 	c.action_received.connect(_on_net_action)
 	c.peer_left.connect(_on_net_peer_left)
+	c.peer_joined.connect(_on_net_peer_joined)
 	c.error_received.connect(_on_net_error)
 	c.connection_closed.connect(_on_net_closed)
 	c.rooms_received.connect(_on_net_rooms)
@@ -2630,6 +2674,7 @@ func _on_net_created(info: Dictionary) -> void:
 	_net_room_name = str(info.get("name", ""))
 	_net_seed = int(info.get("seed", 0))
 	_net_my_seat = int(info.get("seat", 0))
+	_net_peer_present = false   # 创建者：对方还没加入，等匹配
 	_net_panel.visible = false
 	_net_enter_deploy()
 	_net_update_banner()
@@ -2645,6 +2690,7 @@ func _on_net_seat(info: Dictionary) -> void:
 		_net_reconnecting = false
 		_net_replay_log(info.get("log", []))
 		return
+	_net_peer_present = true    # 加入者：对方（创建者）在线
 	_net_panel.visible = false
 	_net_enter_deploy()
 	_net_update_banner()
@@ -2696,8 +2742,32 @@ func _on_net_ready(info: Dictionary) -> void:
 	var sides = info.get("sides", null)
 	if from >= 1 and from <= 2 and sides is Dictionary:
 		_net_deploys[from - 1] = sides
+	_rebuild_peer_deploy_preview()
 	_net_update_banner()
 	_net_try_begin()
+
+
+## 联机：对方 ready 后，把对方的部署棋子渲染到棋盘上（预览，朝向/颜色按对方 seat）。
+func _rebuild_peer_deploy_preview() -> void:
+	for node in _peer_deploy_pieces.values():
+		node.queue_free()
+	_peer_deploy_pieces.clear()
+	var sides = _net_deploys[1 - _net_my_seat]
+	if sides == null or not sides is Dictionary:
+		return
+	var peer_seat := 1 - _net_my_seat
+	var race := str(sides.get("race", ""))
+	var boss := _boss_id_for_race(race)
+	if boss != "":
+		var bc: Vector2i = Deployment.boss_position(2, peer_seat)
+		_peer_deploy_pieces[boss] = _make_piece(ViewModel.deploy_piece(boss, bc, peer_seat))
+	var picks = sides.get("picks", [])
+	var slots = sides.get("slots", [])
+	for i in mini(picks.size(), slots.size()):
+		var uid: String = str(picks[i])
+		var cell_arr = slots[i]
+		var cell := Vector2i(int(cell_arr[0]), int(cell_arr[1]))
+		_peer_deploy_pieces[uid] = _make_piece(ViewModel.deploy_piece(uid, cell, peer_seat))
 
 
 ## 收到动作广播：两端各自 apply（确定性重放）。
@@ -2710,8 +2780,15 @@ func _on_net_action(entry: Dictionary) -> void:
 
 
 func _on_net_peer_left(_id: int) -> void:
-	if _net_banner != null and _net_banner.visible:
+	_net_peer_present = false
+	if _net_banner != null:
+		_net_banner.visible = true
 		_net_banner.text = "对方已离开，对局暂停。"
+
+
+func _on_net_peer_joined(_id: int) -> void:
+	_net_peer_present = true
+	_net_update_banner()
 
 
 func _on_net_error(reason: String) -> void:
@@ -2816,18 +2893,26 @@ func _net_enter_deploy() -> void:
 	_log("联机布阵：已用默认布局摆好。点「开始战斗」提交，等对方准备好后开局。")
 
 
-## 联机状态横幅（部署/战斗阶段顶部）：房间码 + 准备状态。
+## 联机状态横幅（部署/战斗阶段右上角）：房间码 + 准备状态，accent 亮色、字号加大。
 func _ensure_net_banner() -> void:
 	if _net_banner != null:
 		return
 	var layer := CanvasLayer.new()
 	layer.layer = 8
 	add_child(layer)
-	_net_banner = _make_label("", 16, TITLE_TEXT)
-	_net_banner.set_anchors_preset(Control.PRESET_CENTER_TOP)
-	_net_banner.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	_net_banner.offset_top = 10.0
-	_net_banner.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_net_banner = _make_label("", 18, _accent(), true)
+	_net_banner.anchor_left = 1.0
+	_net_banner.anchor_right = 1.0
+	_net_banner.anchor_top = 0.0
+	_net_banner.anchor_bottom = 0.0
+	_net_banner.offset_left = -360.0
+	_net_banner.offset_right = -16.0
+	_net_banner.offset_top = 12.0
+	_net_banner.offset_bottom = 44.0
+	_net_banner.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	_net_banner.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_net_banner.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.6))
+	_net_banner.add_theme_constant_override("shadow_offset_y", 2)
 	layer.add_child(_net_banner)
 
 
@@ -2844,12 +2929,14 @@ func _net_update_banner() -> void:
 		msg = "房间 %s · " % _net_room_code
 	if _net_state == "battle":
 		msg += "对局中"
+	elif not _net_peer_present:
+		msg += "等待匹配中…"
 	elif me_ready and not peer_ready:
 		msg += "等待对方准备…"
 	elif peer_ready and not me_ready:
-		msg += "对方已准备好，请你部署并点「开始战斗」"
+		msg += "对方已准备好，请你部署并点「准备好了」"
 	elif not me_ready:
-		msg += "请部署，点「开始战斗」提交"
+		msg += "请部署，点「准备好了」提交"
 	else:
 		msg += "双方已准备"
 	_net_banner.text = msg
@@ -3259,6 +3346,9 @@ func _clear_pieces() -> void:
 	for node in _deploy_pieces.values():
 		node.queue_free()
 	_deploy_pieces.clear()
+	for node in _peer_deploy_pieces.values():
+		node.queue_free()
+	_peer_deploy_pieces.clear()
 
 
 ## 不重建节点，只把现有棋子的位置 / 血量 / 充能改到最新。
