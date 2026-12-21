@@ -384,7 +384,20 @@ func _load_cjk_font() -> Font:
 # ---------------------------------------------------------------- 开局
 
 ## 重开 = 回到布阵阶段。旧对局直接丢弃，没有"接手残局"的路径。
+## 相机朝向：让本地玩家从「己方棋子身后」看向对手（对手在远端）。
+## seat 0（北侧主将）= yaw 0；seat 1（南侧主将）= yaw 180。
+func _orient_camera_for_seat(seat: int) -> void:
+	_rig.reset()
+	if seat == 1:
+		_rig.yaw = 180.0
+		_rig.yaw_desired = 180.0
+		_rig.apply()
+
+
 func _start_new_game() -> void:
+	if HexGrid.board_radius != 5:
+		HexGrid.board_radius = 5   # 教程小棋盘结束后，任何标准开局都恢复 r=5（否则人机/热座误用小棋盘）
+		_rebuild_board()
 	_save_slot = ""              # 新一局不覆盖上一局的存档
 	_phase = PHASE_DEPLOY
 	_game = null
@@ -484,6 +497,7 @@ func _begin_battle() -> void:
 ## 热座：切换布阵玩家（seat 0=玩家1，1=玩家2），重建该玩家的阵容与部署位。
 func _start_deploy_seat(seat: int) -> void:
 	_deploy_seat = seat
+	_orient_camera_for_seat(seat)   # 热座切换玩家：镜头转到当前玩家身后
 	_deploy_assign = Deployment.default_placement(_current_deploy_race(), seat)
 	_custom_deploy = false
 	_deploy_selected = ""
@@ -1138,7 +1152,7 @@ func _build_ui() -> void:
 
 	var hud_card := PanelContainer.new()
 	_hud_panel = hud_card
-	hud_card.custom_minimum_size = Vector2(330, 0)
+	hud_card.custom_minimum_size = Vector2(360, 0)
 	hud_card.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_hud_root.add_child(hud_card)
 
@@ -1148,7 +1162,7 @@ func _build_ui() -> void:
 	hud_card.add_child(hud_v)
 
 	_hud_label = Label.new()
-	_hud_label.add_theme_font_size_override("font_size", 15)
+	_hud_label.add_theme_font_size_override("font_size", 20)
 	_hud_label.add_theme_color_override("font_color", Color(0.92, 0.96, 0.98))
 	hud_v.add_child(_hud_label)
 
@@ -2932,7 +2946,7 @@ func _net_enter_deploy() -> void:
 	_phase = PHASE_DEPLOY
 	_game = null
 	_undo_stack.clear()
-	_rig.reset()
+	_orient_camera_for_seat(_net_my_seat)
 	_reset_input_state()
 	_set_status_tip("", -1, Vector2.ZERO)
 	_seed = _net_seed
@@ -3345,11 +3359,28 @@ func _toggle_rules() -> void:
 	_title.panel.visible = not _title.rules_panel.visible
 
 
+## 当前玩家显示名：联机用昵称（自己 / 对方），人机/热座用「玩家1/玩家2」。
+func _player_display_name(seat: int) -> String:
+	if _game_mode == "online":
+		if seat == _net_my_seat:
+			return _net_nickname()
+		return _net_room_name if _net_room_name != "" else "对手"
+	return "玩家%d" % (seat + 1)
+
+
 func _refresh_hud() -> void:
 	if _game == null:
 		return
 	var h: Dictionary = ViewModel.hud(_game)
-	_hud_label.text = "%s · %s" % [_race_name(), h["text"]]
+	if h.get("game_over", false):
+		_hud_label.text = h["text"]
+		_hud_label.add_theme_color_override("font_color", Color(0.92, 0.96, 0.98))
+	else:
+		var cur: int = int(h["current_player"])
+		var name: String = _player_display_name(cur)
+		_hud_label.text = "【%s】的回合 · 第 %d 回合" % [name, int(h["turn"])]
+		var mine: bool = (cur == _log_viewer())
+		_hud_label.add_theme_color_override("font_color", Color(0.45, 0.70, 1.0) if mine else Color(1.0, 0.50, 0.45))
 	_turn_button.disabled = not h["can_end_turn"]
 	_refresh_ap_dots()
 	_refresh_unit_card()
