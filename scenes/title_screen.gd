@@ -238,7 +238,7 @@ func _refresh_menu() -> void:
 	match _menu_level:
 		"main":
 			_menu_box.add_child(_menu_button("新手教程", "", true, _on_tutorial))
-			_menu_box.add_child(_menu_button("新建游戏", "", true, _on_menu_new))
+			_menu_box.add_child(_menu_button("开始游戏", "", true, _on_menu_new))
 			_menu_box.add_child(_menu_button("载入游戏", "", true, _on_menu_load))
 			_menu_box.add_child(_menu_button("设置", "", true, _on_menu_settings))
 			_menu_box.add_child(_menu_button("退出游戏", "", true, _on_menu_quit))
