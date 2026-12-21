@@ -1306,6 +1306,11 @@ func _build_ui() -> void:
 	_sound_button = _make_ghost_button("音效：开")
 	_sound_button.pressed.connect(_toggle_sound)
 	menu_v.add_child(_sound_button)
+	var settings_button := _make_ghost_button("设置")
+	settings_button.pressed.connect(func():
+		_menu_panel.visible = false
+		_open_settings())
+	menu_v.add_child(settings_button)
 
 	# ── 右上角「菜单」按钮（触屏设备专用：没有 Esc 键，点它打开 Esc 菜单）
 	_menu_btn = _make_ghost_button("菜单")
@@ -1725,8 +1730,16 @@ func _on_fullscreen_toggled(on: bool) -> void:
 
 
 func _open_settings() -> void:
-	if _settings_panel != null:
-		_settings_panel.visible = true
+	if _settings_panel == null:
+		return
+	# 打开时同步当前音量 / 全屏状态到控件（避免显示过期值）
+	if _sfx_slider != null:
+		_sfx_slider.set_value_no_signal(_db_to_percent(_fx.volume_db))
+	if _music_slider != null:
+		_music_slider.set_value_no_signal(_db_to_percent(_fx.music_volume_db))
+	if _fullscreen_toggle != null:
+		_fullscreen_toggle.set_pressed_no_signal(_is_fullscreen())
+	_settings_panel.visible = true
 
 
 func _close_settings() -> void:
