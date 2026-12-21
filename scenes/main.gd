@@ -2397,6 +2397,26 @@ func _make_divider(text: String) -> HBoxContainer:
 	return UiKit.divider(text)
 
 
+## 联机大厅输入框统一样式：比面板底色略亮的底 + 亮边框 + 大字号 + 阵营色聚焦边框，让输入区一眼可辨。
+func _style_line_edit(le: LineEdit) -> void:
+	le.add_theme_font_size_override("font_size", 17)
+	le.add_theme_color_override("font_color", Color(0.96, 0.98, 0.99))
+	le.add_theme_color_override("font_placeholder_color", Color(0.52, 0.60, 0.70))
+	le.add_theme_color_override("caret_color", _accent())
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.10, 0.13, 0.18)
+	sb.border_color = Color(0.42, 0.50, 0.60, 0.65)
+	sb.set_border_width_all(1)
+	sb.set_corner_radius_all(6)
+	sb.content_margin_left = 12.0
+	sb.content_margin_right = 12.0
+	le.add_theme_stylebox_override("normal", sb)
+	var focus: StyleBoxFlat = sb.duplicate()
+	focus.border_color = Color(_accent(), 0.95)
+	focus.set_border_width_all(2)
+	le.add_theme_stylebox_override("focus", focus)
+
+
 # ---------------------------------------------------------------- 联机（R6）
 
 ## 显示联机大厅：创建房间 / 输入房间码加入。
@@ -2432,51 +2452,52 @@ func _build_net_panel() -> void:
 	_net_panel.set_anchors_preset(Control.PRESET_CENTER)
 	_net_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	_net_panel.grow_vertical = Control.GROW_DIRECTION_BOTH
-	_net_panel.custom_minimum_size = Vector2(500, 0)
-	_net_panel.add_theme_stylebox_override("panel", _sb_card(_accent(), 0.97, 0.62, 24.0))
+	_net_panel.custom_minimum_size = Vector2(520, 0)
+	_net_panel.add_theme_stylebox_override("panel", _sb_card(_accent(), 0.97, 0.66, 28.0))
 	layer.add_child(_net_panel)
 
 	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 14)
+	v.add_theme_constant_override("separation", 16)
 	_net_panel.add_child(v)
 
 	# ── 标题区：大标题 + 副标，居中
-	var title := _make_label("联 机 对 战", 28, TITLE_TEXT, true)
+	var title := _make_label("联 机 对 战", 32, TITLE_TEXT, true)
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(title)
-	var subtitle := _make_label("和朋友实时对战 · 房间码约战", 13, TITLE_TEXT_DIM, false)
+	var subtitle := _make_label("和朋友实时对战 · 房间码约战", 15, TITLE_TEXT_DIM, false)
 	subtitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(subtitle)
 	v.add_child(_vspace(2))
 
 	# ── 状态提示（连接 / 错误反馈）
-	_net_status = _make_label("", 14, TITLE_TEXT_DIM, false)
+	_net_status = _make_label("", 15, TITLE_TEXT_DIM, false)
 	_net_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_net_status.custom_minimum_size = Vector2(440, 0)
+	_net_status.custom_minimum_size = Vector2(460, 0)
 	v.add_child(_net_status)
 
-	# ── 昵称区
-	v.add_child(_make_label("昵 称", 13, TITLE_TEXT_DIM, false))
+	# ── 昵称输入（突出显示）
+	v.add_child(_make_label("昵 称", 15, TITLE_TEXT_DIM, false))
 	_net_name_input = LineEdit.new()
-	_net_name_input.custom_minimum_size = Vector2(0, 46)
-	_net_name_input.placeholder_text = "你的昵称（创建房间时会作为房间名）"
+	_net_name_input.custom_minimum_size = Vector2(0, 52)
+	_net_name_input.placeholder_text = "输入昵称（会作为房间名）"
 	_net_name_input.max_length = 20
+	_style_line_edit(_net_name_input)
 	v.add_child(_net_name_input)
 
-	# ── 主操作区：创建房间（accent 实心）+ 快速匹配（亮字 ghost）并排
+	# ── 主操作区：创建房间（accent 实心）+ 快速匹配（亮字 ghost）严格等宽等高并排
 	var main_row := HBoxContainer.new()
 	main_row.add_theme_constant_override("separation", 12)
 	v.add_child(main_row)
 	var create_btn := _make_accent_button("创建房间")
-	create_btn.custom_minimum_size = Vector2(0, 52)
+	create_btn.custom_minimum_size = Vector2(0, 56)
 	create_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	create_btn.add_theme_font_size_override("font_size", 17)
+	create_btn.add_theme_font_size_override("font_size", 18)
 	create_btn.pressed.connect(_net_create_room)
 	main_row.add_child(create_btn)
 	_net_match_btn = _make_ghost_button("快速匹配")
-	_net_match_btn.custom_minimum_size = Vector2(0, 52)
+	_net_match_btn.custom_minimum_size = Vector2(0, 56)
 	_net_match_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_net_match_btn.add_theme_font_size_override("font_size", 16)
+	_net_match_btn.add_theme_font_size_override("font_size", 18)
 	_net_match_btn.add_theme_color_override("font_color", Color(0.95, 0.97, 0.99))
 	_net_match_btn.add_theme_color_override("font_hover_color", Color(1.0, 1.0, 1.0))
 	_net_match_btn.pressed.connect(_net_match)
@@ -2488,13 +2509,15 @@ func _build_net_panel() -> void:
 	join_row.add_theme_constant_override("separation", 10)
 	v.add_child(join_row)
 	_net_code_input = LineEdit.new()
-	_net_code_input.custom_minimum_size = Vector2(0, 46)
+	_net_code_input.custom_minimum_size = Vector2(0, 52)
 	_net_code_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_net_code_input.placeholder_text = "6 位数字房间码"
 	_net_code_input.max_length = 6
+	_style_line_edit(_net_code_input)
 	join_row.add_child(_net_code_input)
 	var join_btn := _make_ghost_button("加入")
-	join_btn.custom_minimum_size = Vector2(110, 46)
+	join_btn.custom_minimum_size = Vector2(120, 52)
+	join_btn.add_theme_font_size_override("font_size", 17)
 	join_btn.pressed.connect(_net_join_room)
 	join_row.add_child(join_btn)
 
@@ -2502,11 +2525,11 @@ func _build_net_panel() -> void:
 	var list_head := HBoxContainer.new()
 	list_head.add_theme_constant_override("separation", 8)
 	v.add_child(list_head)
-	var list_title := _make_label("公开房间", 14, TITLE_TEXT_DIM, false)
+	var list_title := _make_label("公开房间", 16, TITLE_TEXT_DIM, false)
 	list_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	list_head.add_child(list_title)
 	var refresh_btn := _make_ghost_button("刷新")
-	refresh_btn.custom_minimum_size = Vector2(80, 40)
+	refresh_btn.custom_minimum_size = Vector2(88, 44)
 	refresh_btn.pressed.connect(_net_refresh_rooms)
 	list_head.add_child(refresh_btn)
 
@@ -2516,12 +2539,13 @@ func _build_net_panel() -> void:
 	v.add_child(scroll)
 	_net_room_list = VBoxContainer.new()
 	_net_room_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_net_room_list.add_theme_constant_override("separation", 6)
+	_net_room_list.add_theme_constant_override("separation", 8)
 	scroll.add_child(_net_room_list)
 
 	# ── 底部返回
 	var back_btn := _make_ghost_button("返回标题")
-	back_btn.custom_minimum_size = Vector2(0, 44)
+	back_btn.custom_minimum_size = Vector2(0, 48)
+	back_btn.add_theme_font_size_override("font_size", 16)
 	back_btn.pressed.connect(_net_leave)
 	v.add_child(back_btn)
 
