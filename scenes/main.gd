@@ -3110,18 +3110,22 @@ func _build_tut_panel() -> void:
 	_tut_start_backdrop.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_tut_start_backdrop.mouse_filter = Control.MOUSE_FILTER_STOP
 	_tut_layer.add_child(_tut_start_backdrop)
+	var start_card := PanelContainer.new()
+	start_card.set_anchors_preset(Control.PRESET_CENTER)
+	start_card.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	start_card.grow_vertical = Control.GROW_DIRECTION_BOTH
+	start_card.add_theme_stylebox_override("panel", _sb_card(_accent(), 0.97, 0.92, 18.0))
+	start_card.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_tut_start_backdrop.add_child(start_card)
 	var start_v := VBoxContainer.new()
-	start_v.set_anchors_preset(Control.PRESET_CENTER)
-	start_v.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	start_v.grow_vertical = Control.GROW_DIRECTION_BOTH
 	start_v.alignment = BoxContainer.ALIGNMENT_CENTER
 	start_v.add_theme_constant_override("separation", 14)
 	start_v.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_tut_start_backdrop.add_child(start_v)
-	var start_title := _make_label("新手训练", 24, TITLE_TEXT, true)
+	start_card.add_child(start_v)
+	var start_title := _make_label("新手训练", 26, TITLE_TEXT, true)
 	start_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	start_v.add_child(start_title)
-	var start_hint := _make_label("目标：先消灭敌方主将（金色底座那个）", 15, TITLE_TEXT_DIM, false)
+	var start_hint := _make_label("目标：先消灭敌方主将（黑色单位）", 16, Color(0.92, 0.95, 0.98), false)
 	start_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	start_v.add_child(start_hint)
 	_tut_start_btn = _make_accent_button("开始训练")
@@ -4281,7 +4285,8 @@ func _select(unit_id: int) -> void:
 	if u.has_trait(UnitData.TRAIT_PIERCE_LASER):
 		for d in _selection_cache.get("pierce_dirs", []):
 			_set_tile(u.position + Vector2i(int(d[0]), int(d[1])), _mat_dir)
-	_build_skill_buttons(_selection_cache.get("skills", []), _selection_cache.get("locked_skills", []))
+	if not (_tut_active and _tut_stage < 2):
+		_build_skill_buttons(_selection_cache.get("skills", []), _selection_cache.get("locked_skills", []))
 	# 女王之怒：有○时在技能栏末尾加「分配○」按钮
 	if u.has_trait(UnitData.TRAIT_QUEEN_RAGE) and u.charges > 0:
 		_add_distribute_button()
@@ -4291,7 +4296,7 @@ func _select(unit_id: int) -> void:
 	_refresh_unit_card()
 	# 选中信息写底部提示栏，不写动作记录——否则「造成 3 点伤害」会被立刻覆盖。
 	# 数值细节交给名签（名字 / 血条 / 充能），这里只讲「接下来点哪」。
-	if not _selection_cache.get("skills", []).is_empty():
+	if not (_tut_active and _tut_stage < 2) and not _selection_cache.get("skills", []).is_empty():
 		_hint_label.text = "绿格移动 · 红格攻击 · 或点下方技能（右键 / ESC 取消）"
 	else:
 		_hint_label.text = "绿格移动 · 红格攻击（右键 / ESC 取消）"

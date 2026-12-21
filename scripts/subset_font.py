@@ -17,6 +17,14 @@ out = "assets/fonts/CJK.ttf"
 
 chars = set(chr(c) for c in range(0x20, 0x7F))
 chars |= set("，。、；：！？“”‘’（）【】《》—…·×÷±≈→←↑↓●○◆◇■□▲△▼▽★☆✓✗−∓")
+# GB2312 全表汉字（区位 16-87 区，共 6763 字）：昵称等玩家运行时输入的字无法靠扫描源码覆盖。
+# 注意人名常用字（鑫/淼/垚/靓…）多落在二级区（56-87），只扩一级（3755）仍会缺，故直接扩全表彻底解决。
+for _qu in range(16, 88):
+    for _wei in range(1, 95):
+        try:
+            chars.add(bytes([0xA0 + _qu, 0xA0 + _wei]).decode("gb2312"))
+        except Exception:
+            pass
 for pattern in ("scenes/*.gd", "src/**/*.gd"):
     for p in glob.glob(pattern, recursive=True):
         chars |= set(open(p, encoding="utf-8").read())
