@@ -285,6 +285,7 @@ var _net_code_input: LineEdit = null
 var _net_reconnecting := false           # 断线后是否正在自动重连
 var _net_peer_present := false           # 对方是否已加入房间（创建者视角：false=等待匹配中）
 var _net_name_input: LineEdit = null     # 昵称输入（一次性，创建房间时作为房间名）
+var _web_input_field := ""               # Web 原生输入：正在用 HTML input 输入的字段（name / code）
 var _net_room_list: VBoxContainer = null # 大厅房间列表容器
 var _net_rooms: Array = []               # 最近一次 list 返回的房间摘要
 var _net_matching := false               # 是否正在匹配队列中
@@ -1028,6 +1029,7 @@ func _update_landscape_guard() -> void:
 func _process(delta: float) -> void:
 	if _net != null:
 		_net.poll()   # 联机：轮询 WebSocket 收包（seat/action/ready 等）
+	_web_poll_input()   # Web：轮询原生 HTML input（昵称/房间码）的输入结果
 	_update_landscape_guard()
 	# 中心格水晶纹章：极慢的轻摆 + 呼吸（和标题晶石的呼吸同语言；静止图案会像贴纸）
 	if _center_crystal_pivot != null:
@@ -2448,7 +2450,9 @@ func _build_net_panel() -> void:
 	_net_name_input.custom_minimum_size = Vector2(0, 46)
 	_net_name_input.placeholder_text = "你的昵称（创建房间时会作为房间名）"
 	_net_name_input.max_length = 20
-	_net_name_input.focus_entered.connect(_on_net_name_focus)
+	if OS.has_feature("web"):
+		_net_name_input.editable = false   # Web：禁用内置键盘，点击改用原生 HTML input
+		_net_name_input.gui_input.connect(_on_net_line_gui.bind("name"))
 	v.add_child(_net_name_input)
 
 	# ── 主操作区：创建房间（accent 实心）+ 快速匹配（亮字 ghost）并排
@@ -2480,6 +2484,9 @@ func _build_net_panel() -> void:
 	_net_code_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_net_code_input.placeholder_text = "6 位数字房间码"
 	_net_code_input.max_length = 6
+	if OS.has_feature("web"):
+		_net_code_input.editable = false   # Web：禁用内置键盘，点击改用原生 HTML input
+		_net_code_input.gui_input.connect(_on_net_line_gui.bind("code"))
 	join_row.add_child(_net_code_input)
 	var join_btn := _make_ghost_button("加入")
 	join_btn.custom_minimum_size = Vector2(110, 46)
@@ -2524,21 +2531,87 @@ func _net_nickname() -> String:
 	return n
 
 
-## Web 移动端：Godot 的 LineEdit 在手机浏览器上虚拟键盘可能不弹（输入无效），
-## 聚焦时用系统 prompt() 兜底（手机自带虚拟键盘），结果填回 LineEdit。
-func _on_net_name_focus() -> void:
+## Web 移动端：Godot 的 LineEdit 在手机浏览器上虚拟键盘不弹、prompt() 在 iframe（itch.io）里被 sandbox 禁止。
+## 改用「原生 HTML input 覆盖层」：创建真正的 <input> 并 focus（手机自动弹虚拟键盘），_web_poll_input 轮询读值写回。
+func _web_open_input(field: String) -> void:
 	if not OS.has_feature("web"):
 		return
-	var touch: bool = bool(JavaScriptBridge.eval("(('ontouchstart' in window) || (navigator.maxTouchPoints > 0))"))
-	if not touch:
+	_web_input_field = field
+	var initial := ""
+	if field == "name" and _net_name_input != null:
+		initial = _net_name_input.text
+	elif field == "code" and _net_code_input != null:
+		initial = _net_code_input.text
+	var safe := str(initial).replace("\\", "\\\\").replace("'", "\\'")
+	var maxlen := 20 if field == "name" else 6
+	JavaScriptBridge.eval("""
+	(function(){
+		var old = document.getElementById('mm_input');
+		if (old) old.remove();
+		var inp = document.createElement('input');
+		inp.id = 'mm_input';
+		inp.type = 'text';
+		inp.value = '%s';
+		inp.maxLength = %d;
+		inp.autocapitalize = 'off';
+		inp.autocomplete = 'off';
+		inp.style.position = 'fixed';
+		inp.style.left = '50%%';
+		inp.style.top = '42%%';
+		inp.style.transform = 'translate(-50%%, -50%%)';
+		inp.style.width = '70%%';
+		inp.style.padding = '16px';
+		inp.style.fontSize = '20px';
+		inp.style.background = '#141924';
+		inp.style.color = '#ffffff';
+		inp.style.border = '2px solid #6fd4e8';
+		inp.style.borderRadius = '12px';
+		inp.style.zIndex = '2147483647';
+		inp.style.textAlign = 'center';
+		document.body.appendChild(inp);
+		inp.focus();
+		inp.addEventListener('keydown', function(e){ if (e.key === 'Enter') inp.blur(); });
+	})();
+	""" % [safe, maxlen])
+
+
+## 每帧轮询 HTML input：失焦（或元素被移除）时读值写回 LineEdit 并清理。
+func _web_poll_input() -> void:
+	if not OS.has_feature("web") or _web_input_field == "":
 		return
-	var cur := ""
-	if _net_name_input != null:
-		cur = _net_name_input.text
-	var ret = JavaScriptBridge.eval("(function(){ var v = prompt('输入昵称', '%s'); return v === null ? '' : v; })()" % str(cur).replace("'", "\\'"))
-	if ret is String and str(ret).strip_edges() != "" and _net_name_input != null:
-		_net_name_input.text = str(ret).strip_edges()
-		_net_name_input.release_focus()
+	var raw = JavaScriptBridge.eval("""
+	(function(){
+		var inp = document.getElementById('mm_input');
+		if (!inp) return 'gone';
+		var focused = (document.activeElement === inp);
+		return JSON.stringify({done: !focused, value: inp.value});
+	})()
+	""")
+	if raw == null:
+		return
+	if str(raw) == "gone":
+		_web_input_field = ""
+		return
+	var data: Variant = JSON.parse_string(str(raw))
+	if not (data is Dictionary):
+		return
+	var val := str((data as Dictionary).get("value", ""))
+	if bool((data as Dictionary).get("done", false)):
+		if _web_input_field == "name" and _net_name_input != null:
+			_net_name_input.text = val
+		elif _web_input_field == "code" and _net_code_input != null:
+			_net_code_input.text = val
+		_web_input_field = ""
+		JavaScriptBridge.eval("var i=document.getElementById('mm_input'); if(i) i.remove();")
+
+
+## Web 端昵称/房间码输入框的点击处理：触摸点击 LineEdit 不会聚焦（内置键盘不弹），
+## 直接改用原生 HTML input 覆盖层输入。
+func _on_net_line_gui(field: String, event: InputEvent) -> void:
+	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+		_web_open_input(field)
+	elif event is InputEventScreenTouch and event.pressed:
+		_web_open_input(field)
 
 
 ## 创建房间：连服务器 → send_create(昵称作房间名)。
