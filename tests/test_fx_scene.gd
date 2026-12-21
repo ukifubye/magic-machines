@@ -44,9 +44,9 @@ func _run() -> void:
 	fx.muted = false
 	_ok(true, "播放 / 静音 / 未知音效都不崩")
 	main._toggle_sound()
-	_ok(fx.muted and main._sound_button.text == "音效：关", "静音开关")
+	_ok(fx.muted and not main._sound_toggle.button_pressed, "静音开关")
 	main._toggle_sound()
-	_ok(not fx.muted and main._sound_button.text == "音效：开", "取消静音")
+	_ok(not fx.muted and main._sound_toggle.button_pressed, "取消静音")
 
 	# ── 背景音乐：两首都能加载、会循环；换曲 / 静音 / 结算淡出都按预期
 	for track in fx.MUSIC.keys():
