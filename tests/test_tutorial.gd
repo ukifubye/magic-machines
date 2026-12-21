@@ -1,5 +1,5 @@
 extends SceneTree
-## 新手教程冒烟测试（方案 A 小场景）：启动 → 直接进战斗 → 状态机推进 → AI 放水 → 跳过回标题。
+## 新手教程冒烟测试（重构版）：中央「开始训练」大按钮 → 首次操作右侧规则说明 → AI 放水 → 跳过回标题。
 ## 无头运行：godot --headless --path . --script res://tests/test_tutorial.gd
 
 const MainScene = preload("res://scenes/main.tscn")
@@ -44,28 +44,20 @@ func _run() -> void:
 	await process_frame
 	await process_frame
 	_ok("教程已激活", main._tut_active)
-	_ok("初始步骤 = intro", main._tut_step == 0)
+	_ok("等待点「开始训练」", main._tut_waiting_start)
+	_ok("第一关", main._tut_stage == 1)
 	_ok("直接进入战斗（跳过布阵）", main._phase == "battle")
 	_ok("模式 = tutorial", main._game_mode == "tutorial")
 	_ok("教程固定机械龙族", main._my_race == "dragon")
 	_ok("小棋盘 r=2", HexGrid.board_radius == 2)
-	_ok("教程面板可见", main._tut_panel != null and main._tut_panel.visible)
-	_ok("intro 步显示开始按钮", main._tut_next.visible)
+	_ok("中央「开始训练」大按钮可见", main._tut_start_backdrop != null and main._tut_start_backdrop.visible)
 	_ok("教程阵容 3v3（共 6 单位）", main._game.state.units.size() == 6)
 
-	# ── intro → move
-	main._tut_on_next()
-	await process_frame
-	_ok("推进到 move", main._tut_step == 1)
-	_ok("操作步隐藏开始按钮", not main._tut_next.visible)
-
-	# ── move 步锁定
-	_ok("move 步允许 move", main._tut_allow("move"))
-	_ok("move 步禁止 attack", not main._tut_allow("attack"))
-	_ok("move 步禁止 end_turn", not main._tut_allow("end_turn"))
-
-	# ── 第一关技能锁定
-	_ok("第一关禁止技能", not main._tut_allow("skill"))
+	# ── 点「开始训练」前：所有操作锁定
+	_ok("开始前锁定 move", not main._tut_allow("move"))
+	_ok("开始前锁定 attack", not main._tut_allow("attack"))
+	_ok("开始前锁定 end_turn", not main._tut_allow("end_turn"))
+	_ok("第一关锁定技能", not main._tut_allow("skill"))
 
 	# ── 视角：龙方（玩家0）主将在北侧 (0,2)，相机 yaw=0 从龙身后看向精灵
 	var boss_north := false
@@ -75,7 +67,16 @@ func _run() -> void:
 			boss_north = true
 	_ok("龙方主将在北侧（视角从龙身后）", boss_north)
 
-	# ── 实际移动 → 推进到 attack（验证动作钩子）
+	# ── 点「开始训练」→ 解锁操作，收起按钮
+	main._tut_on_start()
+	await process_frame
+	_ok("点开始后不再等待", not main._tut_waiting_start)
+	_ok("开始后按钮收起", not main._tut_start_backdrop.visible)
+	_ok("开始后允许 move", main._tut_allow("move"))
+	_ok("开始后允许 attack", main._tut_allow("attack"))
+	_ok("开始后允许 end_turn", main._tut_allow("end_turn"))
+
+	# ── 首次移动 → 右侧弹「移动」规则说明（带「了解」按钮）
 	var pid: int = _player_unit(main)
 	_ok("找到玩家单位", pid >= 0)
 	var vm: Dictionary = ViewModel.selection(main._game, pid)
@@ -85,32 +86,30 @@ func _run() -> void:
 		main._select(pid)
 		main._submit({"type": "move", "actor": pid, "to": [int(move_cells[0][0]), int(move_cells[0][1])]})
 		await process_frame
-		_ok("移动后推进到 attack", main._tut_step == 2)
-		_ok("attack 步允许 attack", main._tut_allow("attack"))
-		_ok("attack 步允许 move（先走位再打）", main._tut_allow("move"))
+		_ok("首次移动后弹出规则说明", main._tut_rule_panel != null and main._tut_rule_panel.visible)
+		_ok("移动说明已标记", main._tut_explained.get("move", false))
+		_ok("说明标题 = 移动", main._tut_rule_title.text == "移动")
+		main._tut_on_understood()
+		_ok("点「了解」后说明消失", not main._tut_rule_panel.visible)
+		main._tut_explain("move")
+		_ok("同类操作不再重复说明", not main._tut_rule_panel.visible)
 
-	# ── 纯逻辑：end_turn / free 步锁定
-	main._tut_step = 3
-	main._tut_update()
-	_ok("end_turn 步允许 end_turn", main._tut_allow("end_turn"))
-	_ok("end_turn 步禁止 move", not main._tut_allow("move"))
-	main._tut_step = 4
-	main._tut_update()
-	_ok("free 步允许 move", main._tut_allow("move"))
-	_ok("free 步允许 attack", main._tut_allow("attack"))
-	_ok("free 步允许 end_turn", main._tut_allow("end_turn"))
+	# ── 首次攻击 → 弹「攻击与掷骰」说明
+	main._tut_explain("attack")
+	_ok("首次攻击后弹出说明", main._tut_rule_panel.visible)
+	_ok("攻击说明标题", main._tut_rule_title.text == "攻击与掷骰")
+	main._tut_on_understood()
 
-	# ── 骰子说明：第一次攻击后显示，下一个动作隐藏
-	main._tut_dice_update("attack")
-	_ok("第一次攻击后显示骰子说明", main._tut_dice_panel.visible)
-	main._tut_dice_update("end_turn")
-	_ok("下一个动作后隐藏骰子说明", not main._tut_dice_panel.visible)
-
-	# ── 第二关：解锁技能
+	# ── 第二关：解锁技能（首次技能才弹说明）
 	main._tut_start_stage2()
 	await process_frame
 	_ok("进入第二关", main._tut_stage == 2)
 	_ok("第二关解锁技能", main._tut_allow("skill"))
+	main._tut_explain("skill")
+	_ok("首次技能后弹出说明", main._tut_rule_panel.visible)
+	_ok("技能说明标题", main._tut_rule_title.text == "技能")
+	main._tut_on_understood()
+	_ok("点「了解」后技能说明消失", not main._tut_rule_panel.visible)
 
 	# ── 放水规则：allow_attack=false 时 AI 不返回 attack 动作（照常移动/放技能）
 	var a_noatk: Dictionary = BattleAI.next_action(main._game, -1, false)

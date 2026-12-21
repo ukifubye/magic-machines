@@ -291,30 +291,34 @@ var _net_match_btn: Button = null        # 快速匹配按钮（匹配中切换�
 
 # ── 新手教程（引导关卡）
 var _tut_active := false                 # 是否在教程中
-var _tut_step := 0                       # 当前步骤索引
 var _tut_stage := 1                      # 1 = 第一关（基础），2 = 第二关（技能解锁）
-var _tut_steps: Array = TUT_STEPS_1      # 当前关的步骤表
-var _tut_panel: PanelContainer = null    # 教程提示面板
-var _tut_text: Label = null              # 教程文案
-var _tut_skip: Button = null             # 「跳过教程」按钮
-var _tut_next: Button = null             # 「开始」按钮（intro 步用）
-var _tut_dice_panel: PanelContainer = null  # 骰子规则说明浮窗
-var _tut_dice_shown := false             # 骰子说明是否已显示过（本次）
+var _tut_waiting_start := false          # 是否在等玩家点「开始训练」（点了才能操作）
+var _tut_explained: Dictionary = {}      # 已说明过的操作：{"move": true, "attack": true, "skill": true}
+var _tut_layer: CanvasLayer = null       # 教程专用 CanvasLayer
+var _tut_start_btn: Button = null        # 中央「开始训练」大按钮
+var _tut_start_backdrop: ColorRect = null  # 中央大按钮背后的半透明遮罩（聚焦 + 拦截误点）
+var _tut_rule_panel: PanelContainer = null  # 画面右侧规则说明浮窗
+var _tut_rule_title: Label = null        # 规则说明标题
+var _tut_rule_text: Label = null         # 规则说明正文
+var _tut_rule_btn: Button = null         # 「了解」按钮
+var _tut_skip_btn: Button = null         # 角落「跳过教程」按钮
 
-## 教程步骤：每步一个 action 字段，对应要求玩家执行的动作。
-## intro 是引导步（等玩家点按钮）；move/attack/end_turn 是操作步（等玩家执行动作）；free 自由发挥。
-## 第一关（基础）：移动 / 攻击 / 结束回合，技能锁定；第二关（技能解锁）：自由发挥 + 技能可用。
-const TUT_STEPS_1 := [
-	{"id": "intro", "action": "intro", "text": "欢迎来到「机械魔法战棋」！\n你的目标：先消灭敌方主将（金色底座那个）。\n点「开始」进入战场。"},
-	{"id": "move", "action": "move", "text": "点击选中一个你的单位，\n再点它脚下的绿色格子移动过去。"},
-	{"id": "attack", "action": "attack", "text": "红格是攻击范围。\n移动到能打到敌人的位置，点红色敌人攻击。"},
-	{"id": "end_turn", "action": "end_turn", "text": "行动点用完或打完了，点【结束回合】\n（或按空格键）轮到对手行动。"},
-	{"id": "free", "action": "free", "text": "现在轮到你自由发挥！\n消灭敌方主将就获胜。（对手会放水，别慌）"},
-]
-const TUT_STEPS_2 := [
-	{"id": "intro2", "action": "intro", "text": "第一关通过！现在解锁技能。\n选中单位后，点底部技能按钮（★）释放。\n技能要消耗行动点 + 充能 ○（消灭敌人得 ○）。"},
-	{"id": "free2", "action": "free", "text": "现在轮到你自由发挥！\n技能也解锁了，消灭敌方主将获胜。"},
-]
+## 教程规则说明：首次执行对应操作时，画面右侧弹出说明浮窗（带「了解」按钮，点掉后同类操作不再出现）。
+## 说明是「事后」给的——玩家先体验一次动作，再看规则，印象更深。
+const TUT_RULES := {
+	"move": {
+		"title": "移动",
+		"text": "点击选中你的一个单位，绿色格子就是它能走到的范围（取决于移动力）。\n点一个绿格即可移动过去，移动会消耗行动点。",
+	},
+	"attack": {
+		"title": "攻击与掷骰",
+		"text": "红格是攻击范围，点一个红色敌人即可攻击。\n· 骰子数量 = 攻击方的攻击力\n· 骰面颜色 = 目标颜色 → 命中，计入伤害\n· 目标生命值降到 0 → 被消灭",
+	},
+	"skill": {
+		"title": "技能",
+		"text": "选中单位后，界面正下方会显示技能按钮（★）。\n技能消耗行动点 + 充能 ○（消灭敌人得 ○）。\n点技能按钮，再按提示选择目标。",
+	},
+}
 
 
 func _ready() -> void:
@@ -350,6 +354,8 @@ func _ready() -> void:
 	_title.tutorial_requested.connect(_start_tutorial)
 	_show_title()
 	_load_settings()
+	if OS.has_feature("web"):
+		_try_fullscreen_landscape()   # 加载成功即自动尝试全屏横屏（无手势可能被浏览器拒绝，兜底靠「开始训练」）
 
 
 ## 载入中文字体：优先用打进 res:// 的 CJK 子集（Web 导出时评审浏览器没有本机字体，
@@ -1635,6 +1641,21 @@ func _apply_fullscreen(fs: bool) -> void:
 	DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN if fs else DisplayServer.WINDOW_MODE_WINDOWED)
 
 
+## Web 端：请求全屏 + 锁定横屏（移动浏览器全屏即横屏）。
+## 加载成功后自动尝试一次；「开始训练」按钮点击时作为用户手势再触发一次（浏览器要求手势才能全屏）。
+func _try_fullscreen_landscape() -> void:
+	if not OS.has_feature("web"):
+		return
+	JavaScriptBridge.eval("""
+	if (screen.orientation && screen.orientation.lock) {
+		screen.orientation.lock('landscape').catch(function(){});
+	}
+	if (document.documentElement.requestFullscreen && !document.fullscreenElement) {
+		document.documentElement.requestFullscreen().catch(function(){});
+	}
+	""")
+
+
 func _load_settings() -> void:
 	var cfg := ConfigFile.new()
 	if cfg.load(SETTINGS_PATH) != OK:
@@ -2856,7 +2877,9 @@ func _net_leave() -> void:
 ## 启动教程：固定机械龙族，对手 AI 放水，进入部署后逐步引导。
 func _start_tutorial() -> void:
 	_tut_active = true
-	_tut_step = 0
+	_tut_stage = 1
+	_tut_waiting_start = true
+	_tut_explained = {}
 	_my_race = UnitData.RACE_DRAGON
 	_game_mode = "tutorial"
 	_ai_enabled = true
@@ -2879,7 +2902,7 @@ func _start_tutorial() -> void:
 	_rebuild_board()
 	_build_tut_panel()
 	_tut_start_battle()
-	_tut_update()
+	_show_tut_start()
 
 
 ## 教程开局：固定小场景布局，直接进入战斗（跳过布阵）。
@@ -2902,162 +2925,161 @@ func _tut_start_battle() -> void:
 ## 第一关胜利 → 第二关：相同布局，解锁技能，重开对局。
 func _tut_start_stage2() -> void:
 	_tut_stage = 2
-	_tut_steps = TUT_STEPS_2
-	_tut_step = 0
-	_tut_dice_shown = false
-	if _tut_dice_panel != null:
-		_tut_dice_panel.visible = false
 	_result_shown = false
 	_seed = _new_seed()
 	_undo_stack.clear()
 	_clear_pieces()
 	_tut_start_battle()
-	_tut_update()
 	_log("第一关通过！解锁技能机制。")
 
 
-## 构建骰子规则说明浮窗（挂在教程面板同一 CanvasLayer 下）。
-func _build_tut_dice_panel(layer: CanvasLayer) -> void:
-	if _tut_dice_panel != null:
-		return
-	_tut_dice_panel = PanelContainer.new()
-	_tut_dice_panel.anchor_left = 0.5
-	_tut_dice_panel.anchor_right = 0.5
-	_tut_dice_panel.anchor_top = 1.0
-	_tut_dice_panel.anchor_bottom = 1.0
-	_tut_dice_panel.offset_left = -250.0
-	_tut_dice_panel.offset_right = 250.0
-	_tut_dice_panel.offset_top = -330.0
-	_tut_dice_panel.offset_bottom = -176.0
-	_tut_dice_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	_tut_dice_panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	_tut_dice_panel.add_theme_stylebox_override("panel", _sb_card(_accent(), 0.97, 0.72, 14.0))
-	_tut_dice_panel.visible = false
-	layer.add_child(_tut_dice_panel)
-	var lbl := _make_label("掷骰规则\n· 骰子数量 = 攻击方的攻击力\n· 骰面颜色 = 目标颜色 → 命中，计入伤害\n· 目标生命值降到 0 → 被消灭", 14, TITLE_TEXT, false)
-	lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_tut_dice_panel.add_child(lbl)
-
-
-## 骰子说明：第一次攻击（掷骰）后显示，玩家下一个动作时隐藏。
-func _tut_dice_update(action_type: String) -> void:
-	if not _tut_active or _tut_stage != 1 or _tut_dice_panel == null:
-		return
-	if action_type == "attack" and not _tut_dice_shown:
-		_tut_dice_shown = true
-		_tut_dice_panel.visible = true
-	elif _tut_dice_shown:
-		_tut_dice_shown = false
-		_tut_dice_panel.visible = false
-
-
-## 构建教程提示面板（底部横幅：文案 + 下一步/跳过按钮）。
+## 构建教程 UI：中央「开始训练」大按钮 + 画面右侧规则说明浮窗 + 角落「跳过教程」。
 func _build_tut_panel() -> void:
-	if _tut_panel != null:
+	if _tut_layer != null:
 		return
-	var layer := CanvasLayer.new()
-	layer.layer = 9
-	add_child(layer)
-	_tut_panel = PanelContainer.new()
-	# 底部横幅：横向铺满（左右留 80px 边距），纵向贴底、由内容撑高（顶部从底部往上 160px）
-	_tut_panel.anchor_left = 0.0
-	_tut_panel.anchor_right = 1.0
-	_tut_panel.anchor_top = 1.0
-	_tut_panel.anchor_bottom = 1.0
-	_tut_panel.offset_left = 80.0
-	_tut_panel.offset_right = -80.0
-	_tut_panel.offset_top = -160.0
-	_tut_panel.offset_bottom = -16.0
-	_tut_panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	_tut_panel.add_theme_stylebox_override("panel", _sb_card(_accent(), 0.97, 0.72, 14.0))
-	layer.add_child(_tut_panel)
-	_build_tut_dice_panel(layer)
-	var h := HBoxContainer.new()
-	h.add_theme_constant_override("separation", 16)
-	_tut_panel.add_child(h)
-	_tut_text = _make_label("", 16, TITLE_TEXT, false)
-	_tut_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_tut_text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_tut_text.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	h.add_child(_tut_text)
-	var col := VBoxContainer.new()
-	col.add_theme_constant_override("separation", 8)
-	col.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	h.add_child(col)
-	_tut_next = _make_accent_button("开始战斗")
-	_tut_next.custom_minimum_size = Vector2(120, 44)
-	_tut_next.pressed.connect(_tut_on_next)
-	col.add_child(_tut_next)
-	_tut_skip = _make_ghost_button("跳过教程")
-	_tut_skip.custom_minimum_size = Vector2(120, 36)
-	_tut_skip.pressed.connect(_tut_skip_now)
-	col.add_child(_tut_skip)
+	_tut_layer = CanvasLayer.new()
+	_tut_layer.layer = 9
+	add_child(_tut_layer)
+
+	# ① 中央「开始训练」大按钮：半透明遮罩聚焦，拦截下方误点（点开始前不能操作单位）
+	_tut_start_backdrop = ColorRect.new()
+	_tut_start_backdrop.color = Color(0.0, 0.0, 0.0, 0.42)
+	_tut_start_backdrop.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_tut_start_backdrop.mouse_filter = Control.MOUSE_FILTER_STOP
+	_tut_layer.add_child(_tut_start_backdrop)
+	var start_v := VBoxContainer.new()
+	start_v.set_anchors_preset(Control.PRESET_CENTER)
+	start_v.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	start_v.grow_vertical = Control.GROW_DIRECTION_BOTH
+	start_v.alignment = BoxContainer.ALIGNMENT_CENTER
+	start_v.add_theme_constant_override("separation", 14)
+	start_v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_tut_start_backdrop.add_child(start_v)
+	var start_title := _make_label("新手训练", 24, TITLE_TEXT, true)
+	start_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	start_v.add_child(start_title)
+	var start_hint := _make_label("目标：先消灭敌方主将（金色底座那个）", 15, TITLE_TEXT_DIM, false)
+	start_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	start_v.add_child(start_hint)
+	_tut_start_btn = _make_accent_button("开始训练")
+	_tut_start_btn.custom_minimum_size = Vector2(240, 64)
+	_tut_start_btn.add_theme_font_size_override("font_size", 22)
+	_tut_start_btn.pressed.connect(_tut_on_start)
+	start_v.add_child(_tut_start_btn)
+
+	# ② 画面右侧规则说明浮窗（首次执行移动/攻击/技能时弹出，带「了解」按钮）
+	_build_tut_rule_panel()
+
+	# ③ 角落「跳过教程」小按钮（右上角）
+	_tut_skip_btn = _make_ghost_button("跳过教程")
+	_tut_skip_btn.anchor_left = 1.0
+	_tut_skip_btn.anchor_right = 1.0
+	_tut_skip_btn.anchor_top = 0.0
+	_tut_skip_btn.anchor_bottom = 0.0
+	_tut_skip_btn.offset_left = -128.0
+	_tut_skip_btn.offset_right = -16.0
+	_tut_skip_btn.offset_top = 14.0
+	_tut_skip_btn.offset_bottom = 50.0
+	_tut_skip_btn.pressed.connect(_tut_skip_now)
+	_tut_layer.add_child(_tut_skip_btn)
 
 
-## 刷新教程面板：文案 + 「下一步」按钮显隐。
-func _tut_update() -> void:
-	if not _tut_active or _tut_panel == null:
+## 画面右侧规则说明浮窗：标题 + 正文 + 「了解」按钮。
+func _build_tut_rule_panel() -> void:
+	_tut_rule_panel = PanelContainer.new()
+	_tut_rule_panel.anchor_left = 1.0
+	_tut_rule_panel.anchor_right = 1.0
+	_tut_rule_panel.anchor_top = 0.5
+	_tut_rule_panel.anchor_bottom = 0.5
+	_tut_rule_panel.offset_left = -360.0
+	_tut_rule_panel.offset_right = -20.0
+	_tut_rule_panel.offset_top = -170.0
+	_tut_rule_panel.offset_bottom = 170.0
+	_tut_rule_panel.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	_tut_rule_panel.grow_vertical = Control.GROW_DIRECTION_BOTH
+	_tut_rule_panel.add_theme_stylebox_override("panel", _sb_card(_accent(), 0.97, 0.92, 16.0))
+	_tut_rule_panel.visible = false
+	_tut_layer.add_child(_tut_rule_panel)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 14)
+	_tut_rule_panel.add_child(v)
+	_tut_rule_title = _make_label("", 20, TITLE_TEXT, true)
+	v.add_child(_tut_rule_title)
+	_tut_rule_text = _make_label("", 15, Color(0.90, 0.93, 0.96), false)
+	_tut_rule_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_tut_rule_text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	v.add_child(_tut_rule_text)
+	_tut_rule_btn = _make_accent_button("了解")
+	_tut_rule_btn.custom_minimum_size = Vector2(0, 44)
+	_tut_rule_btn.pressed.connect(_tut_on_understood)
+	v.add_child(_tut_rule_btn)
+
+
+## 显示中央「开始训练」大按钮（进入教程时）。
+func _show_tut_start() -> void:
+	if _tut_start_backdrop != null:
+		_tut_start_backdrop.visible = true
+
+
+## 点「开始训练」：解锁操作，收起按钮，顺手请求全屏 + 横屏（用户手势触发）。
+func _tut_on_start() -> void:
+	_tut_waiting_start = false
+	if _tut_start_backdrop != null:
+		_tut_start_backdrop.visible = false
+	_try_fullscreen_landscape()
+
+
+## 动作成功后：首次执行某类操作时，右侧弹出对应规则说明（点「了解」后同类操作不再出现）。
+func _tut_explain(action_type: String) -> void:
+	if not _tut_active or _tut_waiting_start:
 		return
-	_tut_panel.visible = true
-	var action := str(_tut_steps[_tut_step].get("action", ""))
-	_tut_text.text = str(_tut_steps[_tut_step].get("text", ""))
-	# 引导步（intro）显示按钮，等玩家点；操作步（move/attack/end_turn）隐藏按钮，等玩家执行动作自动推进
-	_tut_next.visible = action == "intro"
-	_tut_next.text = "开始"
-	_tut_skip.visible = true
-
-
-## intro 步的「开始」按钮。
-func _tut_on_next() -> void:
-	if not _tut_active:
+	if not TUT_RULES.has(action_type):
 		return
-	_tut_advance()
-
-
-## 推进到下一步。第一关「free」步由胜利触发（见 _after_action），走到末尾即结束。
-func _tut_advance() -> void:
-	if not _tut_active:
+	if _tut_explained.get(action_type, false):
 		return
-	_tut_step += 1
-	if _tut_step >= _tut_steps.size():
-		_tut_end()
+	_tut_explained[action_type] = true
+	_show_tut_rule(action_type)
+
+
+func _show_tut_rule(action_type: String) -> void:
+	if _tut_rule_panel == null:
 		return
-	_tut_update()
+	_tut_rule_title.text = str(TUT_RULES[action_type]["title"])
+	_tut_rule_text.text = str(TUT_RULES[action_type]["text"])
+	_tut_rule_panel.visible = true
+	# 单位卡牌也停在画面右侧（垂直居中），与说明浮窗重叠 → 浮窗优先，临时收起卡牌
+	if _card_panel != null:
+		_card_panel.visible = false
 
 
-## 玩家动作成功应用后调用：若正是本步骤要求的动作，推进。
-func _tut_check_action(action_type: String) -> void:
-	if not _tut_active or _tut_step < 0 or _tut_step >= _tut_steps.size():
-		return
-	if str(_tut_steps[_tut_step].get("action", "")) == action_type:
-		_tut_advance()
+func _tut_on_understood() -> void:
+	if _tut_rule_panel != null:
+		_tut_rule_panel.visible = false
+	# 恢复单位卡牌（仍有选中单位时）
+	if _selected >= 0 and _game != null and _game.state.units.has(_selected):
+		_refresh_unit_card()
 
 
-## 教程中：当前动作是否被允许（操作步只放行本步骤要求的动作）。
-## 第一关技能全程锁定；第二关解锁技能。
+## 教程中：当前动作是否被允许。
+## 第一关技能全程锁定；第二关解锁技能。点「开始训练」前所有操作都锁定。
 func _tut_allow(action_type: String) -> bool:
-	if not _tut_active or _tut_step < 0 or _tut_step >= _tut_steps.size():
+	if not _tut_active:
 		return true
+	if _tut_waiting_start:
+		return false
 	if action_type == "skill":
 		return _tut_stage >= 2
-	var action := str(_tut_steps[_tut_step].get("action", ""))
-	match action:
-		"move":
-			return action_type == "move"
-		"attack":
-			return action_type == "move" or action_type == "attack"
-		"end_turn":
-			return action_type == "end_turn"
-		_:
-			return true   # intro / free 不限制
+	return true
 
 
 ## 操作被教程锁定时，给一句提醒（只写日志，不打断）。
-func _tut_hint_locked() -> void:
-	if not _tut_active or _tut_step < 0 or _tut_step >= _tut_steps.size():
+func _tut_hint_locked(action_type: String) -> void:
+	if not _tut_active:
 		return
-	_log(str(_tut_steps[_tut_step].get("text", "")).split("\n")[0])
+	if _tut_waiting_start:
+		_log("点画面中央的「开始训练」按钮，进入战场。")
+	elif action_type == "skill":
+		_log("技能机制将在第二关解锁。")
 
 
 ## 跳过教程：结束教程并回到标题（方案 A：不再转正常对局）。
@@ -3069,17 +3091,18 @@ func _tut_skip_now() -> void:
 ## 结束教程：隐藏面板、清标志、恢复标准棋盘。
 func _tut_end() -> void:
 	_tut_active = false
-	_tut_step = 0
+	_tut_waiting_start = false
 	_tut_stage = 1
-	_tut_steps = TUT_STEPS_1
-	_tut_dice_shown = false
+	_tut_explained = {}
 	if HexGrid.board_radius != 5:
 		HexGrid.board_radius = 5   # 恢复标准棋盘
 		_rebuild_board()
-	if _tut_panel != null:
-		_tut_panel.visible = false
-	if _tut_dice_panel != null:
-		_tut_dice_panel.visible = false
+	if _tut_start_backdrop != null:
+		_tut_start_backdrop.visible = false
+	if _tut_rule_panel != null:
+		_tut_rule_panel.visible = false
+	if _tut_skip_btn != null:
+		_tut_skip_btn.visible = false
 
 
 func _show_title() -> void:
@@ -3961,7 +3984,7 @@ func _on_cell(cell: Vector2i) -> void:
 	# ② 点可走格 → 移动
 	if _selected >= 0 and _in_list(_selection_cache.get("move_cells", []), cell):
 		if not _tut_allow("move"):
-			_tut_hint_locked()
+			_tut_hint_locked("move")
 			return
 		_submit({"type": "move", "actor": _selected, "to": [cell.x, cell.y]})
 		return
@@ -3979,7 +4002,7 @@ func _on_cell(cell: Vector2i) -> void:
 		elif targets.has(cell):
 			is_attack_click = true
 		if is_attack_click and not _tut_allow("attack"):
-			_tut_hint_locked()
+			_tut_hint_locked("attack")
 			return
 		if is_pierce:
 			if d != Vector2i.ZERO and _dir_is_open(d):
@@ -4273,7 +4296,7 @@ func _clear_skill_buttons() -> void:
 
 func _on_skill_chosen(s: Dictionary) -> void:
 	if not _tut_allow("skill"):
-		_tut_hint_locked()
+		_tut_hint_locked("skill")
 		return
 	var input: String = s["input"]
 	_pending_skill = s["id"]
@@ -4651,8 +4674,7 @@ func _apply_action_local(action: Dictionary) -> bool:
 	_log(Narrator.describe(r["events"], _names, _names_owner, _log_viewer()))
 	_play_events(r["events"])
 	_after_action()
-	_tut_check_action(str(action.get("type", "")))   # 教程：动作成功后检查步骤是否完成
-	_tut_dice_update(str(action.get("type", "")))    # 教程：第一次攻击后显示骰子说明
+	_tut_explain(str(action.get("type", "")))   # 教程：首次执行某类操作时弹出右侧规则说明
 	return true
 
 
@@ -4992,7 +5014,7 @@ func _on_end_turn() -> void:
 	if _game == null or _phase != PHASE_BATTLE or _ai_running:
 		return
 	if not _tut_allow("end_turn"):
-		_tut_hint_locked()
+		_tut_hint_locked("end_turn")
 		return
 	_pending_skill = ""
 	_pending_input = ""
