@@ -89,6 +89,13 @@ func play_music(track: String, fade: float = 0.8) -> void:
 		_music_tween.tween_property(_music, "volume_db", music_volume_db, fade)
 
 
+## 音量滑条即时生效：正在播放的曲目立刻用新音量（不重启、不重新淡入）。
+func apply_music_volume() -> void:
+	if _music != null and _music.playing:
+		_kill_music_tween()
+		_music.volume_db = music_volume_db
+
+
 ## 淡出并停止背景音乐（结算时用，让胜负音效单独站出来）。
 func stop_music(fade: float = 1.0) -> void:
 	_music_name = ""

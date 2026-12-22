@@ -288,6 +288,22 @@ func _test_trex_trample() -> void:
 	_eq(trex.position, Vector2i(3, 1), "移动到终点")
 	_eq(victim.hp, vhp - 1, "被穿过单位受 1 伤害")
 
+	# 回归：1 血霸王龙践踏穿过 1 血敌方自爆迅龙 → 迅龙阵亡引燃炸死霸王龙，
+	# 不能对已移除的施法者调用 move_unit（否则脚本错误，AP 未扣、seq 不推进）
+	var st2 := _mk_state()
+	var trex2_id := st2.spawn_unit("vibranium_t_rex", 0, Vector2i(1, 1))
+	var trex2: UnitInstance = st2.units[trex2_id]
+	trex2.charges = 3
+	trex2.hp = 1
+	var raptor_id := st2.spawn_unit("self_destruct_raptor", 1, Vector2i(2, 1))
+	st2.units[raptor_id].hp = 1
+	var r2: Dictionary = Skills.use_skill(trex2, "trex_trample", st2, {"dest": Vector2i(3, 1)})
+	_ok(r2["ok"], "践踏（自爆迅龙）成功")
+	_ok(not st2.units.has(raptor_id), "被穿过的 1 血自爆迅龙阵亡")
+	_ok(not st2.units.has(trex2_id), "引燃炸死 1 血霸王龙")
+	_ok(not st2.has_unit_at(Vector2i(3, 1)), "阵亡的霸王龙不会占到终点格")
+	_ok(st2.get_unit_at(Vector2i(1, 1)) == null, "原格已腾空")
+
 
 # ---------------------------------------------------------------- 燃烧弹/冰冻弹
 
@@ -851,6 +867,13 @@ func _test_rapid_fire() -> void:
 	var u3: int = st2.spawn_unit("elf_prince", 1, Vector2i(3, 0))
 	_eq(_attack(st2, tm2, r2.id, {"mode": "rapid", "split": [{"target": u3, "dice": 3}]})["error"],
 		"invalid_target", "3 格目标超出速射射程")
+	# 畸形 split：target / dice 为 null / 字典时返回 bad_args，而不是 int() 抛脚本错误
+	for bad in [null, {}, []]:
+		_eq(_attack(st2, tm2, r2.id, {"mode": "rapid", "split": [{"target": bad, "dice": 3}]})["error"],
+			"invalid_target", "split.target 畸形被拒：" + str(bad))
+		_eq(_attack(st2, tm2, r2.id, {"mode": "rapid", "split": [{"target": u1, "dice": bad}]})["error"],
+			"bad_args", "split.dice 畸形被拒：" + str(bad))
+	_ok(st2.next_seq == 1 and not r2.has_attacked, "畸形 split 不改状态、不推进序号")
 
 
 # ---------------------------------------------------------------- 势不可挡

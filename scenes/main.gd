@@ -283,6 +283,9 @@ var _net_status: Label = null            # 联机大厅内的状态提示
 var _net_banner: Label = null            # 部署/战斗阶段的联机状态横幅（房间码/等待对方）
 var _net_code_input: LineEdit = null
 var _net_reconnecting := false           # 断线后是否正在自动重连
+var _net_retry_count := 0                # 本次断线已重试次数
+var _net_retry_pending := false          # 是否已排了一次重试（避免重复排）
+var _net_token := ""                     # 座位重连令牌：重连时带回服务器，找回自己的座位
 var _net_peer_present := false           # 对方是否已加入房间（创建者视角：false=等待匹配中）
 var _net_name_input: LineEdit = null     # 昵称输入（一次性，创建房间时作为房间名）
 var _net_room_list: VBoxContainer = null # 大厅房间列表容器
@@ -793,7 +796,7 @@ func _refresh_battle_ui() -> void:
 	_save_button.visible = _phase == PHASE_BATTLE
 	_turn_button.visible = true
 	_start_button.visible = false
-	_undo_button.visible = true
+	_undo_button.visible = _game_mode != "online"   # 联机无状态同步：撤销只在本地回退会造成双端分裂
 	_bench_panel.visible = false
 	_skill_panel.visible = true
 	_hint_label.visible = true
@@ -1740,6 +1743,7 @@ func _on_sfx_changed(v: float) -> void:
 
 func _on_music_changed(v: float) -> void:
 	_fx.music_volume_db = _percent_to_db(v)
+	_fx.apply_music_volume()   # 当前正在放的曲目立刻生效（play_music 同曲会提前返回）
 	_save_settings()
 
 
@@ -1930,10 +1934,14 @@ func _load_game(path: String = SAVE_PATH) -> void:
 		return
 	_my_race = str(data.get("my_race", _my_race))
 	_game_mode = str(data.get("game_mode", _game_mode))
+	# 存档里可能记着 online / tutorial：载入后没有联机会话、也不在教程流程里，一律按普通单机对局恢复
+	if _game_mode == "online" or _game_mode == "tutorial":
+		_game_mode = "ai"
 	_enemy_race_override = str(data.get("enemy_race_override", ""))
 	_seed = int(data.get("seed", _seed))
 	_quick_mode = bool(data.get("quick_mode", false))
 	_ai_enabled = _game_mode != "hotseat"
+	_tut_end()   # 教程中载入：结束教程状态并恢复标准棋盘半径（否则点选判定全部越界）
 	_save_slot = path if path.begins_with(SAVE_DIR) else ""   # 自动存档不绑定：之后手动保存会新建一档
 	_game = g
 	_phase = PHASE_BATTLE
@@ -2154,9 +2162,12 @@ func _refresh_accent() -> void:
 	for b in [_turn_button, _start_button]:
 		if b != null:
 			_style_accent_button(b)
+	# ghost 按钮只更新 hover 描边色：整只重设会冲掉自定义部署按钮的亮字描边和联机大厅按钮的尺寸
 	for b in _ghost_buttons:
 		if is_instance_valid(b):
-			_style_ghost_button(b)
+			var hov = b.get_theme_stylebox("hover")
+			if hov is StyleBoxFlat:
+				hov.border_color = Color(a, 0.85)
 	_refresh_ap_dots()
 
 
@@ -2714,6 +2725,7 @@ func _on_net_matched(info: Dictionary) -> void:
 	_net_room_code = str(info.get("room", ""))
 	_net_seed = int(info.get("seed", 0))
 	_net_my_seat = int(info.get("seat", 0))
+	_net_token = str(info.get("token", ""))
 	_net_room_name = str(info.get("opponent", ""))
 	_net_peer_present = true    # 匹配成功，双方都在
 	_net_apply_deploys(info.get("deploys", [null, null]))
@@ -2732,6 +2744,7 @@ func _make_net_client() -> NetClient:
 	c.peer_joined.connect(_on_net_peer_joined)
 	c.error_received.connect(_on_net_error)
 	c.connection_closed.connect(_on_net_closed)
+	c.resync_received.connect(_on_net_resync)
 	c.rooms_received.connect(_on_net_rooms)
 	c.matched_received.connect(_on_net_matched)
 	c.matching_received.connect(_on_net_matching)
@@ -2745,6 +2758,7 @@ func _on_net_created(info: Dictionary) -> void:
 	_net_room_name = str(info.get("name", ""))
 	_net_seed = int(info.get("seed", 0))
 	_net_my_seat = int(info.get("seat", 0))
+	_net_token = str(info.get("token", ""))
 	_net_peer_present = false   # 创建者：对方还没加入，等匹配
 	_net_panel.visible = false
 	_net_enter_deploy()
@@ -2755,10 +2769,12 @@ func _on_net_created(info: Dictionary) -> void:
 func _on_net_seat(info: Dictionary) -> void:
 	_net_seed = int(info.get("seed", 0))
 	_net_my_seat = int(info.get("seat", 0))
+	_net_token = str(info.get("token", _net_token))
 	_net_room_name = str(info.get("opponent", ""))
 	_net_apply_deploys(info.get("deploys", [null, null]))
 	if _net_reconnecting:
 		_net_reconnecting = false
+		_net_retry_count = 0
 		_net_replay_log(info.get("log", []))
 		return
 	_net_peer_present = true    # 加入者：对方（创建者）在线
@@ -2767,8 +2783,15 @@ func _on_net_seat(info: Dictionary) -> void:
 	_net_update_banner()
 
 
+## 服务器判定序号错位（收到 resync）：按服务器日志重建局面，回到与服务器一致的状态。
+func _on_net_resync(_seq: int, log: Array) -> void:
+	if _net_state != "battle":
+		return
+	_net_replay_log(log, "局面已与服务器同步。")
+
+
 ## 断线重连：从双方部署重新开局，重放动作日志追回当前局面（不播动画、不写日志）。
-func _net_replay_log(log: Array) -> void:
+func _net_replay_log(log: Array, notice: String = "已重连，对局恢复。") -> void:
 	if _net_deploys[0] == null or _net_deploys[1] == null:
 		# 还没开局（部署阶段断线）：回到部署阶段继续等
 		_net_enter_deploy()
@@ -2795,7 +2818,7 @@ func _net_replay_log(log: Array) -> void:
 	_refresh_battle_ui()
 	_fx.play_music("battle")
 	_log_history.clear()
-	_log("已重连，对局恢复。")
+	_log(notice)
 	_net_update_banner()
 
 
@@ -2862,12 +2885,13 @@ func _on_net_peer_joined(_id: int) -> void:
 	_net_update_banner()
 
 
+const NET_RETRY_MAX := 6           # 断线重连最多尝试次数
+const NET_RETRY_BASE_DELAY := 1.0  # 首次重试等待秒数，之后指数退避
+
+
 func _on_net_error(reason: String) -> void:
 	if _net_reconnecting:
-		_net_reconnecting = false
-		if _net_banner != null:
-			_net_banner.visible = true
-			_net_banner.text = "重连失败：%s" % reason
+		_net_schedule_retry("重连失败：%s" % reason)
 		return
 	if _net_status != null:
 		_net_status.text = "连接失败：%s" % reason
@@ -2881,21 +2905,46 @@ func _on_net_closed() -> void:
 		return
 	# 部署 / 战斗阶段：自动重连（重放 log 追回局面）
 	if _net_reconnecting:
+		_net_schedule_retry("连接断开")
 		return
 	_net_reconnecting = true
+	_net_retry_count = 0
 	if _net_banner != null:
 		_net_banner.visible = true
 		_net_banner.text = "连接断开，正在重连…"
 	_net_retry_connect()
 
 
-## 断线重连：用原房间码重新 join，收到 seat（带 log）后重放。
+## 排一次带指数退避的重试（1,2,4,8,16,32 秒）；超过上限后停下并提示。
+func _net_schedule_retry(reason: String) -> void:
+	if not _net_reconnecting or _net_retry_pending:
+		return
+	if _net_retry_count >= NET_RETRY_MAX:
+		_net_reconnecting = false
+		if _net_banner != null:
+			_net_banner.visible = true
+			_net_banner.text = "%s。重连失败，请返回标题后重新加入。" % reason
+		return
+	_net_retry_pending = true
+	_net_retry_count += 1
+	var delay: float = NET_RETRY_BASE_DELAY * pow(2.0, _net_retry_count - 1)
+	if _net_banner != null:
+		_net_banner.visible = true
+		_net_banner.text = "%s，%d 秒后重试（第 %d/%d 次）…" % [reason, int(delay), _net_retry_count, NET_RETRY_MAX]
+	await get_tree().create_timer(delay).timeout
+	_net_retry_pending = false
+	if not _net_reconnecting:
+		return   # 等待期间已回标题 / 已放弃重连
+	_net_retry_connect()
+
+
+## 断线重连：用原房间码 + 座位 token 重新 join，收到 seat（带 log）后重放。
 func _net_retry_connect() -> void:
 	if _net != null:
 		_net.close()
 	_net = _make_net_client()
 	_net.connect_to(_net_server_url(), _net_room_code)
-	_net.send_join(_net_nickname())
+	_net.send_join(_net_nickname(), _net_token)
 
 
 ## 发 ready（附自己的部署）。部署完点「开始战斗」时调用。
@@ -3181,6 +3230,8 @@ func _build_tut_rule_panel() -> void:
 func _show_tut_start() -> void:
 	if _tut_start_backdrop != null:
 		_tut_start_backdrop.visible = true
+	if _tut_skip_btn != null:
+		_tut_skip_btn.visible = true   # 第二次进教程时 _build_tut_panel 早退，这里负责恢复
 
 
 ## 点「开始训练」：解锁操作，收起按钮，顺手请求全屏 + 横屏（用户手势触发）。
@@ -3270,6 +3321,24 @@ func _tut_end() -> void:
 func _show_title() -> void:
 	if _game != null and not _game.state.game_over:
 		_save_game()         # 从战斗中返回：先存盘，方便「载入游戏」接着打
+	# 联机会话：断开并清空，避免回到标题后仍收旧房间的广播 / 自动重连
+	if _net != null:
+		_net.close()
+		_net = null
+	_net_state = ""
+	_net_reconnecting = false
+	_net_retry_count = 0
+	_net_retry_pending = false
+	_net_token = ""
+	_net_peer_present = false
+	if _net_banner != null:
+		_net_banner.visible = false
+	if _net_panel != null:
+		_net_panel.visible = false
+	_tut_end()               # 教程中回标题：清掉教程状态，否则下一局技能被锁、提示仍会弹
+	_clear_dice_views()      # 骰子视图不跨局保留
+	if _menu_panel != null:
+		_menu_panel.visible = false
 	_phase = PHASE_TITLE
 	_game = null            # 从战斗中返回：丢弃对局（AI 循环检测 _game==null 自行退出）
 	_undo_stack.clear()
@@ -3380,7 +3449,11 @@ func _refresh_hud() -> void:
 		_hud_label.text = "【%s】的回合 · 第 %d 回合" % [name, int(h["turn"])]
 		var mine: bool = (cur == _log_viewer())
 		_hud_label.add_theme_color_override("font_color", Color(0.45, 0.70, 1.0) if mine else Color(1.0, 0.50, 0.45))
-	_turn_button.disabled = not h["can_end_turn"]
+	# 联机：不是自己的回合时「结束回合」必须禁用（否则可点但 _submit 静默返回，像是卡住）
+	var may_end: bool = h["can_end_turn"]
+	if _game_mode == "online" and _game.state.current_player != _net_my_seat:
+		may_end = false
+	_turn_button.disabled = not may_end
 	_refresh_ap_dots()
 	_refresh_unit_card()
 
@@ -4106,6 +4179,9 @@ func _toggle_menu() -> void:
 ## 右键 / ESC：先取消「等输入的技能」，没有再取消选中。
 ## 之前技能一旦进入等待输入就出不来（双管齐下点下去等于界面假死）。
 func _cancel_or_deselect() -> void:
+	if _pending_attack_target >= 0:
+		_cancel_surge()
+		return
 	if _pending_skill != "":
 		_cancel_pending()
 		return
@@ -4589,10 +4665,16 @@ func _show_surge_buttons() -> void:
 		b.pressed.connect(_do_surge_attack.bind(n))
 		_skill_panel.add_child(b)
 	var cancel := _make_amount_button("取消", false)
-	cancel.pressed.connect(func(): _pending_attack_target = -1)
+	cancel.pressed.connect(_cancel_surge)
 	_skill_panel.add_child(cancel)
 	_hint_label.text = "「魔力激荡」：命中时消耗○额外造成伤害，选几个○？"
 	_hint_label.visible = true
+
+
+## 取消「魔力激荡」选○：清掉待攻击目标并刷新按钮（否则 Esc 永远进不了菜单）。
+func _cancel_surge() -> void:
+	_pending_attack_target = -1
+	_select(_selected)
 
 
 ## 提交带 surge 的攻击。
@@ -4825,11 +4907,33 @@ func _submit(partial: Dictionary) -> void:
 	_fill_action_player(action)
 	if _game_mode == "online":
 		# 联机：动作发服务器，广播回来后两端各自 apply（确定性重放）；本地不直接结算
-		if _game.state.current_player != _net_my_seat:
+		if not _online_may_submit(action):
+			return
+		if _net == null:
+			return
+		# 发送前在快照副本上预校验：引擎会拒绝的动作绝不发出去（否则服务器推进了 seq、两端却 apply 失败 → 永久错位）
+		var probe: Game = Game.from_snapshot(_game.snapshot())
+		var chk: Dictionary = probe.apply(action)
+		if not chk["ok"]:
+			_log("× %s" % _error_text(chk["error"]))
+			_fx.play("error")
+			_select(_selected)
 			return
 		_net.send_action(action["seq"], action)
 		return
 	_apply_action_local(action)
+
+
+## 联机下这条动作是否该由本端提交：轮到自己，或者是自己法师的抵消响应（被攻击方答复）。
+func _online_may_submit(action: Dictionary) -> bool:
+	if _game.state.current_player == _net_my_seat:
+		return true
+	var atype := str(action.get("type", ""))
+	if atype != "block" and atype != "skip_block":
+		return false
+	var uid := int(_game.state.pending_block.get("unit_id", -1))
+	var mage = _game.state.units.get(uid)
+	return mage != null and mage.owner == _net_my_seat
 
 
 ## 填 action 的 player 字段：block/skip_block 记被攻击方（法师），其余记当前玩家。
@@ -5054,6 +5158,8 @@ func _prompt_block() -> void:
 		return
 	if _ai_enabled and inst.owner == AI_PLAYER:
 		_ai_auto_block()
+	elif _game_mode == "online" and inst.owner != _net_my_seat:
+		return   # 联机：抵消窗口只弹给法师主人，攻击方不弹
 	else:
 		_show_block_buttons(uid)
 
@@ -5171,6 +5277,8 @@ func _cancel_distribute() -> void:
 
 ## 撤销：pop 撤销栈最近一项，恢复到动作前（快照含 rng_state，撤销后重复攻击骰子结果不变）。
 func _on_undo() -> void:
+	if _game_mode == "online":
+		return   # 联机不能撤销：本地回退不会同步到对端
 	if _game == null or _phase != PHASE_BATTLE or _ai_running or _undo_stack.is_empty():
 		return
 	if _game.state.game_over:
@@ -5429,10 +5537,17 @@ func _show_result() -> void:
 	var st: BattleState = _game.state
 	var winner: int = st.winner
 	var human_win: bool = winner == 0
+	if _game_mode == "online":
+		human_win = winner == _net_my_seat   # 联机：按自己的座位判断胜负
 	_style_accent_button_all_result()
+	_result_title.remove_theme_color_override("font_color")   # 跨局不残留上一局的胜负配色
 	if winner < 0:
 		_result_title.text = "平局"
 		_result_sub.text = "双方主将同时倒下"
+	elif _game_mode == "online":
+		_result_title.text = "胜利" if human_win else "失败"
+		_result_title.add_theme_color_override("font_color", TITLE_GOLD if human_win else Color(0.90, 0.42, 0.38))
+		_result_sub.text = ""
 	elif _ai_enabled:
 		_result_title.text = "胜利" if human_win else "失败"
 		_result_title.add_theme_color_override("font_color", TITLE_GOLD if human_win else Color(0.90, 0.42, 0.38))
@@ -5452,7 +5567,7 @@ func _show_result() -> void:
 		_stats["damage"][1], _stats["kills"][1], _stats["attacks"][1], alive[1]]
 	_result_layer.visible = true
 	_fx.stop_music(1.0)
-	_fx.play("win" if (winner == 0 or not _ai_enabled) else "lose")
+	_fx.play("win" if (human_win or winner < 0) else "lose")
 
 
 ## 结算卡的强调色跟随当前阵营（换阵营后重绘一次）。

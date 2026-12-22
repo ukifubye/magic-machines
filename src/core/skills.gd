@@ -313,7 +313,9 @@ static func _trex_trample(unit: UnitInstance, state: BattleState, args: Dictiona
 		if t != null:
 			var dmg: Dictionary = Rules.deal_damage_ex(state, t, 1, unit.owner)
 			damages.append({"target": t.id, "amount": 1, "actual": dmg["actual"], "reduced": dmg["reduced"], "aura": dmg["aura"]})
-	state.move_unit(unit.id, dest)
+	# 穿过自爆迅龙时引燃可能把施法者自己炸死（已从 state.units 移除），此时不能再移动
+	if unit.is_alive():
+		state.move_unit(unit.id, dest)
 	return {"ok": true, "damages": damages}
 
 

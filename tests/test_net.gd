@@ -80,7 +80,7 @@ func _run() -> void:
 	# --- action 广播：a 发 seq 1（与游戏内 next_seq 对齐），双方都收到 ---
 	a.action_received.connect(func(entry: Dictionary): box["act_a"] = entry)
 	b.action_received.connect(func(entry: Dictionary): box["act_b"] = entry)
-	a.send_action(1, {"type": "move", "unit": 3, "from": [2, 3], "to": [3, 4]})
+	a.send_action(1, {"type": "move", "unit": 3, "from": [2, 3], "to": [3, 4], "player": 0, "seq": 1})
 	for i in 200:
 		a.poll()
 		b.poll()

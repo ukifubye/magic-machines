@@ -409,7 +409,9 @@ static func _do_attack(state: BattleState, tm: TurnManager, action: Dictionary, 
 	var surge := 0
 	var raw_surge = _args(action).get("surge")
 	if raw_surge != null:
-		surge = int(raw_surge) if (raw_surge is int or raw_surge is float) else 0
+		if not (raw_surge is int or raw_surge is float):
+			return "bad_args"   # 非数值 surge 不能静默当成 0
+		surge = int(raw_surge)
 		if surge < 0 or not actor.has_trait(UnitData.TRAIT_ORB):
 			return "bad_args"
 		if surge > actor.charges:
@@ -487,8 +489,8 @@ static func _do_rapid_attack(state: BattleState, tm: TurnManager, actor: UnitIns
 	for item in raw:
 		if typeof(item) != TYPE_DICTIONARY:
 			return "bad_args"
-		var tid := int(item.get("target", -1))
-		var n := int(item.get("dice", 0))
+		var tid := _i(item.get("target", -1), -1)
+		var n := _i(item.get("dice", 0), 0)
 		if n <= 0:
 			return "bad_args"
 		if not state.units.has(tid):

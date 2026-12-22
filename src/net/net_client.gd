@@ -21,6 +21,7 @@ signal match_cancelled_received()            # 已取消匹配
 var _ws: WebSocketPeer = null
 var _room: String = ""
 var _name: String = ""       # 一次性昵称（create/join/match 时带上）
+var _token: String = ""      # 座位重连令牌（created / seat / matched 里下发，重连 join 时带回）
 var _closed_emitted := false
 var _pending: Array = []     # 握手未完成（非 OPEN）时排队待发的消息
 
@@ -53,9 +54,10 @@ func send_create(name: String = "") -> void:
 	_send({"t": "create", "name": name})
 
 
-func send_join(name: String = "") -> void:
+func send_join(name: String = "", token: String = "") -> void:
 	_name = name
-	_send({"t": "join", "room": _room, "name": name})
+	_token = token
+	_send({"t": "join", "room": _room, "name": name, "token": token})
 
 
 func send_list() -> void:

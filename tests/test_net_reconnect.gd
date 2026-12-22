@@ -90,7 +90,7 @@ func _run() -> void:
 		a.poll()
 		b.poll()
 		await process_frame
-	a.send_action(2, {"type": "end_turn", "seq": 2, "player": 1})
+	b.send_action(2, {"type": "end_turn", "seq": 2, "player": 1})   # 服务器校验发送者座位：seat 1 的动作必须由 b 发
 	for i in 60:
 		a.poll()
 		b.poll()
@@ -114,7 +114,7 @@ func _run() -> void:
 	b2.seat_received.connect(func(info: Dictionary): box["seat_b2"] = info)
 	b2.error_received.connect(func(reason: String): box["b2_error"] = reason)
 	b2.connection_closed.connect(func(): box["b2_closed"] = true)
-	b2.send_join("乙")
+	b2.send_join("乙", str(box.get("seat_b", {}).get("token", "")))   # 重连必须带座位 token
 	for i in 300:
 		a.poll()
 		b2.poll()
@@ -133,6 +133,25 @@ func _run() -> void:
 		gb2.apply((entry.get("payload", {}) as Dictionary).duplicate())
 	_ok("b 重放后与 a 状态一致", ga.snapshot() == gb2.snapshot())
 	_ok("重放后轮到 a（seat 0）", gb2.state.current_player == 0)
+
+	# 第三方只知道房间码、不带 token 想顶替空出的座位：被服务器拒绝
+	b2.close()
+	for i in 120:
+		a.poll()
+		b2.poll()
+		await process_frame
+	var intruder := NetClient.new()
+	intruder.connect_to("ws://localhost:18080", room)
+	intruder.error_received.connect(func(reason: String): box["intruder_err"] = reason)
+	intruder.send_join("丙")
+	for i in 300:
+		a.poll()
+		intruder.poll()
+		await process_frame
+		if box.has("intruder_err"):
+			break
+	_ok("无 token 顶替座位报 seat_taken", str(box.get("intruder_err", "")) == "seat_taken")
+	intruder.close()
 
 	a.close()
 	b2.close()

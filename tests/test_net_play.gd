@@ -7,6 +7,7 @@ const NetClient = preload("res://src/net/net_client.gd")
 const Game = preload("res://src/core/game.gd")
 const Deployment = preload("res://src/core/deployment.gd")
 const UnitData = preload("res://src/core/unit_data.gd")
+const HexGrid = preload("res://src/core/hex_grid.gd")
 
 var _pass := 0
 var _fail := 0
@@ -103,21 +104,93 @@ func _run() -> void:
 	_ok("两端初始状态一致（确定性）", ga.snapshot() == gb.snapshot())
 	_ok("seat 0 先手", ga.state.current_player == 0)
 
-	# a（先手）发一条 end_turn 动作，两端各自 apply
-	var act := {"type": "end_turn", "seq": 1, "player": 0}
-	var ev_a: Dictionary = ga.apply(act)
-	var ev_b: Dictionary = gb.apply(act)
+	# 经服务器收发一条动作，返回两端收到的 payload（超时返回空字典）
+	var recv := {}
+	a.action_received.connect(func(entry: Dictionary): recv["a"] = entry)
+	b.action_received.connect(func(entry: Dictionary): recv["b"] = entry)
+	# a（先手）发一条 end_turn 动作，经服务器广播到两端后各自 apply
+	recv.clear()
+	a.send_action(1, {"type": "end_turn", "seq": 1, "player": 0})
+	for i in 200:
+		a.poll()
+		b.poll()
+		await process_frame
+		if recv.has("a") and recv.has("b"):
+			break
+	_ok("end_turn 经服务器广播到两端", recv.has("a") and recv.has("b"))
+	var ev_a: Dictionary = ga.apply((recv.get("a", {}).get("payload", {}) as Dictionary).duplicate())
+	var ev_b: Dictionary = gb.apply((recv.get("b", {}).get("payload", {}) as Dictionary).duplicate())
 	_ok("a apply ok", ev_a["ok"])
 	_ok("b apply ok", ev_b["ok"])
 	_ok("两端 apply 后状态一致", ga.snapshot() == gb.snapshot())
 	_ok("轮到 b（seat 1）", ga.state.current_player == 1)
 
 	# 再来一条：b 结束回合，回到 a
-	var act2 := {"type": "end_turn", "seq": 2, "player": 1}
-	ga.apply(act2)
-	gb.apply(act2)
+	recv.clear()
+	b.send_action(2, {"type": "end_turn", "seq": 2, "player": 1})
+	for i in 200:
+		a.poll()
+		b.poll()
+		await process_frame
+		if recv.has("a") and recv.has("b"):
+			break
+	ga.apply((recv.get("a", {}).get("payload", {}) as Dictionary).duplicate())
+	gb.apply((recv.get("b", {}).get("payload", {}) as Dictionary).duplicate())
 	_ok("两个回合后两端一致", ga.snapshot() == gb.snapshot())
 	_ok("回到 a（seat 0）", ga.state.current_player == 0)
+
+	# --- 联机抵消往返：法师主人（seat 1）回应 block，经服务器广播后两端各自 apply 仍一致 ---
+	# 直接构造待抵消局面（绕过攻击流程，只测联机协议与动作层；现在轮到 a，seq=3）
+	var mage_cell := Vector2i(999, 999)
+	for q in range(-5, 6):
+		for r in range(-5, 6):
+			var c := Vector2i(q, r)
+			if HexGrid.distance(Vector2i.ZERO, c) <= 5 and not ga.state.has_unit_at(c):
+				mage_cell = c
+				break
+		if mage_cell.x != 999:
+			break
+	var mage_id: int = ga.state.spawn_unit("high_elf_mage", 1, mage_cell)
+	gb.state.spawn_unit("high_elf_mage", 1, mage_cell)
+	for g in [ga, gb]:
+		var m: UnitInstance = g.state.units[mage_id]
+		m.charges = 2
+		m.hp = 1
+		g.state.pending_block = {"unit_id": mage_id, "damage": 2}
+	_ok("构造：待抵消已就位", not ga.state.pending_block.is_empty() and ga.state.units[mage_id].charges == 2)
+
+	# a（攻击方，seat 0）此时不能提交普通动作：引擎会以 pending_block 拒绝
+	var probe_a: Dictionary = ga.apply({"type": "end_turn", "seq": 3, "player": 0})
+	_ok("待抵消期间普通动作被引擎拒绝", not probe_a["ok"] and probe_a["error"] == "pending_block")
+
+	# b（法师主人，seat 1）发 block：payload.player 必须是 1（服务器按发送者座位校验）
+	recv.clear()
+	b.send_action(3, {"type": "block", "actor": mage_id, "args": {"amount": 2}, "player": 1, "seq": 3})
+	for i in 200:
+		a.poll()
+		b.poll()
+		await process_frame
+		if recv.has("a") and recv.has("b"):
+			break
+	_ok("block 经服务器广播到两端", recv.has("a") and recv.has("b"))
+	var ra: Dictionary = ga.apply((recv.get("a", {}).get("payload", {}) as Dictionary).duplicate())
+	var rb: Dictionary = gb.apply((recv.get("b", {}).get("payload", {}) as Dictionary).duplicate())
+	_ok("block 两端 apply 均成功", ra["ok"] and rb["ok"])
+	_ok("block 后两端状态一致", ga.snapshot() == gb.snapshot())
+	_ok("block 后待抵消已清、○扣 2、血量 +2", ga.state.pending_block.is_empty() and ga.state.units[mage_id].charges == 0 and ga.state.units[mage_id].hp == 3)
+
+	# 攻击方（seat 0）冒充法师主人发 skip_block：服务器拒绝
+	a.error_received.connect(func(reason: String): box["bad_from_a"] = reason)
+	a.send_action(4, {"type": "skip_block", "actor": mage_id, "player": 1, "seq": 4})
+	for i in 200:
+		a.poll()
+		b.poll()
+		await process_frame
+		if box.has("bad_from_a"):
+			break
+	_ok("冒充法师主人发 skip_block 被服务器拒绝", str(box.get("bad_from_a", "")) == "bad_action")
+	_ok("被拒后两端状态不变", ga.snapshot() == gb.snapshot() and ga.state.next_seq == 4)
+	_ok("被拒后 b 未收到伪造动作", not recv.has("a") or int(recv.get("a", {}).get("seq", 0)) == 3)
 
 	a.close()
 	b.close()

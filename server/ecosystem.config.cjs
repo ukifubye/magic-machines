@@ -16,6 +16,9 @@ module.exports = {
       env: {
         NODE_ENV: "production",
         PORT: 8080,
+        // 浏览器 Origin 白名单（逗号分隔）。主域名 + GitHub Pages 回退入口都要放行，
+        // 否则配了白名单后 GitHub Pages 版的联机会被误拒。原生桌面客户端无 Origin 头、自动放行。
+        ALLOWED_ORIGINS: "https://magicmachines.kiidschool.cn,https://ukifubye.github.io",
       },
     },
   ],
