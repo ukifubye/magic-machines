@@ -215,7 +215,8 @@ func checkpoint() -> Dictionary:
 		var inst: UnitInstance = units[id]
 		saved[id] = [inst, UnitInstance.from_dict(inst.to_dict())]
 	return {"units": saved, "rng": rng.state, "next_id": _next_id,
-		"players": players.duplicate(true), "game_over": game_over, "winner": winner}
+		"players": players.duplicate(true), "game_over": game_over, "winner": winner,
+		"pending_block": pending_block.duplicate(true)}
 
 
 ## 回到检查点。**原位**恢复：外部持有的单位引用仍然有效。
@@ -235,6 +236,7 @@ func rollback(cp: Dictionary) -> void:
 	players = (cp["players"] as Array).duplicate(true)
 	game_over = cp["game_over"]
 	winner = cp["winner"]
+	pending_block = (cp.get("pending_block", {}) as Dictionary).duplicate(true)
 
 
 # ---------------------------------------------------------------- 序列化
@@ -265,7 +267,7 @@ func to_dict() -> Dictionary:
 		"next_seq": next_seq,
 		"game_over": game_over,
 		"winner": winner,
-		"pending_block": pending_block,
+		"pending_block": pending_block.duplicate(true),
 		"next_id": _next_id,
 	}
 
@@ -305,7 +307,7 @@ static func from_dict(d: Dictionary) -> BattleState:
 	st.game_over = bool(d.get("game_over", false))
 	st.winner = _as_int(d.get("winner"), -1)
 	var pb = d.get("pending_block", {})
-	st.pending_block = pb if typeof(pb) == TYPE_DICTIONARY else {}
+	st.pending_block = pb.duplicate(true) if typeof(pb) == TYPE_DICTIONARY else {}
 	st._next_id = _as_int(d.get("next_id"), _max_unit_id(st.units) + 1)
 	return st
 

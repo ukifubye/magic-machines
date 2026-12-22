@@ -2627,11 +2627,22 @@ func _net_join_room(code: String = "") -> void:
 	_net.send_join(_net_nickname())
 
 
+## 确保大厅连接可用：_net 为空或已断开（CLOSED/CLOSING/未初始化）时重建，
+## 避免「刷新房间 / 快速匹配」复用一条已断开的死连接、状态卡在「正在…」。
+func _net_ensure_lobby_connected() -> NetClient:
+	if _net != null:
+		var st := _net.debug_state()
+		if st == WebSocketPeer.STATE_CONNECTING or st == WebSocketPeer.STATE_OPEN:
+			return _net
+		_net.close()
+	_net = _make_net_client()
+	_net.connect_to(_net_server_url(), "")
+	return _net
+
+
 ## 刷新公开房间列表：连服务器（若未连）→ send_list。
 func _net_refresh_rooms() -> void:
-	if _net == null:
-		_net = _make_net_client()
-		_net.connect_to(_net_server_url(), "")
+	_net = _net_ensure_lobby_connected()
 	_net_status.text = "正在刷新房间列表…"
 	_net.send_list()
 
@@ -2686,9 +2697,7 @@ func _net_match() -> void:
 	if _net_name_input != null and _net_name_input.text.strip_edges() == "":
 		_net_status.text = "请先输入昵称。"
 		return
-	if _net == null:
-		_net = _make_net_client()
-		_net.connect_to(_net_server_url(), "")
+	_net = _net_ensure_lobby_connected()
 	_net_status.text = "正在匹配…"
 	_net.send_match(_net_nickname())
 
