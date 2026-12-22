@@ -13,8 +13,8 @@ class_name BattleAI
 ##
 ## v2/v3：24 个主动技能全部参与评估；速射分骰、击退方向、游侠风筝、
 ## 「先走位再攻击」的两步评估。详见 `docs/todo.md`。
-## v4：种族阵型——机械龙族进攻（含主将）；精灵族以女王的 3 格歌声圈为防线，
-## 敌人进圈就集火，只有「一击必杀」才出圈，女王自己挑能罩住最多友军的落点。
+## v5：种族阵型——机械龙族进攻（含主将 + 中央水晶运营 + 集火圣武士）；精灵族以圣武士
+## 守护光环为锚点主动前压（德鲁伊抢中央水晶召唤狼灵占位、游侠/王子/女王围绕圣武士）。
 ##
 ## 确定性：单位按 id 升序、目标按 id 升序、格子按 (q, r) 排序；
 ## 本类不调用任何随机数，骰子只在 `apply_action` 内部走 `state.rng`。
@@ -29,11 +29,13 @@ const UnitInstance = preload("res://src/core/unit_instance.gd")
 ## 一击必杀的权重，必须压过任何普通攻击的收益。
 const KILL_BONUS := 1000.0
 const BOSS_BONUS := 120.0
+## 龙族集火精灵圣武士的权重（圣武士 = 守护光环 + 圣光疗愈，是精灵阵型的关键支撑）。
+const PALADIN_BONUS := 80.0
 ## 被禁用的技能 id（调试 / 难度分级 / 消融实验用）。默认全开。
 static var disabled_skills: Dictionary = {}
 ## 被禁用的行为开关（消融实验用）：combo 两步评估 / kite 远程站桩 /
-## formation 种族阵型总开关（精灵防守反击 + 女王带队；关掉则全员「往最近敌人走」）、
-## defender 只关精灵单位的防守走位、queen 只关女王的带队走位、
+## paladin 圣武士走位 / druid 德鲁伊抢水晶 / elf_anchor 精灵围绕圣武士 /
+## queen 女王站圣武士身后 / gatling 机炮雷龙贴传送门 /
 ## boss_follow 龙族主将跟随前线（关掉则主将想冲多前就冲多前）。
 static var disabled_features: Dictionary = {}
 
@@ -165,6 +167,10 @@ static func _attack_score(attacker: UnitInstance, target: UnitInstance, st: Batt
 		score += KILL_BONUS
 	if target.is_boss():
 		score += BOSS_BONUS
+	# 龙族 vs 精灵：优先集中火力消灭圣武士（守护光环 + 圣光疗愈是精灵阵型的关键支撑）
+	if target.unit_id == "dark_elf_paladin" and not disabled_features.has("paladin_focus") \
+			and str(UnitData.get_unit(attacker.unit_id).get("race", "")) == UnitData.RACE_DRAGON:
+		score += PALADIN_BONUS
 	return score
 
 
@@ -286,19 +292,28 @@ static func _skill_candidate(st: BattleState, u: UnitInstance, sid: String, ap: 
 				return {}
 			return _cand({"type": "skill", "actor": u.id, "skill": sid,
 				"args": {"amount": amount}}, 26.0 + float(amount) * 4.0)
-		# 召唤要花全队共享的 1 AP，只有在还有富余行动点时才做——
-		# 否则等于用行动点换一个很快会死的召唤物，自博弈里龙族就是这么输的。
-		"factory_produce", "druid_summon":
-			var summon_id := "self_destruct_raptor" if sid == "factory_produce" else "wolf_spirit"
-			if u.charges < 1 or st.count_units(summon_id, u.owner) >= 3:
+		"factory_produce":
+			# 龙族中央运营：热能工厂攒 ≥2○ 才生产（自爆迅龙范围伤害强），一次产 2 只
+			if u.charges < 2 or st.count_units("self_destruct_raptor", u.owner) >= 3:
 				return {}
-			if u.has_status(UnitInstance.STATUS_BEAST):
-				return {}   # 荒野形态下不可召唤，否则必然被拒
 			if st.empty_neighbours(u.position).is_empty():
 				return {}
-			# 自爆迅龙只有 ❤2 ⚔1，生产它几乎不增加战力；消融实验里单关「生产」
-			# 龙族胜率 3/20 → 14/20。所以只在 AP 充裕（≥3）、且战场上没有近身交战时才做，
-			# 分数压到比一次普通攻击还低，让行动点优先打人。
+			var want := mini(2, u.charges)
+			return _cand({"type": "skill", "actor": u.id, "skill": sid,
+				"args": {"amount": want}}, 22.0)
+		"druid_summon":
+			# 德鲁伊召唤狼灵：优先占中央水晶格，其次在 AP 充裕时补充狼灵
+			if u.charges < 1 or st.count_units("wolf_spirit", u.owner) >= 3:
+				return {}
+			if u.has_status(UnitInstance.STATUS_BEAST):
+				return {}   # 荒野形态下不可召唤
+			if st.empty_neighbours(u.position).is_empty():
+				return {}
+			var crystal := Vector2i.ZERO
+			if HexGrid.distance(u.position, crystal) == 1 and not st.has_unit_at(crystal):
+				# 德鲁伊在水晶旁边：召唤狼灵占中央水晶格（获得能量），优先级压过变熊
+				return _cand({"type": "skill", "actor": u.id, "skill": sid,
+					"args": {"amount": 1, "positions": [[crystal.x, crystal.y]]}}, 60.0)
 			if ap < 3 or _enemies_within(st, u.owner, u.position, 3) > 0:
 				return {}
 			return _cand({"type": "skill", "actor": u.id, "skill": sid,
@@ -335,7 +350,12 @@ static func _skill_candidate(st: BattleState, u: UnitInstance, sid: String, ap: 
 				return {}
 			return _cand({"type": "skill", "actor": u.id, "skill": sid, "args": {}}, 45.0)
 		# 攻击前自我强化：只有这一回合确实能打出去才值得花 AP
-		"gatling_incendiary", "gatling_frost":
+		"gatling_incendiary":
+			# 有充能且能攻击时优先用燃烧弹（增加伤害）
+			if not _has_attack_target(st, u):
+				return {}
+			return _cand({"type": "skill", "actor": u.id, "skill": sid, "args": {}}, 55.0)
+		"gatling_frost":
 			if not _has_attack_target(st, u):
 				return {}
 			return _cand({"type": "skill", "actor": u.id, "skill": sid, "args": {}}, 42.0)
@@ -397,8 +417,12 @@ static func _skill_candidate(st: BattleState, u: UnitInstance, sid: String, ap: 
 			var sw = _best_swap_target(st, u)
 			if sw == null:
 				return {}
+			var sw_score := 30.0 + float(4 - mini(sw.hp, 4)) * 5.0 + (20.0 if sw.is_boss() else 0.0)
+			# 龙族中央运营：把工厂/自己换到中央水晶格，分数压过普通救援
+			if u.unit_id == "space_portal" and (sw.unit_id == "heat_factory" or sw.position == Vector2i.ZERO):
+				sw_score = 60.0
 			return _cand({"type": "skill", "actor": u.id, "skill": sid,
-				"args": {"target": sw.id}}, 30.0 + float(4 - mini(sw.hp, 4)) * 5.0 + (20.0 if sw.is_boss() else 0.0))
+				"args": {"target": sw.id}}, sw_score)
 		"portal_link":
 			if ap < 2:
 				return {}
@@ -627,8 +651,24 @@ static func _best_trample(st: BattleState, u: UnitInstance) -> Dictionary:
 	return best
 
 
-## 空间跃迁的救人对象：血少、贴着敌人、而传送门自己更安全（换过去传送门挡刀）。
+## 空间跃迁的目标：
+## 龙族中央运营（传送门）：优先把传送门/热能工厂换到中央水晶格；
+## 否则退回「救血少贴敌人的友军」。
 static func _best_swap_target(st: BattleState, u: UnitInstance):
+	if u.unit_id == "space_portal" and not disabled_features.has("portal_op"):
+		var crystal := Vector2i.ZERO
+		var factory = _factory_of(st, u.owner)
+		if u.position == crystal:
+			# 传送门已在中央：把工厂换过来（工厂在中央才能持续产仔）
+			if factory != null and factory.position != crystal:
+				return factory
+			return null
+		var on_crystal: UnitInstance = st.get_unit_at(crystal)
+		if on_crystal != null and on_crystal.owner == u.owner and on_crystal.id != u.id:
+			return on_crystal   # 换中央格上的友军，把自己换过去
+		if factory != null and factory.position == crystal:
+			return null   # 工厂已在中央，传送门不用动
+	# 兜底：救血少贴敌人的友军（原有逻辑）
 	var mine := _nearest_enemy_distance(st, u.owner, u.position)
 	var best = null
 	for id in _ids_sorted(st.units.keys()):
@@ -673,33 +713,78 @@ static func _ids_sorted(keys: Array) -> Array:
 
 static func _best_move(game, st: BattleState, ids: Array) -> Dictionary:
 	var ap: int = game.tm.current_action_points()
-	# ① 两步评估：走到某格之后本回合就能开火（移动 + 攻击共 2 AP）。
+	# ① 龙族抢占中央水晶：开局前 3 回合优先（获得能量 → 传送门/工厂运营），之后让位给攻击
+	if st.turn_number <= 3 and not disabled_features.has("crystal"):
+		for uid in ids:
+			var cu: UnitInstance = st.units[uid]
+			if cu.owner == 0 and not cu.is_boss() and not cu.is_building():
+				var cm := _crystal_move(game, st, cu)
+				if not cm.is_empty():
+					return cm["action"]
+	# ② 两步评估：走到某格之后本回合就能开火（移动 + 攻击共 2 AP）。
 	#    打分取「落点上最好的那一击」，略打折；同分偏好离敌人远一点的落点（远程不贴脸）。
-	#    精灵防守单位只在「这一击能打死人」时才出圈（见 _best_move_then_attack）。
 	if ap >= 2 and not disabled_features.has("combo"):
 		var combo := _best_move_then_attack(game, st, ids)
 		if not combo.is_empty():
 			return combo
 	# ② 走位。每个单位给出自己的「收益」，取最大者（必须 > 0 才值得花 1 AP）：
-	#    - 精灵女王：挑能罩住最多友军、又不贴脸的落点（_queen_move）；
-	#    - 精灵防守单位：回到女王的歌声圈里，圈内原地待命（_defender_move）；
-	#    - 其余（龙族全员含主将，或女王已不在场）：往最近敌人靠，
-	#      远程只靠到射程边缘，不必贴脸。
+	#    - 圣武士：前压到中轴、光环覆盖最多前线友军（_paladin_move）；
+	#    - 德鲁伊：抢中央水晶旁边（待在圣武士光环内），就位后召唤狼灵占水晶（_druid_move）；
+	#    - 女王：第 3 回合后站圣武士身后（_queen_move）；
+	#    - 其余精灵：围绕圣武士光环前压（_elf_advance_move）；
+	#    - 机炮雷龙：贴传送门 2 格内吃加速再冲（_gatling_move）；
+	#    - 其余（龙族含主将）：往最近敌人靠 + 抢中央水晶，远程只靠到射程边缘。
 	var best: Dictionary = {}
 	var best_gain := 0.0
 	for uid in ids:
 		var u: UnitInstance = st.units[uid]
 		var cand: Dictionary = {}
-		if _is_queen(u) and not disabled_features.has("formation") and not disabled_features.has("queen"):
+		if _is_paladin(u) and not disabled_features.has("paladin"):
+			cand = _paladin_move(game, st, u)
+		elif _is_druid(u) and not disabled_features.has("druid"):
+			cand = _druid_move(game, st, u)
+		elif _is_queen(u) and not disabled_features.has("queen"):
 			cand = _queen_move(game, st, u)
-		elif _is_elf_defender(st, u):
-			cand = _defender_move(game, st, u)
+		elif _is_elf_unit(u):
+			cand = _elf_advance_move(game, st, u)
+		elif _is_gatling(u) and not disabled_features.has("gatling"):
+			cand = _gatling_move(game, st, u)
 		else:
-			cand = _advance_move(game, st, u)
+			cand = _crystal_move(game, st, u)   # 龙族：中央水晶空时优先抢占（获得能量）
+			if cand.is_empty():
+				cand = _advance_move(game, st, u)
 		if not cand.is_empty() and float(cand["gain"]) > best_gain:
 			best_gain = float(cand["gain"])
 			best = cand["action"]
 	return best
+
+
+## 龙族抢占中央水晶：水晶格空时，非主将/非建筑单位优先走过去占位（回合结束 +1○）。
+static func _crystal_move(game, st: BattleState, u: UnitInstance) -> Dictionary:
+	if disabled_features.has("crystal"):
+		return {}
+	var crystal := Vector2i.ZERO
+	if st.has_unit_at(crystal):
+		return {}   # 水晶已被占
+	if u.is_boss() or u.is_building():
+		return {}   # 主将/建筑不抢水晶
+	var cur := HexGrid.distance(u.position, crystal)
+	if cur <= 0:
+		return {}   # 已在水晶上
+	var best: Dictionary = {}
+	var best_d := cur
+	var cells: Array = game.available_for(u.id)["move"].duplicate()
+	cells.sort_custom(_cell_less)
+	for raw in cells:
+		var c := Vector2i(int(raw[0]), int(raw[1]))
+		var d := HexGrid.distance(c, crystal)
+		if d < best_d:
+			best_d = d
+			best = {"type": "move", "actor": u.id, "to": [c.x, c.y]}
+	if best.is_empty():
+		return {}
+	# 抢水晶收益：距离缩短 + 5 点基础（略优先于普通进攻走位，但不挤掉攻击竞价）
+	return {"action": best, "gain": float(cur - best_d) + 5.0}
 
 
 ## 进攻式走位：往最近敌人靠。返回 {action, gain} 或空字典。
@@ -745,14 +830,13 @@ static func _front_distance(st: BattleState, u: UnitInstance) -> int:
 	return front
 
 
-# ---------------------------------------------------------------- 精灵阵型
+# ---------------------------------------------------------------- 精灵阵型（圣武士锚点）
 
-## 守御之歌 / 鼓舞之歌的作用半径，也是防线半径。
-const QUEEN_RADIUS := 3
-## 推进阵型：最近的敌人离女王超过这个格数时，精灵整队往前压；
-## 不超过则转入原有的「防守反击」（龙族移 2 + 射程 3 = 5，留 1 格余量）。
+## 守护光环 / 加速领域的作用半径。
+const PALADIN_RADIUS := 2
+## 推进阵型：最近的敌人离圣武士超过这个格数时，精灵整队往前压。
 const ADVANCE_HOLD := 6
-## 推进时女王最多允许几名队员暂时掉出歌声圈（他们会在随后的回合里补位）。
+## 推进时圣武士最多允许几名队员暂时掉出光环（他们会在随后回合补位）。
 const ADVANCE_MAX_STRAGGLERS := 2
 
 
@@ -760,22 +844,54 @@ static func _is_queen(u: UnitInstance) -> bool:
 	return u.unit_id == "elf_queen"
 
 
-## 己方的精灵女王；不在场返回 null。
-static func _queen_of(st: BattleState, owner: int):
+static func _is_paladin(u: UnitInstance) -> bool:
+	return u.unit_id == "dark_elf_paladin"
+
+
+static func _is_druid(u: UnitInstance) -> bool:
+	return u.unit_id == "druid"
+
+
+static func _is_prince(u: UnitInstance) -> bool:
+	return u.unit_id == "elf_prince"
+
+
+static func _is_gatling(u: UnitInstance) -> bool:
+	return u.unit_id == "gatling_thunder_dragon"
+
+
+## 己方的圣武士；不在场返回 null。
+static func _paladin_of(st: BattleState, owner: int):
 	for id in _ids_sorted(st.units.keys()):
-		var q: UnitInstance = st.units[id]
-		if q.owner == owner and q.is_alive() and _is_queen(q):
-			return q
+		var p: UnitInstance = st.units[id]
+		if p.owner == owner and p.is_alive() and _is_paladin(p):
+			return p
 	return null
 
 
-## 走防守反击的单位：精灵族、非主将、非建筑，且女王还在场。
-static func _is_elf_defender(st: BattleState, u: UnitInstance) -> bool:
-	if disabled_features.has("formation") or disabled_features.has("defender") or u.is_boss() or u.is_building():
+## 己方的热能工厂；不在场返回 null。
+static func _factory_of(st: BattleState, owner: int):
+	for id in _ids_sorted(st.units.keys()):
+		var f: UnitInstance = st.units[id]
+		if f.owner == owner and f.is_alive() and f.unit_id == "heat_factory":
+			return f
+	return null
+
+
+## 己方的空间传送门；不在场返回 null。
+static func _portal_of(st: BattleState, owner: int):
+	for id in _ids_sorted(st.units.keys()):
+		var g: UnitInstance = st.units[id]
+		if g.owner == owner and g.is_alive() and g.unit_id == "space_portal":
+			return g
+	return null
+
+
+## 其余精灵生命单位：精灵族、非主将、非建筑、非圣武士/德鲁伊（游侠/王子/树人/法师/狼灵）。
+static func _is_elf_unit(u: UnitInstance) -> bool:
+	if disabled_features.has("elf_anchor") or u.is_boss() or u.is_building() or _is_paladin(u) or _is_druid(u):
 		return false
-	if str(UnitData.get_unit(u.unit_id).get("race", "")) != UnitData.RACE_ELF:
-		return false
-	return _queen_of(st, u.owner) != null
+	return str(UnitData.get_unit(u.unit_id).get("race", "")) == UnitData.RACE_ELF
 
 
 static func _adjacent_enemy_count(st: BattleState, owner: int, pos: Vector2i) -> int:
@@ -787,135 +903,228 @@ static func _adjacent_enemy_count(st: BattleState, owner: int, pos: Vector2i) ->
 	return n
 
 
-## 女王落在 c 时，歌声圈里能罩住的友军数（不含她自己）。
-static func _queen_cover(st: BattleState, q: UnitInstance, c: Vector2i) -> int:
+## 圣武士在 c 时，光环（2 格）内能罩住的友军数（不含自己）。
+static func _paladin_cover(st: BattleState, p: UnitInstance, c: Vector2i) -> int:
 	var n := 0
 	for id in _ids_sorted(st.units.keys()):
 		var t: UnitInstance = st.units[id]
-		if t.owner == q.owner and t.id != q.id and t.is_alive() \
-				and HexGrid.distance(c, t.position) <= QUEEN_RADIUS:
+		if t.owner == p.owner and t.id != p.id and t.is_alive() \
+				and HexGrid.distance(c, t.position) <= PALADIN_RADIUS:
 			n += 1
 	return n
 
 
-## 女王落点评分：罩住的友军 ×10，相邻敌人 ×-20。
-static func _queen_cell_score(st: BattleState, q: UnitInstance, c: Vector2i) -> float:
-	return float(_queen_cover(st, q, c)) * 10.0 - float(_adjacent_enemy_count(st, q.owner, c)) * 20.0
+## 圣武士落点评分：罩住的友军 ×10，相邻敌人 ×-20。
+static func _paladin_cell_score(st: BattleState, p: UnitInstance, c: Vector2i) -> float:
+	return float(_paladin_cover(st, p, c)) * 10.0 - float(_adjacent_enemy_count(st, p.owner, c)) * 20.0
 
 
-## 女王走位：只有找到「严格更好」的落点才动（停留也是一种选择）。收益 = 分差 / 10。
-static func _queen_move(game, st: BattleState, q: UnitInstance) -> Dictionary:
-	if not _formation_engaged(st, q):
-		var adv := _queen_advance(game, st, q)
+## 圣武士走位：前压到中轴，光环覆盖最多前线友军。收益 = 分差 / 10。
+static func _paladin_move(game, st: BattleState, p: UnitInstance) -> Dictionary:
+	if not _paladin_engaged(st, p):
+		var adv := _paladin_advance(game, st, p)
 		if not adv.is_empty():
 			return adv
-	var cur := _queen_cell_score(st, q, q.position)
+	var cur := _paladin_cell_score(st, p, p.position)
 	var best: Dictionary = {}
-	# 提升不足 1 个友军的收益不值得动：否则队员一调整位置，她就在两格之间来回踱步
+	# 提升不足 1 个友军的收益不值得动：否则队员一调整位置，他就在两格之间来回踱步
 	var best_score := cur + 9.0
-	var cells: Array = game.available_for(q.id)["move"].duplicate()
+	var cells: Array = game.available_for(p.id)["move"].duplicate()
 	cells.sort_custom(_cell_less)
 	for raw in cells:
 		var c := Vector2i(int(raw[0]), int(raw[1]))
-		var sc := _queen_cell_score(st, q, c)
+		var sc := _paladin_cell_score(st, p, c)
 		if sc > best_score:
 			best_score = sc
-			best = {"type": "move", "actor": q.id, "to": [c.x, c.y]}
+			best = {"type": "move", "actor": p.id, "to": [c.x, c.y]}
 	if best.is_empty():
 		return {}
 	return {"action": best, "gain": (best_score - cur) / 10.0}
 
 
-## 防守单位走位：已在女王圈内就原地待命；圈外则往女王靠，
-## 落点优先「进圈」、其次相邻敌人少、再次离女王近。收益 = 距离缩短的格数。
-static func _defender_move(game, st: BattleState, u: UnitInstance) -> Dictionary:
-	var q = _queen_of(st, u.owner)
-	if q == null:
-		return _advance_move(game, st, u)
-	var cur := HexGrid.distance(u.position, q.position)
-	if cur <= QUEEN_RADIUS:
-		if _formation_engaged(st, q):
-			return {}   # 敌人已逼近：圈内原地待命，等对方送上门
-		return _defender_advance(game, st, u, q)
-	var best: Dictionary = {}
-	var best_key := [-1, 0, 0]   # [是否进圈, -相邻敌人, -到女王距离]
-	var cells: Array = game.available_for(u.id)["move"].duplicate()
-	cells.sort_custom(_cell_less)
-	for raw in cells:
-		var c := Vector2i(int(raw[0]), int(raw[1]))
-		var d := HexGrid.distance(c, q.position)
-		if d >= cur:
-			continue   # 必须严格靠近女王
-		var key := [1 if d <= QUEEN_RADIUS else 0, -_adjacent_enemy_count(st, u.owner, c), -d]
-		if best.is_empty() or _key_greater(key, best_key):
-			best_key = key
-			best = {"type": "move", "actor": u.id, "to": [c.x, c.y]}
-	if best.is_empty():
-		return {}
-	var after := -int(best_key[2])
-	# 离女王越远越优先补位：同收益时若只按 id 排序，高 id 的单位会一直抢不到行动点
-	return {"action": best, "gain": float(cur - after) + float(cur) * 0.01}
+## 敌人是否已逼近（最近敌人离圣武士 ≤ ADVANCE_HOLD）。
+static func _paladin_engaged(st: BattleState, p: UnitInstance) -> bool:
+	return _nearest_enemy_distance(st, p.owner, p.position) <= ADVANCE_HOLD
 
 
-## 敌人是否已经逼近到需要转入防守反击（最近敌人离女王 ≤ ADVANCE_HOLD）。
-static func _formation_engaged(st: BattleState, q: UnitInstance) -> bool:
-	return _nearest_enemy_distance(st, q.owner, q.position) <= ADVANCE_HOLD
-
-
-## 推进时女王的落点：在不丢队的前提下尽量靠近敌人。
-## 「不丢队」= 落点歌声圈里的友军数 ≥ 友军总数 - ADVANCE_MAX_STRAGGLERS，且不贴脸。
-## 收益 = 与最近敌人距离缩短的格数；没有严格更近的落点就返回空（原地等队员补位）。
-static func _queen_advance(game, st: BattleState, q: UnitInstance) -> Dictionary:
+## 推进时圣武士的落点：不丢队（光环覆盖 ≥ 友军总数 - 2）+ 不贴脸 + 靠近敌人。
+static func _paladin_advance(game, st: BattleState, p: UnitInstance) -> Dictionary:
 	var allies := 0
 	for id in _ids_sorted(st.units.keys()):
 		var t: UnitInstance = st.units[id]
-		if t.owner == q.owner and t.id != q.id and t.is_alive():
+		if t.owner == p.owner and t.id != p.id and t.is_alive():
 			allies += 1
 	var need := maxi(allies - ADVANCE_MAX_STRAGGLERS, 0)
-	var cur := _nearest_enemy_distance(st, q.owner, q.position)
+	var cur := _nearest_enemy_distance(st, p.owner, p.position)
 	var best: Dictionary = {}
 	var best_d := cur
-	var cells: Array = game.available_for(q.id)["move"].duplicate()
+	var cells: Array = game.available_for(p.id)["move"].duplicate()
 	cells.sort_custom(_cell_less)
 	for raw in cells:
 		var c := Vector2i(int(raw[0]), int(raw[1]))
-		var nd := _nearest_enemy_distance(st, q.owner, c)
+		var nd := _nearest_enemy_distance(st, p.owner, c)
 		if nd >= best_d or nd <= ADVANCE_HOLD - 2:
 			continue   # 必须严格更近，且推进阶段不冲进交战距离
-		if _adjacent_enemy_count(st, q.owner, c) > 0 or _queen_cover(st, q, c) < need:
+		if _adjacent_enemy_count(st, p.owner, c) > 0 or _paladin_cover(st, p, c) < need:
 			continue
 		best_d = nd
-		best = {"type": "move", "actor": q.id, "to": [c.x, c.y]}
+		best = {"type": "move", "actor": p.id, "to": [c.x, c.y]}
 	if best.is_empty():
 		return {}
 	return {"action": best, "gain": float(cur - best_d)}
 
 
-## 推进时的队员走位：只在女王歌声圈内向前贴近敌人（不出圈、不主动进入近战）。
-## 远程单位仍遵守站桩距离（_standoff），不会冲到坦克前面去。
-static func _defender_advance(game, st: BattleState, u: UnitInstance, q: UnitInstance) -> Dictionary:
-	var cur := _nearest_enemy_distance(st, u.owner, u.position)
-	var stand := _standoff(st, u)
-	if cur <= stand:
+## 德鲁伊走位：往中央水晶旁边（距离 ≤1）靠，优先待在圣武士光环内；就位后等召唤狼灵占水晶。
+static func _druid_move(game, st: BattleState, u: UnitInstance) -> Dictionary:
+	var crystal := Vector2i.ZERO
+	var p = _paladin_of(st, u.owner)
+	var cur := HexGrid.distance(u.position, crystal)
+	if cur <= 1:
+		return {}   # 已在水晶旁边：原地待命，等召唤狼灵占水晶
+	var best: Dictionary = {}
+	var best_d := cur
+	var best_in_aura := false
+	var cells: Array = game.available_for(u.id)["move"].duplicate()
+	cells.sort_custom(_cell_less)
+	for raw in cells:
+		var c := Vector2i(int(raw[0]), int(raw[1]))
+		var d := HexGrid.distance(c, crystal)
+		if d >= cur:
+			continue   # 必须严格靠近水晶
+		var in_aura := p != null and HexGrid.distance(c, p.position) <= PALADIN_RADIUS
+		# 优先更近水晶；距离相同时优先待在光环内（有光环保护不易死）
+		if d < best_d or (d == best_d and in_aura and not best_in_aura):
+			best_d = d
+			best_in_aura = in_aura
+			best = {"type": "move", "actor": u.id, "to": [c.x, c.y]}
+	if best.is_empty():
 		return {}
+	return {"action": best, "gain": float(cur - best_d)}
+
+
+## 女王走位：第 3 回合后站圣武士身后（远离敌人方向）。
+static func _queen_move(game, st: BattleState, u: UnitInstance) -> Dictionary:
+	var p = _paladin_of(st, u.owner)
+	if p == null:
+		return _advance_move(game, st, u)
+	if st.turn_number <= 2:
+		return {}   # 前 2 回合待命
+	var away := _away_from_enemies(st, u.owner, p.position)
+	var best: Dictionary = {}
+	var best_key := [0, 0]   # [是否圣武士身后, -离圣武士距离]
+	var cells: Array = game.available_for(u.id)["move"].duplicate()
+	cells.sort_custom(_cell_less)
+	for raw in cells:
+		var c := Vector2i(int(raw[0]), int(raw[1]))
+		var behind := 1 if (away != Vector2i.ZERO and c == p.position + away) else 0
+		var key := [behind, -HexGrid.distance(c, p.position)]
+		if best.is_empty() or _key_greater(key, best_key):
+			best_key = key
+			best = {"type": "move", "actor": u.id, "to": [c.x, c.y]}
+	if best.is_empty():
+		return {}
+	return {"action": best, "gain": 1.0}
+
+
+## 其余精灵生命单位走位：围绕圣武士光环前压（王子前 2 回合待命）。
+static func _elf_advance_move(game, st: BattleState, u: UnitInstance) -> Dictionary:
+	if _is_prince(u) and st.turn_number <= 2:
+		return {}   # 王子前 2 回合待命，之后随圣武士前压
+	var p = _paladin_of(st, u.owner)
+	if p == null:
+		return _advance_move(game, st, u)
+	var cur := HexGrid.distance(u.position, p.position)
+	if cur > PALADIN_RADIUS:
+		return _move_towards(game, st, u, p.position)   # 出圈回圈
+	# 在光环内：前压，落点保持光环内 + 不主动进近战（远程站桩）
+	var stand := _standoff(st, u)
+	var nearest := _nearest_enemy_distance(st, u.owner, u.position)
+	if nearest <= stand:
+		return {}   # 已到位
 	var best: Dictionary = {}
 	var best_gain := 0
 	var cells: Array = game.available_for(u.id)["move"].duplicate()
 	cells.sort_custom(_cell_less)
 	for raw in cells:
 		var c := Vector2i(int(raw[0]), int(raw[1]))
-		if HexGrid.distance(c, q.position) > QUEEN_RADIUS:
+		if HexGrid.distance(c, p.position) > PALADIN_RADIUS:
 			continue
 		if _adjacent_enemy_count(st, u.owner, c) > 0:
 			continue
 		var nd := _nearest_enemy_distance(st, u.owner, c)
-		var gain: int = maxi(cur - stand, 0) - maxi(nd - stand, 0)
+		var gain: int = maxi(nearest - stand, 0) - maxi(nd - stand, 0)
 		if gain > best_gain:
 			best_gain = gain
 			best = {"type": "move", "actor": u.id, "to": [c.x, c.y]}
 	if best.is_empty():
 		return {}
 	return {"action": best, "gain": float(best_gain)}
+
+
+## 机炮雷龙走位：落点尽量在传送门 2 格内（吃加速领域），其次前压。
+static func _gatling_move(game, st: BattleState, u: UnitInstance) -> Dictionary:
+	var portal = _portal_of(st, u.owner)
+	if portal == null:
+		return _advance_move(game, st, u)
+	var cur := _nearest_enemy_distance(st, u.owner, u.position)
+	var stand := _standoff(st, u)
+	if cur <= stand:
+		return {}   # 已到位
+	var best: Dictionary = {}
+	var best_key := [0, cur]   # [是否传送门 2 格内, -离最近敌人距离]
+	var cells: Array = game.available_for(u.id)["move"].duplicate()
+	cells.sort_custom(_cell_less)
+	for raw in cells:
+		var c := Vector2i(int(raw[0]), int(raw[1]))
+		var near_portal := 1 if HexGrid.distance(c, portal.position) <= 2 else 0
+		var nd := _nearest_enemy_distance(st, u.owner, c)
+		var key := [near_portal, -nd]
+		if best.is_empty() or _key_greater(key, best_key):
+			best_key = key
+			best = {"type": "move", "actor": u.id, "to": [c.x, c.y]}
+	if best.is_empty():
+		return {}
+	var gain: int = cur - (-int(best_key[1]))
+	if gain <= 0:
+		return {}
+	return {"action": best, "gain": float(gain)}
+
+
+## 往目标点靠近（移动范围内选离 target 最近的落点）。返回 {action, gain} 或 {}。
+static func _move_towards(game, st: BattleState, u: UnitInstance, target: Vector2i) -> Dictionary:
+	var cur := HexGrid.distance(u.position, target)
+	var best: Dictionary = {}
+	var best_d := cur
+	var cells: Array = game.available_for(u.id)["move"].duplicate()
+	cells.sort_custom(_cell_less)
+	for raw in cells:
+		var c := Vector2i(int(raw[0]), int(raw[1]))
+		var d := HexGrid.distance(c, target)
+		if d < best_d:
+			best_d = d
+			best = {"type": "move", "actor": u.id, "to": [c.x, c.y]}
+	if best.is_empty():
+		return {}
+	return {"action": best, "gain": float(cur - best_d)}
+
+
+## 从 pos 出发「远离最近敌人」的方向（单位向量）；无敌人返回 ZERO。
+static func _away_from_enemies(st: BattleState, owner: int, pos: Vector2i) -> Vector2i:
+	var ids: Array = st.units.keys()
+	ids.sort()
+	var nearest := Vector2i.ZERO
+	var best_d := 1 << 20
+	for id in ids:
+		var e: UnitInstance = st.units[id]
+		if e.owner == owner or not e.is_alive():
+			continue
+		var d := HexGrid.distance(pos, e.position)
+		if d < best_d:
+			best_d = d
+			nearest = e.position
+	if best_d == 1 << 20:
+		return Vector2i.ZERO
+	return _dir_towards(nearest, pos)   # 从敌人指向 pos = 远离敌人
 
 
 static func _key_greater(a: Array, b: Array) -> bool:
@@ -944,7 +1153,11 @@ static func _best_move_then_attack(game, st: BattleState, ids: Array) -> Diction
 		var u: UnitInstance = st.units[uid]
 		if u.has_moved or u.is_building() or not game.can_attack(u):
 			continue
-		var defender := _is_elf_defender(st, u)
+		# 精灵单位「走一步开火」也要待在圣武士光环内（不脱队）
+		var elf_anchor := _is_elf_unit(u)
+		var paladin = null
+		if elf_anchor:
+			paladin = _paladin_of(st, u.owner)
 		# 现在就能打的单位不走位：直接开火更省行动点（上层已优先处理）
 		if not game.available_for(uid)["attack"].is_empty():
 			continue
@@ -962,8 +1175,8 @@ static func _best_move_then_attack(game, st: BattleState, ids: Array) -> Diction
 				var t: UnitInstance = st.get_unit_at(cell)
 				if t != null:
 					top = maxf(top, _attack_score(u, t, st))
-			# 防守反击：精灵单位只为「打死人」出圈，普通一击不值得打穿防线
-			if defender and top < KILL_BONUS:
+			# 精灵单位「走一步开火」不脱离圣武士光环
+			if elf_anchor and paladin != null and HexGrid.distance(c, paladin.position) > PALADIN_RADIUS:
 				continue
 			var sc := top * 0.85 + float(_nearest_enemy_distance(st, u.owner, c)) * 0.1
 			if sc > best_score:

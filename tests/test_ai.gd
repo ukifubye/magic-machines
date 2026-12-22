@@ -231,122 +231,89 @@ func _slots(seat: int) -> Array:
 	return out
 
 
-## 种族阵型（v4）：精灵以女王的 3 格圈为防线、龙族进攻（含主将）、同种子仍然确定。
+## 种族阵型（v5）：精灵以圣武士光环为锚点主动前压 + 德鲁伊抢中央水晶、龙族进攻（含主将）、同种子确定。
 func _formation() -> void:
 	BattleAI.disabled_features = {}
 	var g = _mk(23)
 	_end_turn(g, 0)                      # 轮到精灵
 	var st: BattleState = g.state
-	var queen = _find_unit(st, 1, "elf_queen")
+	var paladin = _find_unit(st, 1, "dark_elf_paladin")
+	var druid = _find_unit(st, 1, "druid")
 	var dboss = _find_unit(st, 0, "mechanical_dragon_lord")
-	_ok(queen != null and dboss != null, "找到双方主将")
-	if queen == null or dboss == null:
+	_ok(paladin != null and druid != null and dboss != null, "找到圣武士/德鲁伊/龙王")
+	if paladin == null or druid == null or dboss == null:
 		return
-	# 挑一个精灵普通单位当「防守者」
-	var defender = null
+	# 挑一个精灵普通单位当「队员」（优先游侠，避开王子的前 2 回合待命）
+	var member = null
 	var ids: Array = st.units.keys()
 	ids.sort()
-	for id in ids:
-		var u = st.units[id]
-		if u.owner == 1 and not u.is_boss() and not u.is_building():
-			defender = u
-			break
-	_ok(defender != null, "找到精灵防守单位")
-	if defender == null:
+	member = _find_unit(st, 1, "wood_elf_ranger")
+	if member == null:
+		for id in ids:
+			var u = st.units[id]
+			if u.owner == 1 and not u.is_boss() and not u.is_building() \
+					and u.id != druid.id and u.id != paladin.id and u.unit_id != "elf_prince":
+				member = u
+				break
+	_ok(member != null, "找到精灵普通队员")
+	if member == null:
 		return
 
-	# ① 谁走防守反击
-	_ok(BattleAI._is_elf_defender(st, defender), "精灵普通单位走防守阵型")
-	_ok(not BattleAI._is_elf_defender(st, queen), "女王不是普通防守者")
-	_ok(not BattleAI._is_elf_defender(st, dboss), "龙族主将不是防守者")
-	BattleAI.disabled_features = {"formation": true}
-	_ok(not BattleAI._is_elf_defender(st, defender), "关闭 formation 后回到旧逻辑")
+	# ① 谁走圣武士锚点
+	_ok(BattleAI._is_paladin(paladin), "圣武士是锚点")
+	_ok(BattleAI._is_druid(druid), "德鲁伊走抢水晶")
+	_ok(BattleAI._is_elf_unit(member), "精灵普通队员围绕圣武士")
+	_ok(not BattleAI._is_elf_unit(paladin), "圣武士不是普通队员")
+	_ok(not BattleAI._is_elf_unit(dboss), "龙族不是精灵单位")
+	BattleAI.disabled_features = {"elf_anchor": true}
+	_ok(not BattleAI._is_elf_unit(member), "关闭 elf_anchor 后队员走旧逻辑")
 	BattleAI.disabled_features = {}
 
-	# ② 清场：只留双方主将 + 防守者，便于单独验证走位
+	# ② 清场：只留圣武士 + 德鲁伊 + 队员 + 龙王，便于单独验证走位
 	for id in ids:
 		var u = st.units[id]
-		if u.id != queen.id and u.id != dboss.id and u.id != defender.id:
+		if u.id != paladin.id and u.id != druid.id and u.id != dboss.id and u.id != member.id:
 			st.remove_unit(u.id)
 
-	# 防守者被丢在圈外很远的地方（离龙王也远，打不到任何人）
+	# ③ 德鲁伊抢中央水晶：丢到远处后，走位严格靠近水晶
+	var crystal := Vector2i.ZERO
 	var far = null
 	for q in range(-5, 6):
 		for r in range(-5, 6):
 			var c := Vector2i(q, r)
-			if HexGrid.is_in_radius(c) and not st.has_unit_at(c) \
-					and HexGrid.distance(c, queen.position) >= 6 and HexGrid.distance(c, dboss.position) >= 6:
+			if HexGrid.is_in_radius(c) and not st.has_unit_at(c) and HexGrid.distance(c, crystal) >= 4:
 				far = c
-	_ok(far != null, "找到离女王和龙王都远的格子")
-	if far == null:
-		return
-	st.move_unit(defender.id, far)
-	var before := HexGrid.distance(defender.position, queen.position)
-	var mv: Dictionary = BattleAI._defender_move(g, st, defender)
-	_ok(not mv.is_empty(), "圈外的防守者会走位")
-	if not mv.is_empty():
-		var to := Vector2i(int(mv["action"]["to"][0]), int(mv["action"]["to"][1]))
-		_ok(HexGrid.distance(to, queen.position) < before, "防守者走位是缩短到女王的距离")
-	# 已在圈内：原地待命
-	var inside = null
-	for c in HexGrid.cells_within(queen.position, BattleAI.QUEEN_RADIUS):
-		if c != queen.position and HexGrid.is_in_radius(c) and not st.has_unit_at(c):
-			inside = c
-			break
-	_ok(inside != null, "女王圈里有空格")
-	var engaged_cell = _cell_at_distance(st, queen.position, BattleAI.ADVANCE_HOLD)
-	_ok(engaged_cell != null, "找到离女王恰为交战距离的格子")
-	if inside != null and engaged_cell != null:
-		st.move_unit(defender.id, inside)
-		# 敌人还远（未交战）：圈内的防守者向前贴近，但不出圈、不进近战
-		_ok(not BattleAI._formation_engaged(st, queen), "敌人远时未交战")
-		var adv: Dictionary = BattleAI._defender_move(g, st, defender)
-		if not adv.is_empty():
-			var ato := Vector2i(int(adv["action"]["to"][0]), int(adv["action"]["to"][1]))
-			_ok(HexGrid.distance(ato, queen.position) <= BattleAI.QUEEN_RADIUS, "推进的队员不出女王圈")
-			_ok(BattleAI._nearest_enemy_distance(st, 1, ato) < BattleAI._nearest_enemy_distance(st, 1, inside),
-				"推进的队员比原位更靠近敌人")
-		# 敌人逼近到交战距离：圈内的防守者原地待命
-		var saved_boss: Vector2i = dboss.position
-		st.move_unit(dboss.id, engaged_cell)
-		_ok(BattleAI._formation_engaged(st, queen), "敌人进入交战距离")
-		_ok(BattleAI._defender_move(g, st, defender).is_empty(), "交战时圈内的防守者原地待命")
-		st.move_unit(dboss.id, saved_boss)
+	_ok(far != null, "找到离水晶远的格子")
+	if far != null:
+		st.move_unit(druid.id, far)
+		var before := HexGrid.distance(druid.position, crystal)
+		var dm: Dictionary = BattleAI._druid_move(g, st, druid)
+		_ok(not dm.is_empty(), "德鲁伊会向水晶走位")
+		if not dm.is_empty():
+			var to := Vector2i(int(dm["action"]["to"][0]), int(dm["action"]["to"][1]))
+			_ok(HexGrid.distance(to, crystal) < before, "德鲁伊走位严格靠近水晶")
+		# 摆到水晶旁边：德鲁伊就位后原地待命（等召唤狼灵占水晶）
+		var beside = _cell_at_distance(st, crystal, 1)
+		if beside != null:
+			st.move_unit(druid.id, beside)
+			_ok(BattleAI._druid_move(g, st, druid).is_empty(), "德鲁伊在水晶旁原地待命（等召唤狼灵）")
 
-	# ③ 女王带队（交战时）：落点罩住的友军只会更多，且最终停下
-	st.move_unit(dboss.id, engaged_cell)
-	st.move_unit(defender.id, far)
-	var guard := 0
-	while guard < 8:
-		guard += 1
-		var qm: Dictionary = BattleAI._queen_move(g, st, queen)
-		if qm.is_empty():
-			break
-		var cur_score: float = BattleAI._queen_cell_score(st, queen, queen.position)
-		var to := Vector2i(int(qm["action"]["to"][0]), int(qm["action"]["to"][1]))
-		_ok(BattleAI._queen_cell_score(st, queen, to) > cur_score, "女王只走向严格更好的落点")
-		st.move_unit(queen.id, to)
-	_ok(guard < 8, "女王走位会收敛（不来回横跳）")
-
-	# ④ 反击只为击杀：敌人要走一步才打得到时，普通一击不出圈，能打死才出圈
-	st.move_unit(defender.id, queen.position + Vector2i(1, 0) if not st.has_unit_at(queen.position + Vector2i(1, 0)) else inside)
-	var reach := 1
-	if str(UnitData.get_unit(defender.unit_id).get("attack_type", "melee")) == UnitData.ATTACK_RANGED:
-		reach = Stats.effective_range(defender, st)
-	var foe_cell = null
-	for c in HexGrid.cells_within(defender.position, reach + 1):
-		if HexGrid.is_in_radius(c) and not st.has_unit_at(c) and HexGrid.distance(c, defender.position) == reach + 1:
-			foe_cell = c
-			break
-	_ok(foe_cell != null, "找到「要走一步才打得到」的格子")
-	if foe_cell != null:
-		st.move_unit(dboss.id, foe_cell)
-		dboss.hp = dboss.max_hp()
-		var sortie: Dictionary = BattleAI._best_move_then_attack(g, st, [defender.id])
-		_ok(sortie.is_empty(), "打不死人就不出圈")
-		dboss.hp = 1
-		sortie = BattleAI._best_move_then_attack(g, st, [defender.id])
-		_ok(not sortie.is_empty(), "能一击必杀就出圈")
+	# ④ 队员围绕圣武士：丢出光环外会回圈
+	var far2 = null
+	for q in range(-5, 6):
+		for r in range(-5, 6):
+			var c := Vector2i(q, r)
+			if HexGrid.is_in_radius(c) and not st.has_unit_at(c) and HexGrid.distance(c, paladin.position) >= 4:
+				far2 = c
+	_ok(far2 != null, "找到离圣武士远的格子")
+	if far2 != null:
+		st.move_unit(member.id, far2)
+		var mb := HexGrid.distance(member.position, paladin.position)
+		var em: Dictionary = BattleAI._elf_advance_move(g, st, member)
+		_ok(not em.is_empty(), "出圈的队员会走位")
+		if not em.is_empty():
+			var eto := Vector2i(int(em["action"]["to"][0]), int(em["action"]["to"][1]))
+			_ok(HexGrid.distance(eto, paladin.position) < mb, "队员走位向圣武士靠拢")
 
 	# ⑤ 龙族主将不再原地待命；有护卫时不冲在最前面
 	var g2 = _mk(29)
@@ -383,24 +350,17 @@ func _formation() -> void:
 	BattleAI.play_turn(a2)
 	_ok(a1.to_json() == a2.to_json(), "阵型改造后两回合快照仍然确定")
 
-	# ⑦ 推进阵型：对手一动不动时，精灵整队前压，直到进入交战距离为止
+	# ⑦ 推进阵型：对手一动不动时，精灵圣武士带队前压，直到进入交战距离为止
 	var g3 = _mk(5)
 	var st3: BattleState = g3.state
-	var q3 = _find_unit(st3, 1, "elf_queen")
-	var start_gap := BattleAI._nearest_enemy_distance(st3, 1, q3.position)
-	var moved_cells := 0
+	var p3 = _find_unit(st3, 1, "dark_elf_paladin")
+	var start_gap := BattleAI._nearest_enemy_distance(st3, 1, p3.position)
 	for i in 8:
 		_end_turn(g3, 0)
 		BattleAI.play_turn(g3)
-	var end_gap := BattleAI._nearest_enemy_distance(st3, 1, q3.position)
+	var end_gap := BattleAI._nearest_enemy_distance(st3, 1, p3.position)
 	_ok(start_gap > BattleAI.ADVANCE_HOLD, "开局双方不在交战距离（%d）" % start_gap)
-	_ok(end_gap < start_gap, "对手不动时女王带队前压（%d → %d）" % [start_gap, end_gap])
-	var lagging := 0
-	for id in st3.units.keys():
-		var u = st3.units[id]
-		if u.owner == 1 and u.id != q3.id and u.is_alive() and HexGrid.distance(u.position, q3.position) > 4:
-			lagging += 1
-	_ok(lagging <= 1, "推进后基本没有掉队的单位（掉队 %d）" % lagging)
+	_ok(end_gap < start_gap, "对手不动时圣武士带队前压（%d → %d）" % [start_gap, end_gap])
 
 
 ## 棋盘内、无单位、与 center 恰好相距 d 的格子（按 q, r 排序取第一个）；没有则 null。
