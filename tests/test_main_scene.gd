@@ -92,6 +92,21 @@ func _run() -> void:
 	_ok(main._start_button.visible == false, "「开始战斗」按钮已隐藏")
 	_ok(main._tiles[main._deploy_slots[0]].material_override == main._mat_default,
 		"布阵阶段的格子高亮在开战后清掉")
+	# ⑧-0 初始镜头（参考截图定版）：进入战斗 = 己方主将身后正对敌方主将，主将→主将对角线是画面中轴
+	var rig = main._rig
+	_ok(is_equal_approx(rig.YAW_DEFAULT, 30.0) and is_equal_approx(rig.pitch_desired, rig.PITCH_DEG)
+		and is_equal_approx(rig.dist_desired, rig.DIST_DEFAULT) and rig.target_desired.is_equal_approx(rig.TARGET_DEFAULT),
+		"开战后镜头回到初始位（yaw 30° / 俯角 30.5° / 距离 17.9 / 目标点 2.80,0,3.08）")
+	_ok(is_equal_approx(rig.yaw_desired, 30.0) and absf(rig.pitch_desired - 30.5) < 0.01 \
+		and absf(rig.dist_desired - 17.9) < 0.01, "初始镜头数值：yaw 30°、俯角 30.5°、距离 17.9")
+	# 主将→主将 的对角线方向：world 里 boss0(0,5)→boss1(0,-5) 的向量是 (−0.5, 0, −0.866) = yaw 30° 的镜头前向
+	var fwd := Vector3(-sin(deg_to_rad(rig.yaw_desired)), 0.0, -cos(deg_to_rad(rig.yaw_desired)))
+	_ok(fwd.distance_to(Vector3(-0.5, 0.0, -0.8660254)) < 0.001, "yaw 30° 的镜头前向正对主将→主将方向（对角线 = 画面中轴）")
+	# 反向座位：seat 1 是对向（yaw +180°）
+	main._orient_camera_for_seat(1)
+	_ok(absf(rig.yaw_desired - (-150.0)) < 0.001 and absf(rig.yaw - (-150.0)) < 0.001, "seat 1 镜头转到对向（yaw -150°）")
+	main._orient_camera_for_seat(0)
+	_ok(is_equal_approx(rig.yaw_desired, 30.0), "seat 0 镜头回默认（yaw 30°）")
 	if main._game == null:
 		_report()
 		return

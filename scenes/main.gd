@@ -387,13 +387,13 @@ func _load_cjk_font() -> Font:
 # ---------------------------------------------------------------- 开局
 
 ## 重开 = 回到布阵阶段。旧对局直接丢弃，没有"接手残局"的路径。
-## 相机朝向：让本地玩家从「己方棋子身后」看向对手（对手在远端）。
-## seat 0（北侧主将）= yaw 0；seat 1（南侧主将）= yaw 180。
+## 相机朝向：让本地玩家从「己方棋子身后」正对对手（对手在远端），主将→主将 的对角线是画面中轴。
+## seat 0（主将 (0,5) 一侧）= yaw YAW_DEFAULT（30°）；seat 1（对向） = yaw +180°（wrap 后 -150°）。
 func _orient_camera_for_seat(seat: int) -> void:
 	_rig.reset()
 	if seat == 1:
-		_rig.yaw = 180.0
-		_rig.yaw_desired = 180.0
+		_rig.yaw = wrapf(CameraRig.YAW_DEFAULT + 180.0, -180.0, 180.0)
+		_rig.yaw_desired = _rig.yaw
 		_rig.apply()
 
 
@@ -495,6 +495,7 @@ func _begin_battle() -> void:
 	_fx.play_music("battle")
 	_log_history.clear()     # 布阵阶段的操作提示到此为止，战斗日志从「战斗开始」写起
 	_log("战斗开始（种子 %06d）。" % _seed)
+	_orient_camera_for_seat(0)   # 每次进入战斗：镜头回到初始位（己方主将身后正对敌方主将）
 
 
 ## 热座：切换布阵玩家（seat 0=玩家1，1=玩家2），重建该玩家的阵容与部署位。
@@ -3107,7 +3108,8 @@ func _start_tutorial() -> void:
 	_hud_root.visible = true
 	_save_slot = ""
 	_undo_stack.clear()
-	_rig.reset()
+	# 教程小棋盘（r=2，半径约 4.5 世界单位）：标准局默认镜头 18.75 太远 → 对准棋盘中心拉近，朝向沿用默认 yaw
+	_rig.snap_to(Vector3(0.0, 0.0, 0.0), 9.5)
 	_reset_input_state()
 	_set_status_tip("", -1, Vector2.ZERO)
 	_seed = _new_seed()
