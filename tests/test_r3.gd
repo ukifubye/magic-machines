@@ -1140,16 +1140,23 @@ func _test_unyielding() -> void:
 	Rules.deal_damage(st, lord, 5, 1)
 	_eq(lord.hp, 2, "新回合恢复 1 点上限")
 
-	# 吸收阵亡生命单位的 △/★
+	# 吸收阵亡生命单位的 △/★：仅在「进入不屈（hp<3）」后生效
 	var st2 := _mk_bare()
 	var lord2: UnitInstance = st2.units[st2.spawn_unit("mechanical_dragon_lord", 0, Vector2i(0, 0))]
 	st2.spawn_unit("elf_queen", 1, Vector2i(0, -5))
 	var sword: int = st2.spawn_unit("sword_armor_dragon", 0, Vector2i(1, 0))
 	var portal: int = st2.spawn_unit("space_portal", 0, Vector2i(2, 0))
+	# hp=5 未进不屈：阵亡单位不被吸收，但记录待补吸收
 	Rules.on_unit_death(st2, sword, 1)
-	_ok(lord2.absorbed_units.has("sword_armor_dragon"), "吸收阵亡的生命单位")
+	_ok(not lord2.absorbed_units.has("sword_armor_dragon"), "未进不屈（hp=5）不吸收阵亡单位")
+	_ok(st2.fallen_units.size() == 1, "阵亡单位已记录待补吸收")
+	# 进入不屈（hp<3）：补吸收之前阵亡的生命单位
+	Rules.deal_damage(st2, lord2, 3, 1)
+	_ok(lord2.has_status(UnitInstance.STATUS_UNYIELDING), "进入不屈")
+	_ok(lord2.absorbed_units.has("sword_armor_dragon"), "进入不屈后补吸收之前阵亡的生命单位")
 	_ok(Skills.instance_skills(lord2).has("sword_guard"), "获得其 ★技能")
 	_ok(lord2.has_trait(UnitData.TRAIT_UNSTOPPABLE), "获得其 △特性")
+	# 建筑不吸收（进不屈后阵亡的建筑也不吸收）
 	Rules.on_unit_death(st2, portal, 1)
 	_ok(not lord2.absorbed_units.has("space_portal"), "建筑不吸收")
 

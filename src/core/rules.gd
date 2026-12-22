@@ -252,7 +252,7 @@ static func deal_damage_ex(state: BattleState, target: UnitInstance, amount: int
 	target.damage_taken_this_turn += actual
 	target.damaged_this_round = true
 	Triggers.on_damaged(state, target)
-	_check_unyielding(target)
+	_check_unyielding(state, target)
 	if not target.is_alive():
 		on_unit_death(state, target.id, owner)
 		return {"actual": actual, "killed": true, "reduced": reduced, "aura": aura}
@@ -262,12 +262,19 @@ static func deal_damage_ex(state: BattleState, target: UnitInstance, amount: int
 ## 不屈龙魂：❤<3 时进入不屈状态，立刻获得 2 个○（只触发一次）。
 ## 「每回合最多受 1 点伤害」从进入状态那一刻起算：进入时把本回合已记的伤害清零，
 ## 否则「掉到 2 血」这一下会把整个回合的额度吃光，变成当回合无敌（见 rules.md #25）。
-static func _check_unyielding(target: UnitInstance) -> void:
+static func _check_unyielding(state: BattleState, target: UnitInstance) -> void:
 	if target.is_alive() and target.has_trait(UnitData.TRAIT_UNYIELDING) \
 			and not target.has_status(UnitInstance.STATUS_UNYIELDING) and target.hp < 3:
 		target.add_status(UnitInstance.STATUS_UNYIELDING, -1)
 		target.damage_taken_this_turn = 0
 		_add_charge(target, 2)
+		# 进入不屈：补吸收之前阵亡的己方生命单位（之后的阵亡走 on_unit_death）
+		for f in state.fallen_units:
+			var f_owner := int(f.get("owner", -1))
+			var f_id := str(f.get("unit_id", ""))
+			if f_owner == target.owner and UnitData.is_living(f_id) \
+					and not target.absorbed_units.has(f_id):
+				target.absorbed_units.append(f_id)
 
 
 ## 直线贯穿攻击：朝方向 dir，射程内（1..3）所有单位（不分敌我、无视视线）
@@ -368,10 +375,15 @@ static func on_unit_death(state: BattleState, dead_id: int, killer_owner: int) -
 		for u in state.units.values():
 			if u.owner == dead_owner and u.unit_id == "druid" and u.is_alive():
 				_add_charge(u, 1)
+	# 记录阵亡单位（不屈龙魂「进入不屈时补吸收」用；主将不记）
+	if dead_owner >= 0 and dead_owner < state.players.size() and not dead.is_boss():
+		state.fallen_units.append({"owner": dead_owner, "unit_id": dead.unit_id})
 	# 不屈龙魂：己方生命单位阵亡 → 主将永久吸收其 △ 与 ★（rules.md #11）
+	# 仅在「已进入不屈（hp<3）」后吸收；进入不屈之前阵亡的由 _check_unyielding 补吸收
 	if dead_owner >= 0 and dead_owner < state.players.size() and not dead.is_boss():
 		var lord: UnitInstance = state.units.get(state.players[dead_owner]["boss_id"])
 		if lord != null and lord.has_trait(UnitData.TRAIT_UNYIELDING) \
+				and lord.has_status(UnitInstance.STATUS_UNYIELDING) \
 				and UnitData.is_living(dead.unit_id) and not lord.absorbed_units.has(dead.unit_id):
 			lord.absorbed_units.append(dead.unit_id)
 	if is_enemy and killer_owner >= 0 and killer_owner < state.players.size():

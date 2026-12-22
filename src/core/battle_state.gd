@@ -36,6 +36,8 @@ var winner: int = -1
 ## 队列头 = 当前待响应的法师（贯穿攻击命中多个法师时，逐个排队抵消）。
 ## 非空时动作层只接受队列头法师的 block / skip_block 动作（强制响应，保证无状态同步确定性）。
 var pending_block: Array = []
+## 已阵亡单位的 {owner, unit_id} 记录（不屈龙魂「进入不屈时补吸收」用；主将不记）
+var fallen_units: Array = []
 
 var _next_id: int = 1
 
@@ -220,7 +222,7 @@ func checkpoint() -> Dictionary:
 		saved[id] = [inst, UnitInstance.from_dict(inst.to_dict())]
 	return {"units": saved, "rng": rng.state, "next_id": _next_id,
 		"players": players.duplicate(true), "game_over": game_over, "winner": winner,
-		"pending_block": pending_block.duplicate(true)}
+		"pending_block": pending_block.duplicate(true), "fallen_units": fallen_units.duplicate(true)}
 
 
 ## 回到检查点。**原位**恢复：外部持有的单位引用仍然有效。
@@ -241,6 +243,7 @@ func rollback(cp: Dictionary) -> void:
 	game_over = cp["game_over"]
 	winner = cp["winner"]
 	pending_block = (cp.get("pending_block", []) as Array).duplicate(true)
+	fallen_units = (cp.get("fallen_units", []) as Array).duplicate(true)
 
 
 # ---------------------------------------------------------------- 序列化
@@ -272,6 +275,7 @@ func to_dict() -> Dictionary:
 		"game_over": game_over,
 		"winner": winner,
 		"pending_block": pending_block.duplicate(true),
+		"fallen_units": fallen_units.duplicate(true),
 		"next_id": _next_id,
 	}
 
@@ -317,6 +321,8 @@ static func from_dict(d: Dictionary) -> BattleState:
 		st.pending_block = [pb.duplicate(true)]   # 兼容 v3 单字典格式
 	else:
 		st.pending_block = []
+	var fu = d.get("fallen_units", [])
+	st.fallen_units = fu.duplicate(true) if typeof(fu) == TYPE_ARRAY else []
 	st._next_id = _as_int(d.get("next_id"), _max_unit_id(st.units) + 1)
 	return st
 
