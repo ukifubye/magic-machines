@@ -1171,7 +1171,7 @@ func _build_ui() -> void:
 
 	# AP 圆点：用 3 个亮点/暗点代替「行动点 2/3」的数字——一眼扫出还剩几点
 	_ap_row = HBoxContainer.new()
-	_ap_row.add_theme_constant_override("separation", 5)
+	_ap_row.add_theme_constant_override("separation", 10)
 	_ap_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hud_v.add_child(_ap_row)
 	var ap_lbl := Label.new()
