@@ -1171,7 +1171,7 @@ func _build_ui() -> void:
 
 	# AP 圆点：用 3 个亮点/暗点代替「行动点 2/3」的数字——一眼扫出还剩几点
 	_ap_row = HBoxContainer.new()
-	_ap_row.add_theme_constant_override("separation", 10)
+	_ap_row.add_theme_constant_override("separation", 5)
 	_ap_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hud_v.add_child(_ap_row)
 	var ap_lbl := Label.new()
@@ -5084,40 +5084,27 @@ func _show_dice(_unit_id: int, dice: Array) -> void:
 		faces.append(int(d))
 
 	# 结果面朝向相机（从骰子指向相机），玩家看到结果面的正面而非侧面颜色
-	var cam_dir: Vector3 = Vector3(0, 3.0, 6.0).normalized()
+	var cam_dir: Vector3 = Vector3(0, 4.4, 3.7).normalized()
 
 	# 表现层随机只用于「起手姿态 + 骰盘散布位置」，最终结果 faces[i] 是规则 RNG 定的，不影响结算。
 	var rng := RandomNumberGenerator.new()
 	rng.randomize()
 	var n := faces.size()
-	# 圆形骰盘内随机散布（带最小间距，避免明显重叠）
-	var placed: Array = []
-	var spread_r := 1.30
-	var d_min := 0.70   # 骰子边长 1，中心间距 ≥0.70；1.3 半径可容下 3×3=9 颗
+	# 虚拟骰盘：3×3 固定 9 个位置（无材质、无边框），从中随机选 n 个显示
+	var slots: Array = []
+	for row in 3:
+		for col in 3:
+			slots.append(Vector3((col - 1) * 1.3, 0.0, (row - 1) * 1.3))
+	# Fisher-Yates 洗牌，取前 n 个
+	for i in range(slots.size() - 1, 0, -1):
+		var j := rng.randi_range(0, i)
+		var tmp: Vector3 = slots[i]
+		slots[i] = slots[j]
+		slots[j] = tmp
 
 	for i in n:
 		var die: Node3D = Die3D.new()
-		var pos := Vector3.ZERO
-		var ok := false
-		for attempt in 40:
-			var ang := rng.randf_range(0.0, TAU)
-			var rad := spread_r * sqrt(rng.randf())   # sqrt 让点在圆内均匀分布
-			var cand := Vector3(cos(ang) * rad, 0.0, sin(ang) * rad)
-			var far := true
-			for p in placed:
-				if cand.distance_to(p) < d_min:
-					far = false
-					break
-			if far:
-				pos = cand
-				ok = true
-				break
-		if not ok:
-			var ang2 := rng.randf_range(0.0, TAU)
-			var rad2 := spread_r * sqrt(rng.randf())
-			pos = Vector3(cos(ang2) * rad2, 0.0, sin(ang2) * rad2)
-		placed.append(pos)
-		die.position = pos
+		die.position = slots[i]
 		_dice_root.add_child(die)
 		_dice_views.append(die)
 
@@ -5435,36 +5422,10 @@ func _build_overlays() -> void:
 	_dice_root.name = "DiceRoot"
 	_dice_viewport.add_child(_dice_root)
 
-	# 圆形桌游骰盘：深色毛毡圆盘 + 金色边框环，作为骰子的背景托盘
-	var tray := MeshInstance3D.new()
-	var tray_mesh := CylinderMesh.new()
-	tray_mesh.top_radius = 1.85
-	tray_mesh.bottom_radius = 1.85
-	tray_mesh.height = 0.06
-	tray.mesh = tray_mesh
-	var tray_mat := StandardMaterial3D.new()
-	tray_mat.albedo_color = Color(0.15, 0.21, 0.17)
-	tray_mat.roughness = 0.85
-	tray.material_override = tray_mat
-	tray.position = Vector3(0, -0.03, 0)
-	_dice_root.add_child(tray)
-	var rim := MeshInstance3D.new()
-	var rim_mesh := TorusMesh.new()
-	rim_mesh.inner_radius = 1.80
-	rim_mesh.outer_radius = 1.94
-	rim.mesh = rim_mesh
-	var rim_mat := StandardMaterial3D.new()
-	rim_mat.albedo_color = Color(0.74, 0.59, 0.31)   # 金色边框
-	rim_mat.metallic = 0.6
-	rim_mat.roughness = 0.35
-	rim.material_override = rim_mat
-	rim.rotation_degrees = Vector3(90, 0, 0)   # Torus 默认在 XY 平面，转平到 XZ
-	rim.position = Vector3(0, -0.01, 0)
-	_dice_root.add_child(rim)
-
+	# 虚拟骰盘：无材质、无可见边框，只是 3×3 固定位置（见 _show_dice 的 9 格槽位）
 	var dice_cam := Camera3D.new()
-	dice_cam.fov = 40.0
-	dice_cam.position = Vector3(0, 3.0, 6.0)
+	dice_cam.fov = 35.0
+	dice_cam.position = Vector3(0, 4.4, 3.7)   # 更俯视（俯角约 50°）：3×3 网格纵深不互相遮挡
 	dice_cam.current = true   # SubViewport 必须有 current 相机，否则黑屏
 	_dice_viewport.add_child(dice_cam)
 	dice_cam.look_at(Vector3.ZERO)   # 加入树后再 look_at（否则 Node not inside tree，朝向失效）
