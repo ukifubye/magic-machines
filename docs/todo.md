@@ -57,7 +57,7 @@ UI 摘要（`skill_text.gd`）与 `rules.md` 的**已文档化偏差**（#10 #13
 
 配套：`src/render/view_model.gd`（纯函数视图模型，无头可测），新增 `ViewModel.deploy_piece()`
 （布阵预览棋子，用 unit_id 当键，尚未进 `Game`）。
-验收 `tests/test_view_model.gd` 66 项 + `tests/test_main_scene.gd` 93 项（真实实例化场景，含 AI 托管）。
+验收 `tests/test_view_model.gd` 66 项 + `tests/test_main_scene.gd` 104 项（真实实例化场景，含 AI 托管）。
 
 ### ~~T4 · AI 对手（贪心 v3）~~ ✅ 已完成
 

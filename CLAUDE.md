@@ -30,8 +30,8 @@ bash scripts/run_tests.sh
 跑 `tests/test_*.gd` 全部套件 + 全部 `src/` `scenes/` 脚本的 `--check-only`。**任何 `SCRIPT ERROR` / `Parse Error` / `Failed to load script` 都算失败**——
 运行时错误只终止出错的函数、退出码仍是 0，只 grep「通过」会让被跳过的断言悄悄消失。
 
-2026-12-22 基线：22 个套件全绿，断言合计 **1936**（`test_all` 98 / `test_r1` 73 / `test_r2` 19 / `test_r3` 214 / `test_fixes` 492 / `test_r4` 129 /
-`test_serialization` 71 / `test_game` 130 / `test_view_model` 66 / `test_main_scene` 99 / `test_ai` 72 / `test_narrator` 42 / `test_fx_scene` 63 /
+2026-12-22 基线：22 个套件全绿，断言合计 **1941**（`test_all` 98 / `test_r1` 73 / `test_r2` 19 / `test_r3` 214 / `test_fixes` 492 / `test_r4` 129 /
+`test_serialization` 71 / `test_game` 130 / `test_view_model` 66 / `test_main_scene` 104 / `test_ai` 72 / `test_narrator` 42 / `test_fx_scene` 63 /
 `test_skill_text` 161 / `test_shared_ap` 36 / `test_audit_fixes` 17 / `test_wolf_pack` 24 / `test_hotseat` 14 / `test_save_load` 19 /
 `test_p0_fixes` 35 / `test_session` 37 / `test_rules_consistency` 25）。`test_save_load` 会打印一行 `Parse JSON failed`，是它故意写入损坏存档的用例，不是失败。
 

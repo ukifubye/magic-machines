@@ -65,5 +65,5 @@
 | `test_serialization.gd` | 序列化与重放一致性（R4.5）72 |
 | `test_game.gd` | 开局装配层（T2）130 |
 | `test_view_model.gd` | 表现层视图模型（T3）66 |
-| `test_main_scene.gd` | 场景冒烟：真实实例化 main.tscn（T3）93 |
+| `test_main_scene.gd` | 场景冒烟：真实实例化 main.tscn（T3）104 |
 | `test_ai.gd` | AI 贪心（v3）34 |
