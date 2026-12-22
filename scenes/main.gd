@@ -5083,8 +5083,8 @@ func _show_dice(_unit_id: int, dice: Array) -> void:
 	for d in dice:
 		faces.append(int(d))
 
-	# 结果面朝向相机（从骰子指向相机），玩家看到结果面的正面而非侧面颜色
-	var cam_dir: Vector3 = Vector3(0, 4.4, 3.7).normalized()
+	# 结果面朝向相机（正俯视：结果面朝上 +Y，玩家从顶部看到结果面颜色）
+	var cam_dir: Vector3 = Vector3.UP
 
 	# 表现层随机只用于「起手姿态 + 骰盘散布位置」，最终结果 faces[i] 是规则 RNG 定的，不影响结算。
 	var rng := RandomNumberGenerator.new()
@@ -5094,7 +5094,7 @@ func _show_dice(_unit_id: int, dice: Array) -> void:
 	var slots: Array = []
 	for row in 3:
 		for col in 3:
-			slots.append(Vector3((col - 1) * 1.3, 0.0, (row - 1) * 1.3))
+			slots.append(Vector3((col - 1) * 1.1, 0.0, (row - 1) * 1.1))
 	# Fisher-Yates 洗牌，取前 n 个
 	for i in range(slots.size() - 1, 0, -1):
 		var j := rng.randi_range(0, i)
@@ -5412,7 +5412,7 @@ func _build_overlays() -> void:
 	# 骰子容器 _dice_root 在视口内，_show_dice 往里面放 Die3D 并驱动旋转动画。
 	_dice_viewport = SubViewport.new()
 	_dice_viewport.transparent_bg = true
-	_dice_viewport.size = Vector2i(360, 360)   # 正方形：容下圆形骰盘
+	_dice_viewport.size = Vector2i(128, 128)   # 小尺寸：3×3 骰盘，骰子约 34px（沿用早期小骰子）
 	_dice_viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	_dice_viewport.msaa_3d = Viewport.MSAA_2X
 	_dice_viewport.own_world_3d = true   # 独立 3D 世界：骰子光照只由本视口内的灯/环境提供
@@ -5425,10 +5425,10 @@ func _build_overlays() -> void:
 	# 虚拟骰盘：无材质、无可见边框，只是 3×3 固定位置（见 _show_dice 的 9 格槽位）
 	var dice_cam := Camera3D.new()
 	dice_cam.fov = 35.0
-	dice_cam.position = Vector3(0, 4.4, 3.7)   # 更俯视（俯角约 50°）：3×3 网格纵深不互相遮挡
+	dice_cam.position = Vector3(0, 6.0, 0.0)   # 正俯视：从桌子顶部垂直往下看，骰子平铺无纵深
 	dice_cam.current = true   # SubViewport 必须有 current 相机，否则黑屏
 	_dice_viewport.add_child(dice_cam)
-	dice_cam.look_at(Vector3.ZERO)   # 加入树后再 look_at（否则 Node not inside tree，朝向失效）
+	dice_cam.look_at(Vector3.ZERO, Vector3.FORWARD)   # 加入树后再 look_at（up 用 FORWARD 避免正俯视 gimbal lock）
 
 	# 主光（斜上方）+ 补光（背阴面），让骰子有立方体立体感
 	var dice_light := DirectionalLight3D.new()
@@ -5454,11 +5454,11 @@ func _build_overlays() -> void:
 	_dice_tex.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
 	_dice_tex.grow_horizontal = Control.GROW_DIRECTION_END
 	_dice_tex.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	_dice_tex.offset_left = 20.0
-	_dice_tex.offset_right = 340.0   # 20 + 320 宽
-	_dice_tex.offset_top = -480.0
-	_dice_tex.offset_bottom = -160.0
-	_dice_tex.custom_minimum_size = Vector2(320, 320)
+	_dice_tex.offset_left = 70.0
+	_dice_tex.offset_right = 198.0   # 70 + 128 宽
+	_dice_tex.offset_top = -185.0
+	_dice_tex.offset_bottom = -57.0
+	_dice_tex.custom_minimum_size = Vector2(128, 128)
 	_dice_tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	_dice_tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	_dice_tex.mouse_filter = Control.MOUSE_FILTER_IGNORE
