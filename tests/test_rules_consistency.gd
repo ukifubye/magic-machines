@@ -156,7 +156,7 @@ func _block_sender() -> void:
 	var tm: TurnManager = pair[1]
 	var mage: UnitInstance = st.units[st.spawn_unit("high_elf_mage", 1, Vector2i(2, -3))]
 	mage.charges = 1
-	st.pending_block = {"unit_id": mage.id, "damage": 1}
+	st.pending_block = [{"unit_id": mage.id, "damage": 1}]
 	# 当前玩家 0（攻击方）冒充法师所有者发 skip_block：必须被拒，状态不变
 	var seq_before: int = st.next_seq
 	var a := {"seq": st.next_seq, "player": 0, "type": "skip_block", "actor": mage.id}

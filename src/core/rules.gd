@@ -141,7 +141,7 @@ static func resolve_attack(attacker: UnitInstance, defender: UnitInstance, state
 	# 魔力法球：被攻击命中后，若法师存活且有○，进入「待抵消」响应（法师方选消耗几○抵消伤害）。
 	# 注意：这里不含 line_attack / resolve_assigned，它们各自在同位置补同一条逻辑。
 	if not killed and defender.has_trait(UnitData.TRAIT_ORB) and defender.charges > 0 and dmg["actual"] > 0:
-		state.pending_block = {"unit_id": defender.id, "damage": dmg["actual"]}
+		state.pending_block = [{"unit_id": defender.id, "damage": dmg["actual"]}]
 	# 注意：这里不打「本回合已攻击」标记。★技能（撕咬 / 引导激光）也走本函数，
 	# 但「攻击」与「技能」是两种独立行动，各自每回合 1 次（rules.md / 行动表）。
 	# 标记由 ActionLayer 在真正的攻击动作里打。
@@ -314,7 +314,7 @@ static func line_attack(attacker: UnitInstance, dir: Vector2i, state: BattleStat
 		Triggers.on_dealt_damage(state, attacker, dmg["actual"])
 		# 魔力法球：贯穿命中的法师（存活且有○）进入待抵消响应
 		if not dmg["killed"] and t.has_trait(UnitData.TRAIT_ORB) and t.charges > 0 and dmg["actual"] > 0:
-			state.pending_block = {"unit_id": t.id, "damage": dmg["actual"]}
+			state.pending_block.append({"unit_id": t.id, "damage": dmg["actual"]})
 		results.append({"target_id": t.id, "hits": hits, "actual": dmg["actual"], "reduced": dmg["reduced"], "aura": dmg["aura"], "killed": dmg["killed"]})
 	attacker.remove_status(UnitInstance.STATUS_INVISIBLE)  # 攻击解除隐匿
 	return {"dice": dice, "charges": charges, "results": results}
@@ -338,7 +338,7 @@ static func resolve_assigned(attacker: UnitInstance, defender: UnitInstance, sta
 	attacker.remove_status(UnitInstance.STATUS_INVISIBLE)
 	# 魔力法球：速射命中的法师（存活且有○）进入待抵消响应
 	if not dmg["killed"] and defender.has_trait(UnitData.TRAIT_ORB) and defender.charges > 0 and dmg["actual"] > 0:
-		state.pending_block = {"unit_id": defender.id, "damage": dmg["actual"]}
+		state.pending_block = [{"unit_id": defender.id, "damage": dmg["actual"]}]
 	if r["charges"] > 0:
 		state.gain_charge(attacker, r["charges"])
 	return {"hits": hits, "actual": dmg["actual"], "reduced": dmg["reduced"], "aura": dmg["aura"], "charges": r["charges"], "killed": dmg["killed"]}

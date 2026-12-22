@@ -93,7 +93,7 @@ func _stale_pending_block() -> void:
 	var pair := _mk()
 	var st: BattleState = pair[0]
 	var tm: TurnManager = pair[1]
-	st.pending_block = {"unit_id": 9999, "damage": 2}    # 指向不存在的法师
+	st.pending_block = [{"unit_id": 9999, "damage": 2}]    # 指向不存在的法师
 	var r := _act(st, tm, "end_turn", -1)
 	_ok(r["ok"], "待抵消的法师已不存在：普通动作仍可执行 " + str(r.get("error", "")))
 	_ok(st.pending_block.is_empty(), "失效的待抵消状态被清除")
@@ -103,7 +103,7 @@ func _stale_pending_block() -> void:
 	var st2: BattleState = pair2[0]
 	var tm2: TurnManager = pair2[1]
 	var mage: UnitInstance = st2.units[st2.spawn_unit("high_elf_mage", 1, Vector2i(2, -3))]
-	st2.pending_block = {"unit_id": mage.id, "damage": 1}
+	st2.pending_block = [{"unit_id": mage.id, "damage": 1}]
 	mage.hp = 0
 	var r2 := _act(st2, tm2, "end_turn", -1)
 	_ok(r2["ok"], "待抵消的法师已死亡：普通动作仍可执行 " + str(r2.get("error", "")))
@@ -113,7 +113,7 @@ func _stale_pending_block() -> void:
 	var st3: BattleState = pair3[0]
 	var tm3: TurnManager = pair3[1]
 	var mage3: UnitInstance = st3.units[st3.spawn_unit("high_elf_mage", 1, Vector2i(2, -3))]
-	st3.pending_block = {"unit_id": mage3.id, "damage": 1}
+	st3.pending_block = [{"unit_id": mage3.id, "damage": 1}]
 	var r3 := _act(st3, tm3, "end_turn", -1)
 	_ok(not r3["ok"] and r3["error"] == "pending_block", "法师活着：仍只接受 block / skip_block")
 

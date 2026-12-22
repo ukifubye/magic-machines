@@ -25,7 +25,7 @@ const Stats = preload("res://src/core/stats.gd")
 ## 失败返回 {"ok": false, "error": "<错误码>", "events": []}。
 static func apply_action(state: BattleState, tm: TurnManager, action: Dictionary) -> Dictionary:
 	var err := ""
-	if state.pending_block.is_empty() or _block_is_stale(state):
+	if state.pending_block.is_empty() or _head_mage(state) == null:
 		err = _precheck(state, action)
 	else:
 		err = _precheck_block(state, action)   # 有待抵消响应：只接受 block / skip_block，跳过「当前玩家」校验
@@ -53,8 +53,7 @@ static func apply_action(state: BattleState, tm: TurnManager, action: Dictionary
 				err = "bad_args"
 		if err == "":
 			_append_indirect_damage(hp_before, events, action)
-			if _block_is_stale(state):
-				state.pending_block = {}   # 法师已被同一次结算打死：响应无人可答，清掉以免卡死对局
+			_head_mage(state)   # 清理可能已被同一次结算打死的法师头（pop 掉阵亡项），避免卡死对局
 			_finish(state, events)
 			return {"ok": true, "error": "", "events": events}
 	return {"ok": false, "error": err, "events": []}
@@ -80,7 +79,7 @@ static func _do_distribute(state: BattleState, action: Dictionary, events: Array
 	if amount <= 0 or amount > actor.charges:
 		return "bad_args"
 	actor.charges -= amount
-	target.charges = mini(target.charges + amount, BattleState.MAX_CHARGES)
+	state.gain_charge(target, amount)
 	events.append({"type": "distributed", "from": actor.id, "to": target.id, "amount": amount})
 	return ""
 
@@ -95,43 +94,47 @@ static func _precheck_block(state: BattleState, action: Dictionary) -> String:
 	var atype := str(action.get("type", ""))
 	if atype != "block" and atype != "skip_block":
 		return "pending_block"
-	if _i(action.get("actor", -1), -1) != _i(state.pending_block.get("unit_id", -1), -1):
+	var mage := _head_mage(state)
+	if mage == null:
+		return "pending_block"
+	if _i(action.get("actor", -1), -1) != mage.id:
 		return "pending_block"
 	# 只有法师的所有者能答复：无状态同步下，任一端都能构造这条动作，不校验就能替对手决定抵消与否。
-	var mage: UnitInstance = state.units.get(_i(state.pending_block.get("unit_id", -1), -1))
-	if mage == null or _i(action.get("player", -1), -1) != mage.owner:
+	if _i(action.get("player", -1), -1) != mage.owner:
 		return "not_your_unit"
 	return ""
 
 
 ## 魔力法球：被攻击后消耗 Y 个○抵消 Y 点伤害（回血，封顶最大生命）。
 static func _do_block(state: BattleState, action: Dictionary, events: Array) -> String:
-	var pb: Dictionary = state.pending_block
-	var actor := _i(action.get("actor", -1), -1)
-	if actor != _i(pb.get("unit_id", -1), -1):
+	var head := _head_mage(state)
+	if head == null:
 		return "pending_block"
-	var inst: UnitInstance = state.units.get(actor)
-	if inst == null or not inst.is_alive():
-		return "no_such_unit"
+	var actor := _i(action.get("actor", -1), -1)
+	if actor != head.id:
+		return "pending_block"
 	var amount := _i(_args(action).get("amount", 0), 0)
 	if amount < 0:
 		return "bad_args"
-	var cap := mini(inst.charges, _i(pb.get("damage", 0), 0))
+	var cap := mini(head.charges, _i((state.pending_block[0] as Dictionary).get("damage", 0), 0))
 	if amount > cap:
 		return "bad_args"
 	if amount > 0:
-		inst.charges -= amount
-		inst.hp = mini(inst.hp + amount, inst.max_hp())
+		head.charges -= amount
+		head.hp = mini(head.hp + amount, head.max_hp())
 		events.append({"type": "blocked", "unit": actor, "amount": amount})
-	state.pending_block = {}
+	state.pending_block.pop_front()
 	return ""
 
 
 ## 跳过抵消（法师方选择不消耗○）。
 static func _do_skip_block(state: BattleState, action: Dictionary, events: Array) -> String:
-	if _i(action.get("actor", -1), -1) != _i(state.pending_block.get("unit_id", -1), -1):
+	var head := _head_mage(state)
+	if head == null:
 		return "pending_block"
-	state.pending_block = {}
+	if _i(action.get("actor", -1), -1) != head.id:
+		return "pending_block"
+	state.pending_block.pop_front()
 	return ""
 
 
@@ -228,13 +231,16 @@ static func _i(v, fallback: int) -> int:
 	return fallback
 
 
-## 待抵消响应是否已失效：目标法师不存在或已阵亡（例如同一次范围技能先触发响应、随后又把法师打死）。
-static func _block_is_stale(state: BattleState) -> bool:
-	if state.pending_block.is_empty():
-		return false
-	var uid := _i(state.pending_block.get("unit_id", -1), -1)
-	var inst: UnitInstance = state.units.get(uid)
-	return inst == null or not inst.is_alive()
+## 待抵消队列头：返回第一个「还活着」的法师实例，顺手清掉已阵亡的头。
+## （例如同一次范围技能先触发响应、随后又把法师打死——阵亡法师的待抵消项直接出队。）
+static func _head_mage(state: BattleState) -> UnitInstance:
+	while not state.pending_block.is_empty():
+		var uid := _i((state.pending_block[0] as Dictionary).get("unit_id", -1), -1)
+		var inst: UnitInstance = state.units.get(uid)
+		if inst != null and inst.is_alive():
+			return inst
+		state.pending_block.pop_front()
+	return null
 
 
 ## 动作的 args 一律当字典读；非字典视作空（技能路径会单独判错）。

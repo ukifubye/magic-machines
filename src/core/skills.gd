@@ -174,7 +174,7 @@ static func _portal_link(unit: UnitInstance, state: BattleState, args: Dictionar
 	if moved <= 0:
 		return {"ok": false, "error": "来源没有可转移的○"}   # 无效果不计费（rules.md #19）
 	from.charges -= moved
-	to.charges = mini(to.charges + moved, BattleState.MAX_CHARGES)
+	state.gain_charge(to, moved)
 	# 荒野形态：○ 全部耗尽自动解除（不只在受伤时）
 	if from.has_status(UnitInstance.STATUS_BEAST) and from.charges <= 0:
 		from.remove_status(UnitInstance.STATUS_BEAST)

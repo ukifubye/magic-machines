@@ -49,6 +49,7 @@ func _initialize() -> void:
 	_test_paladin_aura()
 	_test_mage_surge()
 	_test_orb_block()
+	_test_pierce_double_mage_block()
 	_test_queen_distribute()
 	_test_druid_beast()
 	_test_pierce_normal_attack()
@@ -707,7 +708,7 @@ func _test_orb_block() -> void:
 	var hp0: int = mage.hp
 	mage.hp = hp0 - 2   # 假装刚受了 2 点伤害
 	# 待抵消响应 + block 动作：回血 + 扣○
-	st.pending_block = {"unit_id": mage_id, "damage": 2}
+	st.pending_block = [{"unit_id": mage_id, "damage": 2}]
 	var tm := TurnManager.new(st)
 	st.phase = BattleState.Phase.ACTION
 	var action := {"type": "block", "actor": mage_id, "args": {"amount": 2},
@@ -718,7 +719,7 @@ func _test_orb_block() -> void:
 	_eq(mage.hp, hp0, "回血 2 抵消伤害")
 	_eq(st.pending_block.is_empty(), true, "清除待抵消状态")
 	# 强制响应：pending_block 非空时，非 block/skip_block 动作被拒
-	st.pending_block = {"unit_id": mage_id, "damage": 1}
+	st.pending_block = [{"unit_id": mage_id, "damage": 1}]
 	var pass_a := {"type": "pass", "seq": st.next_seq, "player": 0}
 	var r2: Dictionary = ActionLayer.apply_action(st, tm, pass_a)
 	_ok(not r2["ok"], "有待抵消时非 block 动作被拒")
@@ -727,6 +728,46 @@ func _test_orb_block() -> void:
 	var r3: Dictionary = ActionLayer.apply_action(st, tm, skip)
 	_ok(r3["ok"], "skip_block 成功")
 	_eq(st.pending_block.is_empty(), true, "skip 清除待抵消")
+
+
+## 贯穿攻击命中两个法师：两个都进入待抵消队列，逐个响应（各可抵消）。
+func _test_pierce_double_mage_block() -> void:
+	_section = "pierce_double_mage_block"
+	var st := BattleState.new(7)
+	st.add_player(UnitData.RACE_ELF)
+	st.add_player(UnitData.RACE_DRAGON)
+	st.spawn_unit("elf_queen", 0, Vector2i(0, 5))
+	st.spawn_unit("mechanical_dragon_lord", 1, Vector2i(0, -5))
+	var m1_id := st.spawn_unit("high_elf_mage", 0, Vector2i(1, 1))
+	var m2_id := st.spawn_unit("high_elf_mage", 0, Vector2i(2, 1))
+	var m1: UnitInstance = st.units[m1_id]
+	var m2: UnitInstance = st.units[m2_id]
+	m1.charges = 2
+	m2.charges = 2
+	var m1_hp: int = m1.hp
+	var m2_hp: int = m2.hp
+	m1.hp = m1_hp - 1   # 各假装刚受了 1 点伤害
+	m2.hp = m2_hp - 1
+	# 贯穿命中两个法师 → 队列 [m1, m2]
+	st.pending_block = [{"unit_id": m1_id, "damage": 1}, {"unit_id": m2_id, "damage": 1}]
+	var tm := TurnManager.new(st)
+	st.phase = BattleState.Phase.ACTION
+	# 第二个法师（m2）抢先响应：必须被拒（只能响应队列头 m1）
+	var wrong := {"type": "block", "actor": m2_id, "args": {"amount": 1}, "seq": st.next_seq, "player": 0}
+	var rw: Dictionary = ActionLayer.apply_action(st, tm, wrong)
+	_ok(not rw["ok"] and rw["error"] == "pending_block", "只能响应队列头法师（m1），不能跳 m2")
+	# 第一个法师 m1 抵消 1 点
+	var b1 := {"type": "block", "actor": m1_id, "args": {"amount": 1}, "seq": st.next_seq, "player": 0}
+	var r1: Dictionary = ActionLayer.apply_action(st, tm, b1)
+	_ok(r1["ok"], "第一个法师 block 成功")
+	_eq(st.pending_block.size(), 1, "队列剩一个法师")
+	_eq(m1.hp, m1_hp, "m1 回血 1 点")
+	# 第二个法师 m2 抵消 1 点
+	var b2 := {"type": "block", "actor": m2_id, "args": {"amount": 1}, "seq": st.next_seq, "player": 0}
+	var r2: Dictionary = ActionLayer.apply_action(st, tm, b2)
+	_ok(r2["ok"], "第二个法师 block 成功")
+	_eq(m2.hp, m2_hp, "m2 回血 1 点")
+	_ok(st.pending_block.is_empty(), "两个法师都响应后队列清空")
 
 
 func _test_queen_distribute() -> void:

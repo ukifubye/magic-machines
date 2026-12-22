@@ -156,7 +156,7 @@ func _run() -> void:
 		var m: UnitInstance = g.state.units[mage_id]
 		m.charges = 2
 		m.hp = 1
-		g.state.pending_block = {"unit_id": mage_id, "damage": 2}
+		g.state.pending_block = [{"unit_id": mage_id, "damage": 2}]
 	_ok("构造：待抵消已就位", not ga.state.pending_block.is_empty() and ga.state.units[mage_id].charges == 2)
 
 	# a（攻击方，seat 0）此时不能提交普通动作：引擎会以 pending_block 拒绝

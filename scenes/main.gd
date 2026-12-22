@@ -4940,7 +4940,9 @@ func _online_may_submit(action: Dictionary) -> bool:
 	var atype := str(action.get("type", ""))
 	if atype != "block" and atype != "skip_block":
 		return false
-	var uid := int(_game.state.pending_block.get("unit_id", -1))
+	if _game.state.pending_block.is_empty():
+		return false
+	var uid := int((_game.state.pending_block[0] as Dictionary).get("unit_id", -1))
 	var mage = _game.state.units.get(uid)
 	return mage != null and mage.owner == _net_my_seat
 
@@ -5160,8 +5162,8 @@ func _after_action() -> void:
 
 ## 魔力法球响应：法师方是人类则弹窗选抵消，是 AI 则自动抵消。
 func _prompt_block() -> void:
-	var pb: Dictionary = _game.state.pending_block
-	var uid := int(pb.get("unit_id", -1))
+	var head: Dictionary = _game.state.pending_block[0] as Dictionary
+	var uid := int(head.get("unit_id", -1))
 	var inst = _game.state.units.get(uid)
 	if inst == null:
 		return
@@ -5175,19 +5177,19 @@ func _prompt_block() -> void:
 
 ## AI 法师被攻击后：消耗○抵消到不亏（优先保住血量）。
 func _ai_auto_block() -> void:
-	var pb: Dictionary = _game.state.pending_block
-	var uid := int(pb.get("unit_id", -1))
+	var head: Dictionary = _game.state.pending_block[0] as Dictionary
+	var uid := int(head.get("unit_id", -1))
 	var inst = _game.state.units.get(uid)
 	if inst == null:
 		return
-	var amount := mini(inst.charges, int(pb.get("damage", 0)))
+	var amount := mini(inst.charges, int(head.get("damage", 0)))
 	_do_block(amount)
 
 
 ## 弹窗让法师方选消耗几个○抵消。
 func _show_block_buttons(uid: int) -> void:
-	var pb: Dictionary = _game.state.pending_block
-	var damage := int(pb.get("damage", 0))
+	var head: Dictionary = _game.state.pending_block[0] as Dictionary
+	var damage := int(head.get("damage", 0))
 	var inst = _game.state.units.get(uid)
 	var cap := mini(inst.charges, damage)
 	_clear_skill_buttons()
@@ -5210,7 +5212,7 @@ func _show_block_buttons(uid: int) -> void:
 func _do_block(amount: int) -> void:
 	if _game == null or _game.state.pending_block.is_empty():
 		return
-	var uid := int(_game.state.pending_block.get("unit_id", -1))
+	var uid := int((_game.state.pending_block[0] as Dictionary).get("unit_id", -1))
 	_submit({"type": "block", "actor": uid, "args": {"amount": amount}})
 
 

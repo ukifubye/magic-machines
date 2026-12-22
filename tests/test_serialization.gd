@@ -265,23 +265,23 @@ func _pending_block_copy() -> void:
 	_section = "pending_block_copy"
 	var c := _mk()
 	var st: BattleState = c.st
-	st.pending_block = {"unit_id": c.t, "damage": 2}
+	st.pending_block = [{"unit_id": c.t, "damage": 2}]
 
 	# 1) to_dict 返回的 pending_block 是深拷贝，改它不影响原状态
 	var d: Dictionary = st.to_dict()
-	(d["pending_block"] as Dictionary)["damage"] = 999
-	_eq(st.pending_block["damage"], 2, "to_dict 后改返回的 pending_block 不影响原状态")
+	(d["pending_block"] as Array)[0]["damage"] = 999
+	_eq(st.pending_block[0]["damage"], 2, "to_dict 后改返回的 pending_block 不影响原状态")
 
 	# 2) from_dict 重建的 pending_block 也是独立拷贝
 	var back: BattleState = BattleState.from_dict(st.to_dict())
-	back.pending_block["damage"] = 777
-	_eq(st.pending_block["damage"], 2, "from_dict 重建的 pending_block 与原状态独立")
+	back.pending_block[0]["damage"] = 777
+	_eq(st.pending_block[0]["damage"], 2, "from_dict 重建的 pending_block 与原状态独立")
 
 	# 3) checkpoint 保存 pending_block，rollback 恢复它
 	var cp: Dictionary = st.checkpoint()
-	st.pending_block = {"unit_id": c.t, "damage": 555}
+	st.pending_block = [{"unit_id": c.t, "damage": 555}]
 	st.rollback(cp)
-	_eq(st.pending_block["damage"], 2, "rollback 恢复 checkpoint 时的 pending_block")
+	_eq(st.pending_block[0]["damage"], 2, "rollback 恢复 checkpoint 时的 pending_block")
 
 
 func _occupancy_rebuilt() -> void:

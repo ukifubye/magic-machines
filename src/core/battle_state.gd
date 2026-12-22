@@ -16,7 +16,7 @@ const MAX_ACTION_POINTS := 3
 const MAX_CHARGES := 3
 
 ## 快照格式版本。字段有增删改时 +1，from_dict 据此拒绝旧格式。
-const SERIALIZE_VERSION := 3  # v3：新增 pending_block（魔力法球被攻击后抵消的待响应状态）
+const SERIALIZE_VERSION := 4  # v4：pending_block 从单字典改为多法师队列（贯穿攻击可命中多个法师各抵消）
 
 var players: Array = []          # 每项 {race: String, action_points: int, boss_id: int}
 var units: Dictionary = {}       # instance_id -> UnitInstance
@@ -32,9 +32,10 @@ var next_seq: int = 1
 var game_over: bool = false
 ## 获胜玩家下标；-1 = 未分胜负或规则未覆盖（多人同时阵亡）。
 var winner: int = -1
-## 魔力法球「被攻击后抵消」的待响应状态：{unit_id: int, damage: int}；空 = 无待响应。
-## 非空时动作层只接受该法师的 block / skip_block 动作（强制响应，保证无状态同步确定性）。
-var pending_block: Dictionary = {}
+## 魔力法球「被攻击后抵消」的待响应队列：[{unit_id: int, damage: int}, ...]；空 = 无待响应。
+## 队列头 = 当前待响应的法师（贯穿攻击命中多个法师时，逐个排队抵消）。
+## 非空时动作层只接受队列头法师的 block / skip_block 动作（强制响应，保证无状态同步确定性）。
+var pending_block: Array = []
 
 var _next_id: int = 1
 
@@ -136,6 +137,10 @@ func reset_action_flags(owner: int = -1) -> void:
 		if owner < 0 or p == owner:
 			players[p]["shared_paid"] = []
 	for inst in units.values():
+		# 不屈额度「每回合」重置：每个玩家回合开始，所有单位的受伤额度都清零，
+		# 自己回合受的伤不该带进对手回合（否则会吃掉对手回合的 1 点减伤上限）。
+		# 守护光环的 damage_reduced_this_turn 仍按「轮」重置（护的是己方单位、常在对手回合受伤，见下方 owner 过滤）。
+		inst.damage_taken_this_turn = 0
 		if owner >= 0 and inst.owner != owner:
 			continue
 		inst.has_moved = false
@@ -146,7 +151,6 @@ func reset_action_flags(owner: int = -1) -> void:
 		inst.attacked_targets = []
 		inst.straight_move_dist = 0
 		inst.straight_move_dir = Vector2i.ZERO
-		inst.damage_taken_this_turn = 0
 
 
 ## 共享行动点：该玩家本回合是否已为「组 + 动作类型」付过 1 AP（kind = "move" / "attack"）。
@@ -236,7 +240,7 @@ func rollback(cp: Dictionary) -> void:
 	players = (cp["players"] as Array).duplicate(true)
 	game_over = cp["game_over"]
 	winner = cp["winner"]
-	pending_block = (cp.get("pending_block", {}) as Dictionary).duplicate(true)
+	pending_block = (cp.get("pending_block", []) as Array).duplicate(true)
 
 
 # ---------------------------------------------------------------- 序列化
@@ -306,8 +310,13 @@ static func from_dict(d: Dictionary) -> BattleState:
 	st.next_seq = _as_int(d.get("next_seq"), 1)
 	st.game_over = bool(d.get("game_over", false))
 	st.winner = _as_int(d.get("winner"), -1)
-	var pb = d.get("pending_block", {})
-	st.pending_block = pb.duplicate(true) if typeof(pb) == TYPE_DICTIONARY else {}
+	var pb = d.get("pending_block", [])
+	if typeof(pb) == TYPE_ARRAY:
+		st.pending_block = pb.duplicate(true)
+	elif typeof(pb) == TYPE_DICTIONARY and not pb.is_empty():
+		st.pending_block = [pb.duplicate(true)]   # 兼容 v3 单字典格式
+	else:
+		st.pending_block = []
 	st._next_id = _as_int(d.get("next_id"), _max_unit_id(st.units) + 1)
 	return st
 
