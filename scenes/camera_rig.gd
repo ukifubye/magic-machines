@@ -10,18 +10,18 @@ extends Node
 const HexLayout = preload("res://src/render/hex_layout.gd")
 
 const FOV := 46.0
-const PITCH_DEG := 52.0         # 默认俯仰角
+const PITCH_DEG := 28.0         # 默认俯仰角（按参考截图倒推：更平，看到更多棋子侧面）
 const PITCH_MIN := 22.0         # 最低（接近平视）
 const PITCH_MAX := 85.0         # 最高（接近正俯视）
 const PITCH_STEP := 6.0         # Z / X 每次调整角
 const DRAG_PITCH_DEG_PER_PX := 0.18
-const DIST_DEFAULT := 22.0
+const DIST_DEFAULT := 13.2
 const DIST_MIN := 4.0
 const DIST_MAX := 34.0
 const YAW_DEFAULT := 0.0
 ## 目标点略向镜头一侧 +z：棋盘因此落在屏幕中线上方，给底部名签/技能栏让出位置。
 ## x 略偏右 = 棋盘在屏幕上略偏左，给右侧卡牌面板让位。
-const TARGET_DEFAULT := Vector3(0.9, 0.0, 2.3)
+const TARGET_DEFAULT := Vector3(0.9, 0.0, 2.6)
 const PAN_LIMIT := 9.5          # 目标点水平活动半径（世界单位，棋盘半径约 10）
 const ZOOM_STEP := 0.88         # 滚轮每一格缩放比例
 const ROTATE_STEP := 30.0       # Q / E 每次旋转角
