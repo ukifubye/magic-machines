@@ -28,6 +28,7 @@ const MUSIC := {
 var _streams: Dictionary = {}    # 音效名 -> AudioStreamWAV
 var _pool: Array[AudioStreamPlayer] = []
 var _next := 0
+var _rng := RandomNumberGenerator.new()   # 音高抖动用（表现层随机，不影响规则确定性）
 var _hit_overlay: StandardMaterial3D
 var _music: AudioStreamPlayer
 var _music_name := ""
@@ -52,7 +53,7 @@ func _ready() -> void:
 
 # ---------------------------------------------------------------- 音效
 
-func play(sound: String) -> void:
+func play(sound: String, pitch_jitter: float = 0.0) -> void:
 	if muted or _pool.is_empty():
 		return
 	var s: AudioStreamWAV = _streams.get(sound)
@@ -62,6 +63,12 @@ func play(sound: String) -> void:
 	_next = (_next + 1) % _pool.size()
 	p.stream = s
 	p.volume_db = volume_db
+	# 音高抖动：重复出现的音 ±jitter 随机音高（命中/脚步类），避免「机关枪同音」疲劳。
+	# 表现层随机，不碰 state.rng，规则确定性不受影响。
+	if pitch_jitter > 0.0 and animations:
+		p.pitch_scale = 1.0 + _rng.randf_range(-pitch_jitter, pitch_jitter)
+	else:
+		p.pitch_scale = 1.0
 	p.play()
 
 
@@ -158,6 +165,27 @@ func _build_sounds() -> void:
 	_streams["lose"] = _make([_tone(392.0, 0.18, 0.4, 0.0, "sine"), _tone(330.0, 0.18, 0.4, 0.0, "sine"),
 			_tone(262.0, 0.45, 0.45, -40.0, "sine")])
 	_streams["error"] = _make([_tone(200.0, 0.1, 0.4, 0.0, "square"), _tone(160.0, 0.14, 0.4, 0.0, "square")])
+	# ── 技能音效家族（按效果类型分类，程序合成零素材）──
+	# 物理打击：低频撞击 + 高频脆响
+	_streams["phys_hit"] = _make([_tone(140.0, 0.12, 0.7, -60.0, "square"), _noise(0.06, 0.5), _tone(90.0, 0.1, 0.5, 0.0, "square")])
+	# 远程/枪械：短促尖利扫频 + 破空噪声
+	_streams["ranged_shot"] = _make([_tone(820.0, 0.08, 0.5, -520.0, "square"), _noise(0.04, 0.4)])
+	# 火焰：噪声 + 低频隆隆（燃烧弹 / 引燃）
+	_streams["fire"] = _make([_noise(0.35, 0.6), _tone(80.0, 0.4, 0.5, 0.0, "square")])
+	# 冰霜：高音清脆扫频（冰冻弹）
+	_streams["frost"] = _make([_tone(1800.0, 0.15, 0.4, -600.0, "sine"), _tone(1400.0, 0.15, 0.3, -300.0, "sine")])
+	# 魔法/光：柔和正弦上行（魔力法球 / 引导激光 / 咆哮）
+	_streams["magic"] = _make([_tone(440.0, 0.1, 0.35, 0.0, "sine"), _tone(660.0, 0.1, 0.35, 0.0, "sine"), _tone(880.0, 0.2, 0.4, 0.0, "sine")])
+	# 治疗/增益：上行音阶（正向反馈）
+	_streams["heal"] = _make([_tone(523.0, 0.1, 0.35, 0.0, "sine"), _tone(659.0, 0.1, 0.35, 0.0, "sine"), _tone(784.0, 0.22, 0.4, 0.0, "sine")])
+	# 减益/控制：下行音阶（负向反馈）
+	_streams["debuff"] = _make([_tone(700.0, 0.12, 0.4, -200.0, "sine"), _tone(500.0, 0.14, 0.4, -200.0, "sine")])
+	# 召唤/生产：闪烁 + 上行短音
+	_streams["summon"] = _make([_tone(320.0, 0.08, 0.4, 200.0, "sine"), _tone(620.0, 0.08, 0.4, 200.0, "sine"), _tone(940.0, 0.16, 0.4, 0.0, "sine")])
+	# 爆炸/死亡：大噪声 + 低频撞击（自爆 / 阵亡 / 震地波）
+	_streams["explode"] = _make([_noise(0.4, 0.7), _tone(70.0, 0.4, 0.6, 0.0, "square")])
+	# 充能/能量：短促上升（获得 ○）
+	_streams["charge"] = _make([_tone(600.0, 0.08, 0.35, 320.0, "sine")])
 
 
 ## 16 位单声道样本 → AudioStreamWAV。parts 依次拼接。
@@ -316,6 +344,107 @@ func float_text(parent: Node, pos: Vector3, text: String, color: Color, font: Fo
 	tw.tween_property(l, "position:y", l.position.y + 1.0, 0.9).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 	tw.tween_property(l, "modulate:a", 0.0, 0.35).set_delay(0.6)
 	tw.chain().tween_callback(l.queue_free)
+
+
+## 守护光环减伤波纹：目标脚下一圈金色光环向外扩散 + 淡出（被动触发微特效）。
+func aura_burst(node: Node3D) -> void:
+	if not animations or not node.is_inside_tree():
+		return
+	var rest: Vector3 = node.get_meta(&"rest", node.position)
+	var ring := MeshInstance3D.new()
+	var torus := TorusMesh.new()
+	torus.inner_radius = 0.8
+	torus.outer_radius = 0.95
+	ring.mesh = torus
+	ring.rotation.x = PI / 2.0   # 平放在脚下
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.albedo_color = Color(1.0, 0.85, 0.30, 0.9)
+	mat.no_depth_test = true
+	ring.material_override = mat
+	node.add_child(ring)
+	ring.position = rest + Vector3(0.0, 0.18, 0.0)
+	var tw := ring.create_tween().set_parallel(true)
+	tw.tween_property(ring, "scale", Vector3(1.8, 1.8, 1.8), 0.5).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tw.tween_property(mat, "albedo_color:a", 0.0, 0.5)
+	tw.chain().tween_callback(ring.queue_free)
+
+
+## 粒子爆点：目标位置一圈小方块向外扩散 + 淡出（命中 / 爆炸 / 元素）。
+func burst(parent: Node, pos: Vector3, color: Color, count: int = 8, radius: float = 0.9, height: float = 0.5) -> void:
+	if not animations or not parent.is_inside_tree():
+		return
+	var rng := RandomNumberGenerator.new()
+	rng.randomize()
+	var origin := pos + Vector3(0.0, height, 0.0)
+	for i in count:
+		var q := MeshInstance3D.new()
+		var box := BoxMesh.new()
+		box.size = Vector3(0.13, 0.13, 0.13)
+		q.mesh = box
+		var mat := StandardMaterial3D.new()
+		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		mat.albedo_color = color
+		mat.no_depth_test = true
+		q.material_override = mat
+		parent.add_child(q)
+		q.position = origin
+		var dir := Vector3(rng.randf_range(-1.0, 1.0), rng.randf_range(0.2, 1.0), rng.randf_range(-1.0, 1.0)).normalized()
+		var tw := q.create_tween().set_parallel(true)
+		tw.tween_property(q, "position", origin + dir * radius, 0.4).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+		tw.tween_property(mat, "albedo_color:a", 0.0, 0.4)
+		tw.chain().tween_callback(q.queue_free)
+
+
+## 范围技能圈扩散：中心一个彩色圆环向外扩散（震地波/歌声/咆哮的范围可视化）。
+func ring_expand(parent: Node, pos: Vector3, color: Color, radius: float = 1.6) -> void:
+	if not animations or not parent.is_inside_tree():
+		return
+	var ring := MeshInstance3D.new()
+	var torus := TorusMesh.new()
+	torus.inner_radius = 0.9
+	torus.outer_radius = 1.0
+	ring.mesh = torus
+	ring.rotation.x = PI / 2.0
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.albedo_color = color
+	mat.no_depth_test = true
+	ring.material_override = mat
+	parent.add_child(ring)
+	ring.position = pos + Vector3(0.0, 0.15, 0.0)
+	var tw := ring.create_tween().set_parallel(true)
+	tw.tween_property(ring, "scale", Vector3(radius, radius, radius), 0.4).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tw.tween_property(mat, "albedo_color:a", 0.0, 0.4)
+	tw.chain().tween_callback(ring.queue_free)
+
+
+## 召唤/生产闪光：目标格一道上冲的光柱 + 一圈扩散环。
+func summon_flash(parent: Node, pos: Vector3, color: Color) -> void:
+	if not animations or not parent.is_inside_tree():
+		return
+	var pillar := MeshInstance3D.new()
+	var cyl := CylinderMesh.new()
+	cyl.top_radius = 0.3
+	cyl.bottom_radius = 0.3
+	cyl.height = 1.0
+	pillar.mesh = cyl
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.albedo_color = color
+	mat.no_depth_test = true
+	pillar.material_override = mat
+	parent.add_child(pillar)
+	pillar.position = pos + Vector3(0.0, 0.5, 0.0)
+	var tw := pillar.create_tween().set_parallel(true)
+	tw.tween_property(pillar, "scale", Vector3(1.4, 2.2, 1.4), 0.45).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tw.tween_property(mat, "albedo_color:a", 0.0, 0.45)
+	tw.chain().tween_callback(pillar.queue_free)
+	ring_expand(parent, pos, color, 1.2)
 
 
 func _meshes(n: Node) -> Array:

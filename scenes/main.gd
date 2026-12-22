@@ -2217,7 +2217,7 @@ func _refresh_sel_card() -> void:
 	var charges: int = int(p["charges"])
 	for i in _sel_pips.size():
 		_sel_pips[i].texture = _pip_on_tex if i < charges else _pip_off_tex
-	var valid: Array = _valid_status_keys(p.get("statuses", []))
+	var valid: Array = _valid_status_keys(_with_haste(u, p.get("statuses", [])))
 	var shown: Array = valid
 	var overflow := 0
 	if valid.size() > _sel_status_icons.size():
@@ -2239,6 +2239,24 @@ func _refresh_sel_card() -> void:
 		_sel_status_more.text = "+%d" % overflow if overflow > 0 else ""
 		_sel_status_more.visible = overflow > 0
 	_sel_card.visible = true
+
+
+## 加速领域（光环，不是状态）：空间传送门 2 格内的己方生命单位 → 追加「加速」符号。
+## 纯表现层检测，不改规则——移速 +1 仍由 Stats.effective_move 实时计算。
+func _with_haste(u, status_keys: Array) -> Array:
+	var out: Array = status_keys.duplicate()
+	if u == null or out.has("haste") or not u.is_living() or _game == null:
+		return out
+	var st: BattleState = _game.state
+	var ids: Array = st.units.keys()
+	ids.sort()
+	for id in ids:
+		var o: UnitInstance = st.units[id]
+		if o.owner == u.owner and o.has_trait(UnitData.TRAIT_HASTE_AURA) \
+				and HexGrid.distance(u.position, o.position) <= 2:
+			out.append("haste")
+			break
+	return out
 
 
 ## 把状态 key 列表过滤成「有图标 & 有说明」的有序数组（字母序，确定性；头顶牌与底部名签共用）。
@@ -3684,14 +3702,14 @@ func _make_hex_base(r: float, h: float, y_bottom: float, mat: Material) -> MeshI
 
 ## 状态 → 棋盘上显示的单字。只挑「玩家必须知道」的：不能动 / 打不动 / 会掉血。
 ## 用文字而不是 Sprite3D：棋子互相贴脸时图标会撞，文字串进名签最稳。
-## 状态图标图集（assets/ui/status_icons.png，9 列 × 2 行 × 96px，17 个图标 + 1 空位；生成脚本 scripts/gen_status_icons.py）。
+## 状态图标图集（assets/ui/status_icons.png，9 列 × 2 行 × 96px，18 个图标；生成脚本 scripts/gen_status_icons.py）。
 ## 索引 = 状态 key 字母序，必须与生成脚本 KEYS 一致；颜色只分四类（琥珀=控制/红=减益/绿=增益/紫=特殊）。
 const STATUS_ICON_INDEX := {
 	"atk_down": 0, "atk_up": 1, "beast": 2, "bleed": 3,
-	"frost": 4, "guard": 5, "illusion": 6, "incendiary": 7,
-	"invisible": 8, "move_down": 9, "move_up": 10, "poison": 11,
-	"range_down": 12, "range_up": 13, "root": 14, "stun": 15,
-	"unyielding": 16,
+	"frost": 4, "guard": 5, "haste": 6, "illusion": 7,
+	"incendiary": 8, "invisible": 9, "move_down": 10, "move_up": 11,
+	"poison": 12, "range_down": 13, "range_up": 14, "root": 15,
+	"stun": 16, "unyielding": 17,
 }
 const STATUS_ICON_COLS := 9
 const STATUS_ICON_ROWS := 2
@@ -3704,6 +3722,7 @@ const STATUS_INFO := {
 	"bleed": ["流血", "每回合准备阶段 ♥-1；生命回复可消除"],
 	"frost": ["冰冻弹", "本回合攻击命中 → 目标及相邻敌方禁足 1 回合"],
 	"guard": ["护盾", "每次受伤 -1"],
+	"haste": ["加速", "移速 +1（空间传送门 2 格内）"],
 	"illusion": ["幻象分身", "借用精灵王子数据的幻象（♥1）"],
 	"incendiary": ["燃烧弹", "本回合攻击命中 → 目标及相邻敌方额外 +1 火伤"],
 	"invisible": ["隐匿", "不可被选为目标、不阻挡视线；攻击后解除"],
@@ -3908,7 +3927,8 @@ func _refresh_plate(root: Node3D, p: Dictionary) -> void:
 	plate.set_meta("unit_db_id", int(pid) if pid is int else -1)
 	var show_bar: bool = hp < mx or is_sel
 	var show_pips: bool = charges > 0 or is_sel
-	var valid: Array = _valid_status_keys(p.get("statuses", []))
+	var uu: UnitInstance = _game.state.units.get(int(pid)) if (_game != null and _game.state.units.has(int(pid))) else null
+	var valid: Array = _valid_status_keys(_with_haste(uu, p.get("statuses", [])))
 	var shown: Array = valid
 	var overflow := 0
 	if valid.size() > PLATE_MAX_STATUS_ICONS:
@@ -4998,6 +5018,46 @@ func _error_text(code: String) -> String:
 		_: return code
 
 
+## 技能 → 音效家族（按效果类型分类，详见 docs/audio-vfx-plan.md）。
+const SKILL_SFX := {
+	"trex_bite": "phys_hit", "trex_trample": "phys_hit",
+	"gatling_incendiary": "fire", "gatling_frost": "frost",
+	"lord_roar": "magic", "lord_laser": "magic",
+	"pterosaur_double": "ranged_shot",
+	"paladin_heal": "heal", "wyrm_repair": "heal",
+	"queen_inspire_song": "heal", "treant_grow": "heal", "treant_sap": "heal",
+	"druid_beast": "heal", "sword_guard": "heal",
+	"queen_guard_song": "debuff",
+	"druid_summon": "summon", "factory_produce": "summon", "prince_mirror": "summon",
+	"ranger_invisible": "summon",
+	"raptor_explode": "explode", "treant_quake": "explode",
+	"portal_swap": "magic", "portal_link": "magic",
+}
+
+
+## 普通攻击命中音效：远程 → ranged_shot，近战 → phys_hit。
+func _hit_sfx_for(st: BattleState, attacker_id: int) -> String:
+	if attacker_id < 0 or not st.units.has(attacker_id):
+		return "hit"
+	var u: UnitInstance = st.units[attacker_id]
+	if str(UnitData.get_unit(u.unit_id).get("attack_type", "melee")) == UnitData.ATTACK_RANGED:
+		return "ranged_shot"
+	return "phys_hit"
+
+
+## 技能范围圈/召唤闪光的颜色（按技能语义：土/金/紫/蓝/绿/橙）。
+func _skill_ring_color(sid: String) -> Color:
+	match sid:
+		"treant_quake": return Color(0.85, 0.60, 0.20)
+		"queen_guard_song", "queen_inspire_song": return Color(0.90, 0.72, 0.40)
+		"lord_roar": return Color(0.72, 0.52, 1.0)
+		"sword_guard": return Color(0.50, 0.80, 1.0)
+		"druid_summon": return Color(0.50, 0.90, 0.50)
+		"factory_produce": return Color(1.0, 0.70, 0.30)
+		"prince_mirror": return Color(0.72, 0.60, 1.0)
+	return Color(1.0, 1.0, 1.0)
+
+
 ## 事件 → 动画 / 音效 / 统计。只读 `events` 与棋子节点，不碰规则状态。
 ## 在 `_sync_pieces()` 之前调用：此时攻击者与目标都还在原位，冲刺方向才对；
 ## 滑动（移动 / 击退）与阵亡淡出则由随后的 `_sync_pieces()` 负责。
@@ -5041,26 +5101,43 @@ func _play_events(events: Array) -> void:
 					continue
 				var rest: Vector3 = tnode.get_meta(&"rest", tnode.position)
 				if amt > 0:
-					_fx.play("hit")
+					_fx.play(_hit_sfx_for(st, attacker), 0.1)
 					_fx.hit_flash(tnode, rest)
 					_fx.float_text(self, rest, "-%d" % amt, Color(1.0, 0.45, 0.38), _ui_font, k)
+					_fx.burst(self, rest, Color(1.0, 0.75, 0.4), 6, 0.7)   # 命中爆点
+					if int(ev.get("aura", 0)) > 0:
+						_fx.aura_burst(tnode)   # 守护光环减伤波纹（被动触发微特效）
 					if attacker >= 0 and st.units.has(attacker):
 						_stats["damage"][st.units[attacker].owner] += amt
 				elif amt == 0:
 					_fx.play("miss")
 					_fx.float_text(self, rest, "未命中", Color(0.75, 0.80, 0.86), _ui_font, k)
 			"charged":
+				_fx.play("charge")
 				var cnode: Node3D = _pieces.get(int(ev["unit"]))
 				if cnode != null:
 					_fx.float_text(self, cnode.get_meta(&"rest", cnode.position),
 						"+%d ○" % int(ev["amount"]), TITLE_VIOLET, _ui_font, k)
 			"skill":
-				_fx.play("skill")
+				var sid := str(ev.get("skill", ""))
+				_fx.play(SKILL_SFX.get(sid, "skill"))
+				# 技能专属动画：范围技能圈扩散 / 召唤闪光
+				var sunit: Node3D = _pieces.get(int(ev.get("unit", -1)))
+				if sunit != null:
+					var spos: Vector3 = sunit.get_meta(&"rest", sunit.position)
+					match sid:
+						"treant_quake", "queen_guard_song", "queen_inspire_song", "lord_roar", "sword_guard":
+							_fx.ring_expand(self, spos, _skill_ring_color(sid), 1.8)
+						"druid_summon", "factory_produce", "prince_mirror":
+							_fx.summon_flash(self, spos, _skill_ring_color(sid))
 			"died":
-				_fx.play("die")
+				_fx.play("explode")
 				var ko := int(ev.get("killer_owner", -1))
 				if ko >= 0 and ko < 2:
 					_stats["kills"][ko] += 1
+				var dnode: Node3D = _pieces.get(int(ev.get("target", -1)))
+				if dnode != null:
+					_fx.burst(self, dnode.get_meta(&"rest", dnode.position), Color(1.0, 0.5, 0.15), 10, 1.2)
 			"turn_end":
 				_fx.play("turn")
 

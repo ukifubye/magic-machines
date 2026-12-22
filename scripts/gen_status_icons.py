@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""生成状态效果图标图集：assets/ui/status_icons.png（9 列 × 2 行，每格 96px，17 个图标 + 1 空位）。
+"""生成状态效果图标图集：assets/ui/status_icons.png（9 列 × 2 行，每格 96px，18 个图标）。
 
 设计约束：
 - 索引顺序必须与 scenes/main.gd 的 STATUS_ICON_INDEX 完全一致（按状态 key 字母序）。
@@ -13,7 +13,7 @@ from PIL import Image, ImageDraw
 import os
 
 CELL = 192
-COLS, ROWS = 9, 2   # 17 个图标 + 1 空位（字母序，与 main.gd 的 STATUS_ICON_INDEX 一致）
+COLS, ROWS = 9, 2   # 18 个图标（字母序，与 main.gd 的 STATUS_ICON_INDEX 一致）
 OUT = os.path.join(os.path.dirname(__file__), "..", "assets", "ui", "status_icons.png")
 
 BG = (16, 20, 28, 235)
@@ -25,10 +25,10 @@ CAT = {
 }
 KEYS = [
     ("atk_down", "debuff"), ("atk_up", "buff"), ("beast", "special"), ("bleed", "debuff"),
-    ("frost", "debuff"), ("guard", "buff"), ("illusion", "special"), ("incendiary", "debuff"),
-    ("invisible", "special"), ("move_down", "debuff"), ("move_up", "buff"), ("poison", "debuff"),
-    ("range_down", "debuff"), ("range_up", "buff"), ("root", "control"), ("stun", "control"),
-    ("unyielding", "buff"),
+    ("frost", "debuff"), ("guard", "buff"), ("haste", "buff"), ("illusion", "special"),
+    ("incendiary", "debuff"), ("invisible", "special"), ("move_down", "debuff"), ("move_up", "buff"),
+    ("poison", "debuff"), ("range_down", "debuff"), ("range_up", "buff"), ("root", "control"),
+    ("stun", "control"), ("unyielding", "buff"),
 ]
 
 
@@ -84,6 +84,10 @@ def draw_icon(d, key, cat):
     elif key == "guard":
         d.polygon([(cx, cy - 62), (cx + 48, cy - 40), (cx + 48, cy + 6), (cx, cy + 62), (cx - 48, cy + 6), (cx - 48, cy - 40)], fill=c)
         d.line([(cx, cy - 40), (cx, cy + 40)], fill=bgc, width=9)
+    elif key == "haste":
+        # 加速：两个朝右的 V 形箭头（速度感）
+        for dx in (-26, 14):
+            d.line([(cx + dx, cy - 46), (cx + dx + 30, cy), (cx + dx, cy + 46)], fill=c, width=13, joint="curve")
     elif key == "illusion":
         # 幻象分身：两个错开的方框（复制 / 伪装）
         d.rounded_rectangle([cx - 50, cy - 44, cx + 10, cy + 16], radius=12, outline=c, width=11)

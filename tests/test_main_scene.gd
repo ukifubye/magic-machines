@@ -292,8 +292,8 @@ func _run() -> void:
 	var fplate: Node3D = full_node.get_node("Plate")
 	_ok(not (fplate.get_node("HpFill") as MeshInstance3D).visible and not (fplate.get_node("Pip0") as MeshInstance3D).visible, "满血 0 充能无状态 → 信息牌整块隐藏")
 	full_node.queue_free()
-	_ok(main._status_icons_tex != null and main._status_icon_region(9) == Rect2(0, 96, 96, 96), "状态图标图集（9 列）：9 号 move_down 在第 2 行第 1 列")
-	_ok(main._status_icon_region(int(main.STATUS_ICON_INDEX["illusion"])) == Rect2(576, 0, 96, 96), "幻象分身图标 = 第 1 行第 7 列（index 6）")
+	_ok(main._status_icons_tex != null and main._status_icon_region(9) == Rect2(0, 96, 96, 96), "状态图标图集（9 列）：index 9 在第 2 行第 1 列")
+	_ok(main._status_icon_region(int(main.STATUS_ICON_INDEX["illusion"])) == Rect2(672, 0, 96, 96), "幻象分身图标 = 第 1 行第 8 列（index 7，haste 插入后顺延）")
 
 	# ⑬ 打磨：收紧显隐规则 / 「+N」角标 / 状态说明浮窗
 	#    a) 满血但有充能 → 不再画满血红条，只出充能菱形
