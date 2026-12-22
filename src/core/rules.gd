@@ -114,8 +114,8 @@ static func _blockers(state: BattleState) -> Dictionary:
 ## 白色骰 → 攻击者充能；击杀 → 走统一死亡结算（主将+1○ / 引燃）。
 ## coordinated = 这是一次「协同攻击」（多只狼同时宣告打同一目标）：狂暴嗜血按卡面每只 +1，
 ## 而不是逐只累加（总数已知，不必再用「已攻击数量」代替）。
-## surge：魔力激荡「命中时消耗 X○ 额外造成 X 点伤害」——由攻击动作传入，未命中不消耗。
-static func resolve_attack(attacker: UnitInstance, defender: UnitInstance, state: BattleState, bonus: int = 0, coordinated: bool = false, surge: int = 0) -> Dictionary:
+## 攻击结算：掷骰 + 命中伤害。魔力激荡改「命中后 pending_surge 追加」（见 action_layer._do_attack）。
+static func resolve_attack(attacker: UnitInstance, defender: UnitInstance, state: BattleState, bonus: int = 0, coordinated: bool = false) -> Dictionary:
 	var blood: int = (1 if attacker.has_trait(UnitData.TRAIT_BLOODLUST) else 0) if coordinated \
 		else bloodlust_bonus(attacker, defender, state)
 	var n := Stats.effective_attack(attacker, state) + bonus + blood
@@ -130,10 +130,6 @@ static func resolve_attack(attacker: UnitInstance, defender: UnitInstance, state
 	if hits > 0:
 		if defender.has_status(UnitInstance.STATUS_POISON):
 			hits += 1
-		if surge > 0:
-			var actual := mini(surge, attacker.charges)
-			attacker.charges -= actual
-			hits += actual
 	var dmg: Dictionary = deal_damage_ex(state, defender, hits, attacker.owner)
 	var killed: bool = dmg["killed"]
 	Triggers.on_dealt_damage(state, attacker, dmg["actual"])

@@ -314,7 +314,7 @@ static func pack_entry(game, unit_id: int) -> Dictionary:
 
 ## 该单位本回合最多能花多少 ○（技能里 X 的上限）。
 static func max_amount(unit: UnitInstance) -> int:
-	return maxi(unit.charges, 1)
+	return clampi(unit.charges, 0, 3)
 
 
 # ---------------------------------------------------------------- 内部

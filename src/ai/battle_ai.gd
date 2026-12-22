@@ -118,6 +118,25 @@ static func play_turn(game) -> Array:
 				if br["ok"]:
 					applied.append(ba)
 				continue
+		# 魔力激荡待 surge 响应：攻击方（当前玩家）自动选追加伤害，再继续回合
+		if not st.pending_surge.is_empty():
+			var ps: Dictionary = st.pending_surge
+			var uid := int(ps.get("attacker_id", -1))
+			var inst: UnitInstance = st.units.get(uid)
+			if inst != null:
+				var amount := mini(inst.charges, 3)
+				var sa := {"type": "surge", "actor": uid, "args": {"amount": amount},
+					"seq": st.next_seq, "player": inst.owner}
+				var sr: Dictionary = game.apply(sa)
+				if sr["ok"]:
+					applied.append(sa)
+					continue
+				# surge 失败（无 AP 等）则跳过
+				var skip := {"type": "skip_surge", "actor": uid, "seq": st.next_seq, "player": inst.owner}
+				var skr: Dictionary = game.apply(skip)
+				if skr["ok"]:
+					applied.append(skip)
+				continue
 		var a := next_action(game)
 		if a.is_empty():
 			break

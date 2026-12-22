@@ -38,6 +38,8 @@ var winner: int = -1
 var pending_block: Array = []
 ## 已阵亡单位的 {owner, unit_id} 记录（不屈龙魂「进入不屈时补吸收」用；主将不记）
 var fallen_units: Array = []
+## 待响应的魔力激荡：{attacker_id, target_id}（法师攻击命中后，等攻击方选 surge 追加伤害）
+var pending_surge: Dictionary = {}
 
 var _next_id: int = 1
 
@@ -222,7 +224,7 @@ func checkpoint() -> Dictionary:
 		saved[id] = [inst, UnitInstance.from_dict(inst.to_dict())]
 	return {"units": saved, "rng": rng.state, "next_id": _next_id,
 		"players": players.duplicate(true), "game_over": game_over, "winner": winner,
-		"pending_block": pending_block.duplicate(true), "fallen_units": fallen_units.duplicate(true)}
+		"pending_block": pending_block.duplicate(true), "fallen_units": fallen_units.duplicate(true), "pending_surge": pending_surge.duplicate(true)}
 
 
 ## 回到检查点。**原位**恢复：外部持有的单位引用仍然有效。
@@ -244,6 +246,7 @@ func rollback(cp: Dictionary) -> void:
 	winner = cp["winner"]
 	pending_block = (cp.get("pending_block", []) as Array).duplicate(true)
 	fallen_units = (cp.get("fallen_units", []) as Array).duplicate(true)
+	pending_surge = (cp.get("pending_surge", {}) as Dictionary).duplicate(true)
 
 
 # ---------------------------------------------------------------- 序列化
@@ -276,6 +279,7 @@ func to_dict() -> Dictionary:
 		"winner": winner,
 		"pending_block": pending_block.duplicate(true),
 		"fallen_units": fallen_units.duplicate(true),
+		"pending_surge": pending_surge.duplicate(true),
 		"next_id": _next_id,
 	}
 
@@ -323,6 +327,8 @@ static func from_dict(d: Dictionary) -> BattleState:
 		st.pending_block = []
 	var fu = d.get("fallen_units", [])
 	st.fallen_units = fu.duplicate(true) if typeof(fu) == TYPE_ARRAY else []
+	var psu = d.get("pending_surge", {})
+	st.pending_surge = psu.duplicate(true) if typeof(psu) == TYPE_DICTIONARY else {}
 	st._next_id = _as_int(d.get("next_id"), _max_unit_id(st.units) + 1)
 	return st
 

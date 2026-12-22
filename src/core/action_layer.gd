@@ -25,10 +25,12 @@ const Stats = preload("res://src/core/stats.gd")
 ## 失败返回 {"ok": false, "error": "<错误码>", "events": []}。
 static func apply_action(state: BattleState, tm: TurnManager, action: Dictionary) -> Dictionary:
 	var err := ""
-	if state.pending_block.is_empty() or _head_mage(state) == null:
-		err = _precheck(state, action)
-	else:
+	if not state.pending_block.is_empty() and _head_mage(state) != null:
 		err = _precheck_block(state, action)   # 有待抵消响应：只接受 block / skip_block，跳过「当前玩家」校验
+	elif not state.pending_surge.is_empty():
+		err = _precheck_surge(state, action)   # 有待 surge 响应：只接受攻击方的 surge / skip_surge
+	else:
+		err = _precheck(state, action)
 	if err == "":
 		var events: Array = []
 		var hp_before := _hp_snapshot(state)
@@ -49,6 +51,10 @@ static func apply_action(state: BattleState, tm: TurnManager, action: Dictionary
 				err = _do_block(state, action, events)
 			"skip_block":
 				err = _do_skip_block(state, action, events)
+			"surge":
+				err = _do_surge(state, tm, action, events)
+			"skip_surge":
+				err = _do_skip_surge(state, action, events)
 			_:
 				err = "bad_args"
 		if err == "":
@@ -135,6 +141,67 @@ static func _do_skip_block(state: BattleState, action: Dictionary, events: Array
 	if _i(action.get("actor", -1), -1) != head.id:
 		return "pending_block"
 	state.pending_block.pop_front()
+	return ""
+
+
+## 有待 surge 响应时，下一个动作必须是攻击方的 surge / skip_surge。
+## 攻击方就是当前玩家（surge 是攻击的追加），校验 current_player。
+static func _precheck_surge(state: BattleState, action: Dictionary) -> String:
+	if _i(action.get("seq", -1), -1) != state.next_seq:
+		return "seq_out_of_order"
+	if state.game_over or state.phase != BattleState.Phase.ACTION:
+		return "not_action_phase"
+	var atype := str(action.get("type", ""))
+	if atype != "surge" and atype != "skip_surge":
+		return "pending_surge"
+	var ps: Dictionary = state.pending_surge
+	if ps.is_empty():
+		return "pending_surge"
+	if _i(action.get("actor", -1), -1) != _i(ps.get("attacker_id", -1), -1):
+		return "pending_surge"
+	if _i(action.get("player", -1), -1) != state.current_player:
+		return "not_your_turn"
+	return ""
+
+
+## 魔力激荡：攻击命中后，攻击方选消耗 X 个○（+1 AP）对目标追加 X 点伤害。
+static func _do_surge(state: BattleState, tm: TurnManager, action: Dictionary, events: Array) -> String:
+	var ps: Dictionary = state.pending_surge
+	if ps.is_empty():
+		return "pending_surge"
+	var actor_id := _i(action.get("actor", -1), -1)
+	if actor_id != _i(ps.get("attacker_id", -1), -1):
+		return "pending_surge"
+	var amount := _i(_args(action).get("amount", 0), 0)
+	if amount < 0:
+		return "bad_args"
+	var actor: UnitInstance = state.units.get(actor_id)
+	var target: UnitInstance = state.units.get(_i(ps.get("target_id", -1), -1))
+	if amount > 0:
+		if tm.current_action_points() <= 0:
+			return "no_action_points"
+		if actor == null or not actor.is_alive() or amount > actor.charges:
+			return "bad_args"
+		if target == null or not target.is_alive():
+			return "bad_args"
+		tm.spend_action_point()
+		actor.charges -= amount
+		var before: Array = state.units.keys()
+		Rules.deal_damage(state, target, amount, actor.owner)
+		events.append({"type": "surged", "unit": actor_id, "amount": amount})
+		_append_deaths(state, before, actor, events)
+	state.pending_surge = {}
+	return ""
+
+
+## 跳过魔力激荡（攻击方不追加伤害）。
+static func _do_skip_surge(state: BattleState, action: Dictionary, events: Array) -> String:
+	var ps: Dictionary = state.pending_surge
+	if ps.is_empty():
+		return "pending_surge"
+	if _i(action.get("actor", -1), -1) != _i(ps.get("attacker_id", -1), -1):
+		return "pending_surge"
+	state.pending_surge = {}
 	return ""
 
 
@@ -411,28 +478,18 @@ static func _do_attack(state: BattleState, tm: TurnManager, action: Dictionary, 
 		# 卡面「远离剑甲龙的任意方向」：落点必须比现在离攻击者更远
 		if HexGrid.distance(actor.position, target.position + push) <= HexGrid.distance(actor.position, target.position):
 			return "bad_args"
-	# 魔力激荡：攻击命中时消耗 surge 个○额外造成 surge 点伤害（仅法师）
-	var surge := 0
-	var raw_surge = _args(action).get("surge")
-	if raw_surge != null:
-		if not (raw_surge is int or raw_surge is float):
-			return "bad_args"   # 非数值 surge 不能静默当成 0
-		surge = int(raw_surge)
-		if surge < 0 or not actor.has_trait(UnitData.TRAIT_ORB):
-			return "bad_args"
-		if surge > actor.charges:
-			return "bad_args"
-
 	# ── 校验全部通过，以下开始改状态 ──
 	if not free_shot:
 		tm.spend_action_point()
 		state.mark_shared_paid(actor.owner, sgroup, "attack")
 	var before: Array = state.units.keys()
+	var last_hits := 0
 	for u in group:
 		if not target.is_alive():
 			break
 		var bonus := Rules.unstoppable_bonus(u, target)
-		var r: Dictionary = Rules.resolve_attack(u, target, state, bonus, group.size() > 1, surge)
+		var r: Dictionary = Rules.resolve_attack(u, target, state, bonus, group.size() > 1)
+		last_hits = r["hits"]
 		Rules.mark_attacked(u, target)
 		events.append({"type": "dice", "unit": u.id,
 			"dice": r["dice"], "hits": r["hits"], "charges": r["charges"]})
@@ -442,6 +499,10 @@ static func _do_attack(state: BattleState, tm: TurnManager, action: Dictionary, 
 		# 势不可挡：命中后可以把目标推开一格
 		if push != null and r["hits"] > 0 and target.is_alive():
 			_push_target(state, target, push, events)
+	# 魔力激荡：法师攻击命中后，进入「待 surge」响应（攻击方选消耗几○追加伤害，耗 1 AP）
+	if actor.has_trait(UnitData.TRAIT_ORB) and actor.charges > 0 and target.is_alive() and last_hits > 0 \
+			and tm.current_action_points() > 0:
+		state.pending_surge = {"attacker_id": actor.id, "target_id": target.id}
 	_append_deaths(state, before, actor, events)
 	return ""
 

@@ -29,8 +29,8 @@ const SKILLS := {
 	"lord_roar": {"unit": "mechanical_dragon_lord", "name": "巨龙咆哮", "kind": "active", "ap_cost": 1, "charge_cost": 2},
 	"pterosaur_double": {"unit": "wind_pterosaur", "name": "双管齐下", "kind": "active", "ap_cost": 1, "charge_cost": 1},
 	"factory_produce": {"unit": "heat_factory", "name": "生产", "kind": "active", "ap_cost": 1, "charge_cost": 0},
-	"druid_summon": {"unit": "druid", "name": "野兽召唤", "kind": "active", "ap_cost": 1, "charge_cost": 0},
-	"treant_grow": {"unit": "golden_treant", "name": "野蛮生长", "kind": "active", "ap_cost": 1, "charge_cost": 0},
+	"druid_summon": {"unit": "druid", "name": "野兽召唤", "kind": "active", "ap_cost": 1, "charge_cost": 0, "min_charge": 1},
+	"treant_grow": {"unit": "golden_treant", "name": "野蛮生长", "kind": "active", "ap_cost": 1, "charge_cost": 0, "min_charge": 1},
 	"sword_guard": {"unit": "sword_armor_dragon", "name": "玄武力场", "kind": "active", "ap_cost": 1, "charge_cost": 1},
 	"queen_guard_song": {"unit": "elf_queen", "name": "守御之歌", "kind": "active", "ap_cost": 1, "charge_cost": 1},
 	"queen_inspire_song": {"unit": "elf_queen", "name": "鼓舞之歌", "kind": "active", "ap_cost": 1, "charge_cost": 1},
@@ -90,6 +90,9 @@ static func can_use(unit: UnitInstance, skill_id: String) -> bool:
 	if unit.has_used_skill:
 		return false
 	if unit.charges < meta.get("charge_cost", 0):
+		return false
+	# 可变充能（消耗 X 个○、charge_cost 记 0 的）技能：至少要 1 个○才能发动，否则灰显
+	if unit.charges < meta.get("min_charge", 0):
 		return false
 	return true
 

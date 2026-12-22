@@ -679,14 +679,24 @@ func _test_mage_surge() -> void:
 	var mage: UnitInstance = st.units[mage_id]
 	var enemy_id := st.spawn_unit("scavenger_wyrm", 1, Vector2i(2, 1))
 	var enemy: UnitInstance = st.units[enemy_id]
-	# 魔力激荡改为「命中触发」：surge 作为攻击参数，命中才消耗 ○ + 额外伤害，未命中不消耗。
+	# 魔力激荡改为「命中后触发」：攻击命中 → 设 pending_surge → surge 动作消耗 ○ + 1 AP 追加伤害。
+	var tm := TurnManager.new(st)
+	tm.begin_turn()
 	var proven := false
 	for i in 80:
 		enemy.hp = enemy.max_hp()
 		mage.charges = 2
-		var res: Dictionary = Rules.resolve_attack(mage, enemy, st, 0, false, 2)
-		if res["hits"] > 0:
-			_eq(mage.charges, 0, "命中时消耗 2○")
+		mage.has_attacked = false
+		mage.attacks_this_turn = 0
+		st.pending_surge = {}
+		_attack(st, tm, mage_id, {}, enemy_id)
+		if not st.pending_surge.is_empty():
+			_eq(mage.charges, 2, "命中后选 surge 前 ○ 保留")
+			var hp_before: int = enemy.hp
+			var r2: Dictionary = ActionLayer.apply_action(st, tm, {"seq": st.next_seq, "player": st.current_player, "type": "surge", "actor": mage_id, "args": {"amount": 2}})
+			_ok(r2["ok"], "surge 动作成功")
+			_eq(mage.charges, 0, "surge 消耗 2○")
+			_ok(enemy.hp < hp_before, "surge 追加伤害")
 			proven = true
 			break
 		_eq(mage.charges, 2, "未命中时 ○ 保留")

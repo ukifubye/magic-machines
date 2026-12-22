@@ -4651,46 +4651,47 @@ func _start_positions(n: int) -> void:
 		_set_tile(pos, _mat_move)
 
 
-## 普通攻击入口：法师（魔力激荡）且有○时，先选消耗几个○加伤害，否则直接攻击。
+## 普通攻击入口：直接攻击。魔力激荡改「命中后」弹窗（见 _prompt_surge）。
 func _begin_attack(target: int) -> void:
-	var actor = _game.state.units.get(_selected)
-	if actor != null and actor.has_trait(UnitData.TRAIT_ORB) and actor.charges > 0:
-		_pending_attack_target = target
-		_show_surge_buttons()
-	else:
-		_submit({"type": "attack", "actor": _selected, "target": target})
+	_submit({"type": "attack", "actor": _selected, "target": target})
 
 
-## 魔力激荡：弹窗选消耗几个○（0 = 不加伤害）。
+## 魔力激荡：攻击命中后弹窗，选消耗几个○（+1 AP）追加伤害（0 = 不追加）。
 func _show_surge_buttons() -> void:
-	_clear_skill_buttons()
-	var u = _game.state.units[_selected]
+	var ps: Dictionary = _game.state.pending_surge
+	var u = _game.state.units.get(int(ps.get("attacker_id", -1)))
+	if u == null:
+		return
 	var cap := mini(u.charges, 3)
-	var none := _make_amount_button("不加○")
-	none.pressed.connect(_do_surge_attack.bind(0))
+	_clear_skill_buttons()
+	var none := _make_amount_button("不追加")
+	none.pressed.connect(_do_surge.bind(0))
 	_skill_panel.add_child(none)
 	for n in range(1, cap + 1):
 		var b := _make_amount_button("○×%d" % n)
-		b.pressed.connect(_do_surge_attack.bind(n))
+		b.pressed.connect(_do_surge.bind(n))
 		_skill_panel.add_child(b)
 	var cancel := _make_amount_button("取消", false)
 	cancel.pressed.connect(_cancel_surge)
 	_skill_panel.add_child(cancel)
-	_hint_label.text = "「魔力激荡」：命中时消耗○额外造成伤害，选几个○？"
+	_hint_label.text = "「魔力激荡」：命中！消耗几个○追加伤害（+1 行动点）？"
 	_hint_label.visible = true
 
 
-## 取消「魔力激荡」选○：清掉待攻击目标并刷新按钮（否则 Esc 永远进不了菜单）。
+## 取消「魔力激荡」选○：提交跳过（否则 Esc 永远进不了菜单）。
 func _cancel_surge() -> void:
-	_pending_attack_target = -1
-	_select(_selected)
+	if _game == null or _game.state.pending_surge.is_empty():
+		return
+	var attacker := int((_game.state.pending_surge as Dictionary).get("attacker_id", -1))
+	_submit({"type": "skip_surge", "actor": attacker})
 
 
-## 提交带 surge 的攻击。
-func _do_surge_attack(n: int) -> void:
-	var target := _pending_attack_target
-	_pending_attack_target = -1
-	_submit({"type": "attack", "actor": _selected, "target": target, "args": {"surge": n}})
+## 提交 surge 动作（amount=0 等价跳过）。
+func _do_surge(amount: int) -> void:
+	if _game == null or _game.state.pending_surge.is_empty():
+		return
+	var attacker := int((_game.state.pending_surge as Dictionary).get("attacker_id", -1))
+	_submit({"type": "surge", "actor": attacker, "args": {"amount": amount}})
 
 
 ## 把「选中 + 待完成的技能输入」全部回到初值。开局 / 载入 / 返回标题 / 撤销都走这里，
@@ -5123,7 +5124,7 @@ func _show_dice(_unit_id: int, dice: Array) -> void:
 		# 抛起再落下（0.6s）
 		var bounce := die.create_tween()
 		bounce.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-		bounce.tween_property(die, "position:y", 0.6, 0.3)
+		bounce.tween_property(die, "position:y", 0.45, 0.3)
 		bounce.set_ease(Tween.EASE_IN)
 		bounce.tween_property(die, "position:y", 0.0, 0.3)
 
@@ -5168,6 +5169,9 @@ func _after_action() -> void:
 	# 魔力法球：攻击命中后若有法师待抵消，弹出响应（人类）或 AI 自动抵消
 	if _game != null and not _game.state.pending_block.is_empty() and not _ai_running:
 		_prompt_block()
+	# 魔力激荡：攻击命中后若攻击方待选 surge，弹出响应（人类）或 AI 自动追加
+	if _game != null and not _game.state.pending_surge.is_empty() and not _ai_running:
+		_prompt_surge()
 
 
 ## 魔力法球响应：法师方是人类则弹窗选抵消，是 AI 则自动抵消。
@@ -5224,6 +5228,31 @@ func _do_block(amount: int) -> void:
 		return
 	var uid := int((_game.state.pending_block[0] as Dictionary).get("unit_id", -1))
 	_submit({"type": "block", "actor": uid, "args": {"amount": amount}})
+
+
+## 魔力激荡：攻击命中后，决定谁来选 surge（AI 自动 / 联机对方不弹 / 本地玩家弹窗）。
+func _prompt_surge() -> void:
+	var ps: Dictionary = _game.state.pending_surge
+	var uid := int(ps.get("attacker_id", -1))
+	var inst = _game.state.units.get(uid)
+	if inst == null:
+		return
+	if _ai_enabled and inst.owner == AI_PLAYER:
+		_ai_auto_surge()
+	elif _game_mode == "online" and inst.owner != _net_my_seat:
+		return   # 联机：surge 窗口只弹给攻击方本人
+	else:
+		_show_surge_buttons()
+
+
+## AI 法师攻击命中后：有○就追加（尽量打满）。
+func _ai_auto_surge() -> void:
+	var ps: Dictionary = _game.state.pending_surge
+	var uid := int(ps.get("attacker_id", -1))
+	var inst = _game.state.units.get(uid)
+	if inst == null:
+		return
+	_do_surge(mini(inst.charges, 3))
 
 
 ## 女王之怒：技能栏末尾加「分配○」按钮。
@@ -5367,6 +5396,26 @@ func _run_ai_turn() -> void:
 			break
 		if not _game.state.pending_block.is_empty():
 			break   # 有法师待抵消响应，暂停 AI，等人类选抵消
+		if not _game.state.pending_surge.is_empty():
+			# 魔力激荡：AI 攻击命中后自动追加伤害（有○就追加，无 AP 就跳过）
+			var ps: Dictionary = _game.state.pending_surge
+			var uid := int(ps.get("attacker_id", -1))
+			var inst = _game.state.units.get(uid)
+			if inst != null:
+				var amount := mini(inst.charges, 3)
+				var sa := {"type": "surge", "actor": uid, "args": {"amount": amount},
+					"seq": _game.state.next_seq, "player": AI_PLAYER}
+				var sr: Dictionary = _game.apply(sa)
+				if sr["ok"]:
+					_log(Narrator.describe(sr["events"], _names, _names_owner, _log_viewer()))
+					_play_events(sr["events"])
+				else:
+					var sk := {"type": "skip_surge", "actor": uid, "seq": _game.state.next_seq, "player": AI_PLAYER}
+					var skr := _game.apply(sk)
+					if skr["ok"]:
+						_play_events(skr["events"])
+			await get_tree().process_frame
+			continue
 		_clear_dice_views()   # AI 执行新动作：清掉上一轮掷骰留下的骰子
 		# 教程放水：AI 照常移动/放技能，但每回合最多攻击一次（攻击过 1 次后只移动）
 		var allow_attack := (not _tut_active) or attacks_this_turn < 1
@@ -5412,7 +5461,7 @@ func _build_overlays() -> void:
 	# 骰子容器 _dice_root 在视口内，_show_dice 往里面放 Die3D 并驱动旋转动画。
 	_dice_viewport = SubViewport.new()
 	_dice_viewport.transparent_bg = true
-	_dice_viewport.size = Vector2i(150, 190)   # 4 行 3 列骰盘，留出抛起/旋转的余量
+	_dice_viewport.size = Vector2i(190, 250)   # 4 行 3 列骰盘，留足旋转/抛起余量，避免被视口边界裁剪
 	_dice_viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	_dice_viewport.msaa_3d = Viewport.MSAA_2X
 	_dice_viewport.own_world_3d = true   # 独立 3D 世界：骰子光照只由本视口内的灯/环境提供
@@ -5425,7 +5474,7 @@ func _build_overlays() -> void:
 	# 虚拟骰盘：无材质、无可见边框，只是 3×3 固定位置（见 _show_dice 的 9 格槽位）
 	var dice_cam := Camera3D.new()
 	dice_cam.fov = 35.0
-	dice_cam.position = Vector3(0, 9.0, 0.0)   # 正俯视：从桌面顶部垂直往下看，骰子平铺无纵深
+	dice_cam.position = Vector3(0, 11.0, 0.0)   # 正俯视：从桌面顶部垂直往下看，骰子平铺无纵深
 	dice_cam.current = true   # SubViewport 必须有 current 相机，否则黑屏
 	_dice_viewport.add_child(dice_cam)
 	dice_cam.look_at(Vector3.ZERO, Vector3.FORWARD)   # 加入树后再 look_at（up 用 FORWARD 避免正俯视 gimbal lock）
@@ -5455,10 +5504,10 @@ func _build_overlays() -> void:
 	_dice_tex.grow_horizontal = Control.GROW_DIRECTION_END
 	_dice_tex.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	_dice_tex.offset_left = 70.0
-	_dice_tex.offset_right = 220.0   # 70 + 150 宽
-	_dice_tex.offset_top = -363.0
-	_dice_tex.offset_bottom = -173.0
-	_dice_tex.custom_minimum_size = Vector2(150, 190)
+	_dice_tex.offset_right = 260.0   # 70 + 190 宽
+	_dice_tex.offset_top = -420.0
+	_dice_tex.offset_bottom = -170.0
+	_dice_tex.custom_minimum_size = Vector2(190, 250)
 	_dice_tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	_dice_tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	_dice_tex.mouse_filter = Control.MOUSE_FILTER_IGNORE

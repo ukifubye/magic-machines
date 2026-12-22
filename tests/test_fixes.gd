@@ -77,11 +77,11 @@ func _p1_poison_and_surge_need_a_hit() -> void:
 	Rules.resolve_attack(atk, def, st)
 	_eq(def.hp, hp0, "0 命中时中毒不造成伤害")
 
-	# 攻击力 0 + surge>0：不该掉血，且 ○ 不消耗（0 命中不触发）
+	# 攻击力 0：0 命中不造成伤害、不消耗 ○（魔力激荡已改命中后 pending_surge，见 test_r3 mage_surge）
 	atk.charges = 3
-	Rules.resolve_attack(atk, def, st, 0, false, 3)
-	_eq(def.hp, hp0, "0 命中时 surge 不造成伤害")
-	_eq(atk.charges, 3, "0 命中时 surge 不消耗 ○")
+	Rules.resolve_attack(atk, def, st)
+	_eq(def.hp, hp0, "0 命中不造成伤害")
+	_eq(atk.charges, 3, "0 命中不消耗 ○")
 
 	# 命中时：中毒 +1（surge=0 时）
 	var st2 := _mk(2024)
@@ -110,24 +110,32 @@ func _p1_poison_and_surge_need_a_hit() -> void:
 			break
 	_ok(saw_zero and saw_positive, "该用例应同时覆盖 0 命中与有命中两种分支")
 
-	# 有命中时 surge 生效并消耗 ○
+	# 有命中时：攻击命中后设 pending_surge，surge 动作消耗 ○ 追加伤害
 	var st3 := _mk(99)
-	var lord3: UnitInstance = st3.units[st3.spawn_unit("mechanical_dragon_lord", 0, Vector2i(0, 0))]
-	var t3: UnitInstance = st3.units[st3.spawn_unit("golden_treant", 1, Vector2i(1, 0))]
+	st3.current_player = 1   # 让 ELF（法师）行动
+	var mage3: UnitInstance = st3.units[st3.spawn_unit("high_elf_mage", 1, Vector2i(0, 0))]
+	var t3: UnitInstance = st3.units[st3.spawn_unit("golden_treant", 0, Vector2i(1, 0))]
+	var tm3 := TurnManager.new(st3)
+	tm3.begin_turn()
 	var consumed_ok := true
 	var applied_ok := true
 	for i in 80:
 		t3.hp = t3.max_hp()
-		lord3.charges = 2
-		var res: Dictionary = Rules.resolve_attack(lord3, t3, st3, 0, false, 2)
-		if res["hits"] > 0:
-			if lord3.charges != 0:
+		mage3.charges = 2
+		mage3.has_attacked = false
+		mage3.attacks_this_turn = 0
+		st3.pending_surge = {}
+		ActionLayer.apply_action(st3, tm3, {"seq": st3.next_seq, "player": 1, "type": "attack", "actor": mage3.id, "target": t3.id})
+		if not st3.pending_surge.is_empty():
+			var hp_before: int = t3.hp
+			ActionLayer.apply_action(st3, tm3, {"seq": st3.next_seq, "player": 1, "type": "surge", "actor": mage3.id, "args": {"amount": 2}})
+			if mage3.charges != 0:
 				consumed_ok = false
-			if t3.hp != t3.max_hp() - res["hits"]:
+			if t3.hp >= hp_before:
 				applied_ok = false
 			break
 	_ok(consumed_ok, "命中时 surge 消耗 ○")
-	_ok(applied_ok, "命中时伤害包含 surge")
+	_ok(applied_ok, "命中时 surge 追加伤害")
 
 	# 贯穿攻击是另一条结算路径，中毒口径必须与普通攻击一致
 	var st4 := _mk(31)
