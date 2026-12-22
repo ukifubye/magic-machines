@@ -5084,17 +5084,40 @@ func _show_dice(_unit_id: int, dice: Array) -> void:
 		faces.append(int(d))
 
 	# 结果面朝向相机（从骰子指向相机），玩家看到结果面的正面而非侧面颜色
-	var cam_dir: Vector3 = Vector3(0, 2.5, 5.0).normalized()
+	var cam_dir: Vector3 = Vector3(0, 3.0, 6.0).normalized()
 
-	# 表现层随机只用于「起手姿态」，最终结果 faces[i] 是规则 RNG 定的，不影响结算。
+	# 表现层随机只用于「起手姿态 + 骰盘散布位置」，最终结果 faces[i] 是规则 RNG 定的，不影响结算。
 	var rng := RandomNumberGenerator.new()
 	rng.randomize()
 	var n := faces.size()
-	var spacing := 1.45
+	# 圆形骰盘内随机散布（带最小间距，避免明显重叠）
+	var placed: Array = []
+	var spread_r := 1.30
+	var d_min := 0.70   # 骰子边长 1，中心间距 ≥0.70；1.3 半径可容下 3×3=9 颗
 
 	for i in n:
 		var die: Node3D = Die3D.new()
-		die.position = Vector3((i - (n - 1) * 0.5) * spacing, 0.0, 0.0)
+		var pos := Vector3.ZERO
+		var ok := false
+		for attempt in 40:
+			var ang := rng.randf_range(0.0, TAU)
+			var rad := spread_r * sqrt(rng.randf())   # sqrt 让点在圆内均匀分布
+			var cand := Vector3(cos(ang) * rad, 0.0, sin(ang) * rad)
+			var far := true
+			for p in placed:
+				if cand.distance_to(p) < d_min:
+					far = false
+					break
+			if far:
+				pos = cand
+				ok = true
+				break
+		if not ok:
+			var ang2 := rng.randf_range(0.0, TAU)
+			var rad2 := spread_r * sqrt(rng.randf())
+			pos = Vector3(cos(ang2) * rad2, 0.0, sin(ang2) * rad2)
+		placed.append(pos)
+		die.position = pos
 		_dice_root.add_child(die)
 		_dice_views.append(die)
 
@@ -5402,7 +5425,7 @@ func _build_overlays() -> void:
 	# 骰子容器 _dice_root 在视口内，_show_dice 往里面放 Die3D 并驱动旋转动画。
 	_dice_viewport = SubViewport.new()
 	_dice_viewport.transparent_bg = true
-	_dice_viewport.size = Vector2i(560, 120)
+	_dice_viewport.size = Vector2i(360, 360)   # 正方形：容下圆形骰盘
 	_dice_viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	_dice_viewport.msaa_3d = Viewport.MSAA_2X
 	_dice_viewport.own_world_3d = true   # 独立 3D 世界：骰子光照只由本视口内的灯/环境提供
@@ -5412,9 +5435,36 @@ func _build_overlays() -> void:
 	_dice_root.name = "DiceRoot"
 	_dice_viewport.add_child(_dice_root)
 
+	# 圆形桌游骰盘：深色毛毡圆盘 + 金色边框环，作为骰子的背景托盘
+	var tray := MeshInstance3D.new()
+	var tray_mesh := CylinderMesh.new()
+	tray_mesh.top_radius = 1.85
+	tray_mesh.bottom_radius = 1.85
+	tray_mesh.height = 0.06
+	tray.mesh = tray_mesh
+	var tray_mat := StandardMaterial3D.new()
+	tray_mat.albedo_color = Color(0.15, 0.21, 0.17)
+	tray_mat.roughness = 0.85
+	tray.material_override = tray_mat
+	tray.position = Vector3(0, -0.03, 0)
+	_dice_root.add_child(tray)
+	var rim := MeshInstance3D.new()
+	var rim_mesh := TorusMesh.new()
+	rim_mesh.inner_radius = 1.80
+	rim_mesh.outer_radius = 1.94
+	rim.mesh = rim_mesh
+	var rim_mat := StandardMaterial3D.new()
+	rim_mat.albedo_color = Color(0.74, 0.59, 0.31)   # 金色边框
+	rim_mat.metallic = 0.6
+	rim_mat.roughness = 0.35
+	rim.material_override = rim_mat
+	rim.rotation_degrees = Vector3(90, 0, 0)   # Torus 默认在 XY 平面，转平到 XZ
+	rim.position = Vector3(0, -0.01, 0)
+	_dice_root.add_child(rim)
+
 	var dice_cam := Camera3D.new()
-	dice_cam.fov = 35.0   # 窄角长焦：放大骰子、减小透视畸变（近似正交）
-	dice_cam.position = Vector3(0, 2.5, 5.0)
+	dice_cam.fov = 40.0
+	dice_cam.position = Vector3(0, 3.0, 6.0)
 	dice_cam.current = true   # SubViewport 必须有 current 相机，否则黑屏
 	_dice_viewport.add_child(dice_cam)
 	dice_cam.look_at(Vector3.ZERO)   # 加入树后再 look_at（否则 Node not inside tree，朝向失效）
@@ -5443,11 +5493,11 @@ func _build_overlays() -> void:
 	_dice_tex.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
 	_dice_tex.grow_horizontal = Control.GROW_DIRECTION_END
 	_dice_tex.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	_dice_tex.offset_left = 24.0
-	_dice_tex.offset_right = 584.0   # 24 + 560 宽（必须设，否则宽度为负、纹理跑到别处）
-	_dice_tex.offset_top = -144.0
-	_dice_tex.offset_bottom = -24.0
-	_dice_tex.custom_minimum_size = Vector2(560, 120)
+	_dice_tex.offset_left = 20.0
+	_dice_tex.offset_right = 340.0   # 20 + 320 宽
+	_dice_tex.offset_top = -480.0
+	_dice_tex.offset_bottom = -160.0
+	_dice_tex.custom_minimum_size = Vector2(320, 320)
 	_dice_tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	_dice_tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	_dice_tex.mouse_filter = Control.MOUSE_FILTER_IGNORE
