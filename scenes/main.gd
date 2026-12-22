@@ -2490,19 +2490,8 @@ func _build_net_panel() -> void:
 	var title := _make_label("联 机 对 战", 32, TITLE_TEXT, true)
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(title)
-	var subtitle := _make_label("和朋友实时对战 · 房间码约战", 15, TITLE_TEXT_DIM, false)
-	subtitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	v.add_child(subtitle)
-	v.add_child(_vspace(2))
 
-	# ── 状态提示（连接 / 错误反馈）
-	_net_status = _make_label("", 15, TITLE_TEXT_DIM, false)
-	_net_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_net_status.custom_minimum_size = Vector2(460, 0)
-	v.add_child(_net_status)
-
-	# ── 昵称输入（突出显示）
-	v.add_child(_make_label("昵 称", 15, TITLE_TEXT_DIM, false))
+	# ── 昵称输入（placeholder 已说明用途，不再另加「昵称」标题）
 	_net_name_input = LineEdit.new()
 	_net_name_input.custom_minimum_size = Vector2(0, 52)
 	_net_name_input.placeholder_text = "输入昵称（会作为房间名）"
@@ -2572,6 +2561,12 @@ func _build_net_panel() -> void:
 	_net_room_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_net_room_list.add_theme_constant_override("separation", 8)
 	scroll.add_child(_net_room_list)
+
+	# ── 状态提示（连接 / 错误反馈，放底部）
+	_net_status = _make_label("", 14, TITLE_TEXT_DIM, false)
+	_net_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_net_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(_net_status)
 
 	# ── 底部返回
 	var back_btn := _make_ghost_button("返回标题")
