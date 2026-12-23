@@ -288,6 +288,7 @@ var _net_retry_pending := false          # 是否已排了一次重试（避免�
 var _net_token := ""                     # 座位重连令牌：重连时带回服务器，找回自己的座位
 var _net_peer_present := false           # 对方是否已加入房间（创建者视角：false=等待匹配中）
 var _net_name_input: LineEdit = null     # 昵称输入（一次性，创建房间时作为房间名）
+var _net_my_name := ""                    # 已确定的昵称：进对局后固定，重连时复用（不依赖可能已销毁的输入框）
 var _net_room_list: VBoxContainer = null # 大厅房间列表容器
 var _net_rooms: Array = []               # 最近一次 list 返回的房间摘要
 var _net_matching := false               # 是否正在匹配队列中
@@ -843,7 +844,7 @@ func _build_materials() -> void:
 	_mat_center_crystal.cull_mode = BaseMaterial3D.CULL_DISABLED
 	_mat_center_crystal.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	# 头顶信息牌（图形）：Billboard 无光照材质 + 状态图标图集 + 充能菱形贴图
-	_mat_plate_bg = _billboard_mat(Color(0.02, 0.03, 0.05, 0.85))
+	_mat_plate_bg = _billboard_mat(Color(0.80, 0.83, 0.87, 0.92))   # 空血槽浅灰：黑背景下掉血部分清晰可见
 	_mat_hp_high = _billboard_mat(HP_COLOR_HIGH)
 	_mat_hp_mid = _billboard_mat(HP_COLOR_MID)
 	_mat_hp_low = _billboard_mat(HP_COLOR_LOW)
@@ -1375,7 +1376,7 @@ func _build_ui() -> void:
 	_sel_hp_bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_sel_hp_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var hp_bg := StyleBoxFlat.new()
-	hp_bg.bg_color = Color(0.13, 0.16, 0.20)
+	hp_bg.bg_color = Color(0.80, 0.83, 0.87, 0.95)
 	hp_bg.set_corner_radius_all(4)
 	_sel_hp_fill_sb = StyleBoxFlat.new()
 	_sel_hp_fill_sb.bg_color = Color(0.31, 0.82, 0.54)
@@ -2486,6 +2487,7 @@ func _net_show_lobby() -> void:
 	_net_my_seat = 0
 	_net_matching = false
 	_net_room_name = ""
+	_net_my_name = ""
 	if _net_panel == null:
 		_build_net_panel()
 	_net_status.text = ""
@@ -2606,14 +2608,15 @@ func _build_net_panel() -> void:
 	v.add_child(back_btn)
 
 
-## 取大厅输入的昵称（空则返回兜底名）。
+## 取大厅输入的昵称（空则返回兜底名）。记住本次非空昵称，重连时复用（输入框可能已销毁/清空）。
 func _net_nickname() -> String:
-	var n := ""
 	if _net_name_input != null:
-		n = _net_name_input.text.strip_edges()
-	if n == "":
-		n = "玩家" + str(_net_my_seat + 1)
-	return n
+		var t := _net_name_input.text.strip_edges()
+		if t != "":
+			_net_my_name = t
+	if _net_my_name == "":
+		_net_my_name = "玩家" + str(_net_my_seat + 1)
+	return _net_my_name
 
 
 ## 创建房间：连服务器 → send_create(昵称作房间名)。
@@ -2848,6 +2851,11 @@ func _net_replay_log(log: Array, notice: String = "已重连，对局恢复。")
 	_log_history.clear()
 	_log(notice)
 	_net_update_banner()
+	# 重放后若停在待响应状态（魔力激荡/魔力法球），补弹窗口，避免重连后对局卡死
+	if _game != null and not _game.state.pending_surge.is_empty():
+		_prompt_surge()
+	if _game != null and not _game.state.pending_block.is_empty():
+		_prompt_block()
 
 
 ## 从 seat 包补发部署（对方可能已 ready）。

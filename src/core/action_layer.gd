@@ -27,7 +27,7 @@ static func apply_action(state: BattleState, tm: TurnManager, action: Dictionary
 	var err := ""
 	if not state.pending_block.is_empty() and _head_mage(state) != null:
 		err = _precheck_block(state, action)   # 有待抵消响应：只接受 block / skip_block，跳过「当前玩家」校验
-	elif not state.pending_surge.is_empty():
+	elif not state.pending_surge.is_empty() and _surge_attacker(state) != null:
 		err = _precheck_surge(state, action)   # 有待 surge 响应：只接受攻击方的 surge / skip_surge
 	else:
 		err = _precheck(state, action)
@@ -307,6 +307,18 @@ static func _head_mage(state: BattleState) -> UnitInstance:
 		if inst != null and inst.is_alive():
 			return inst
 		state.pending_block.pop_front()
+	return null
+
+
+## 待 surge 响应的攻击方：若已阵亡/不在场则清空 pending_surge（确定性清理，避免永久阻塞后续动作）。
+## 与 _head_mage 同理：pending_block 有阵亡清理、pending_surge 也要有，否则法师阵亡后对局卡死。
+static func _surge_attacker(state: BattleState) -> UnitInstance:
+	var ps: Dictionary = state.pending_surge
+	var uid := _i(ps.get("attacker_id", -1), -1)
+	var inst: UnitInstance = state.units.get(uid)
+	if inst != null and inst.is_alive():
+		return inst
+	state.pending_surge = {}
 	return null
 
 

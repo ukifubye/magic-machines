@@ -59,9 +59,7 @@ func _prepare() -> void:
 		var inst: UnitInstance = state.units.get(id)
 		if inst == null:
 			continue  # 已被前面的死亡结算移除
-		inst.hp -= 1
-		if not inst.is_alive():
-			Rules.on_unit_death(state, id, inst.owner)
+		Rules.apply_bleed(state, inst)
 	state.phase = BattleState.Phase.ACTION
 
 

@@ -40,6 +40,8 @@ func _initialize() -> void:
 	_p18_group_skill_is_atomic()
 	_p19_laser_member_choice()
 	_p20_review_fixes()
+	_p21_beast_o_block_bleed()
+	_p22_dead_mage_clears_surge()
 	_edge_inputs()
 	_report()
 
@@ -1015,6 +1017,48 @@ func _p20_review_fixes() -> void:
 
 
 # ---------------------------------------------------------------- 汇总
+
+# ---------------------------------------------------------------- P21 荒野形态 ○ 抵消流血
+
+## 熊形态下，流血伤害应被 ○ 抵消（每个 ○ 抵消 1 点），○ 耗尽自动解除形态。
+func _p21_beast_o_block_bleed() -> void:
+	_section = "p21_beast_block_bleed"
+	var st := _mk()
+	var druid: UnitInstance = st.units[st.spawn_unit("druid", 0, Vector2i(0, 0))]
+	druid.charges = 2
+	druid.hp = 4
+	druid.add_status(UnitInstance.STATUS_BEAST, -1)
+	druid.add_status(UnitInstance.STATUS_BLEED, -1)
+	var tm := TurnManager.new(st)
+	st.current_player = 0
+	tm.begin_turn()
+	_eq(druid.hp, 4, "熊形态 ○ 抵消流血：不扣血")
+	_eq(druid.charges, 1, "抵消流血消耗 1 个 ○")
+	_ok(druid.has_status(UnitInstance.STATUS_BEAST), "○ 未耗尽，保持熊形态")
+	# ○ 耗尽后解除形态，流血不再被抵挡
+	druid.charges = 0
+	druid.hp = 4
+	tm.begin_turn()
+	_ok(not druid.has_status(UnitInstance.STATUS_BEAST), "○ 耗尽自动解除熊形态")
+	_eq(druid.hp, 3, "无 ○ 时流血正常扣血")
+
+
+# ---------------------------------------------------------------- P22 法师阵亡自动清 pending_surge
+
+## 法师攻击命中后 pending_surge 待响应；若法师阵亡，后续动作应自动清空 pending_surge 放行（不再死锁）。
+func _p22_dead_mage_clears_surge() -> void:
+	_section = "p22_dead_mage_surge"
+	var st := _mk()
+	var tm := TurnManager.new(st)
+	st.current_player = 0
+	tm.begin_turn()
+	var mage_id: int = st.spawn_unit("high_elf_mage", 1, Vector2i(0, 0))
+	st.pending_surge = {"attacker_id": mage_id, "target_id": -1}
+	st.remove_unit(mage_id)   # 法师阵亡/离场
+	var r: Dictionary = ActionLayer.apply_action(st, tm, {"seq": st.next_seq, "player": 0, "type": "pass"})
+	_ok(r["ok"], "法师阵亡后 pending_surge 自动清空，pass 动作放行")
+	_ok(st.pending_surge.is_empty(), "pending_surge 已清空")
+
 
 func _report() -> void:
 	print("")
