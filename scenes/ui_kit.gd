@@ -11,6 +11,14 @@ const TITLE_TEXT_DIM := Color(0.596, 0.651, 0.714)  # #98a6b6 次级文字
 const TITLE_TEXT_FAINT := Color(0.478, 0.533, 0.596) # #7a8898 弱文字
 
 
+## 加粗字体（按钮/强调文字用）：基于项目 CJK 字体做 FontVariation 加粗，黑底上更醒目。
+static func bold_font() -> FontVariation:
+	var fv := FontVariation.new()
+	fv.base_font = load("res://assets/fonts/CJK.ttf")
+	fv.variation_embolden = 0.6
+	return fv
+
+
 ## 标题界面统一的小标签：居中 + 可选暗色投影，统一走主题字号。
 static func label(text: String, size: int, color: Color, shadow: bool = true) -> Label:
 	var l := Label.new()

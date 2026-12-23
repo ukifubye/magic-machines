@@ -175,10 +175,16 @@ var _sel_name: Label
 var _sel_hp_bar: ProgressBar
 var _sel_hp_text: Label
 var _sel_move: Label
+var _sel_move_box: HBoxContainer
+var _sel_move_icon: TextureRect
+var _move_ground_tex: Texture2D
+var _move_flying_tex: Texture2D
 var _sel_pips: Array[TextureRect] = []        # 充能菱形点（3 颗）
 var _sel_status_row: HBoxContainer
 var _sel_status_icons: Array[TextureRect] = []   # 状态图标（2D，取自同一张图集）
 var _sel_status_more: Label                       # 状态超过上限时的「+N」角标
+var _pinned_status_key: String = ""               # 点击固定的状态说明（触屏无 hover，点击补上）
+var _pinned_unit_db_id: int = -1
 var _sel_hp_fill_sb: StyleBoxFlat
 var _quick_toggle: CheckButton        # 布阵期的「快速模式」开关
 var _custom_deploy_btn: Button        # 布阵期的「自定义部署」按钮：清空默认布局进入手动摆位
@@ -856,6 +862,8 @@ func _build_materials() -> void:
 	_status_icons_tex = load(STATUS_ICONS_PATH)
 	_pip_on_tex = load(PIP_ON_PATH)
 	_pip_off_tex = load(PIP_OFF_PATH)
+	_move_ground_tex = load("res://assets/ui/icon_move_ground.png")
+	_move_flying_tex = load("res://assets/ui/icon_move_flying.png")
 	_mat_pip_on = _billboard_tex_mat(_pip_on_tex)
 	_mat_pip_off = _billboard_tex_mat(_pip_off_tex)
 
@@ -1253,6 +1261,21 @@ func _build_ui() -> void:
 	_undo_button = _make_ghost_button("⎌ 撤销")
 	_undo_button.custom_minimum_size = Vector2(120, 44)
 	_undo_button.add_theme_font_size_override("font_size", 15)
+	# 撤销按钮：不透明背景（单机模式下也别让它在黑底上「隐身」）
+	var usb := StyleBoxFlat.new()
+	usb.bg_color = Color(0.18, 0.22, 0.28, 1.0)
+	usb.border_color = Color(0.50, 0.58, 0.68, 0.65)
+	usb.set_border_width_all(1)
+	usb.set_corner_radius_all(7)
+	usb.content_margin_left = 14.0
+	usb.content_margin_right = 14.0
+	usb.content_margin_top = 6.0
+	usb.content_margin_bottom = 6.0
+	_undo_button.add_theme_stylebox_override("normal", usb)
+	var usb_h: StyleBoxFlat = usb.duplicate()
+	usb_h.bg_color = Color(0.26, 0.31, 0.40, 1.0)
+	usb_h.border_color = Color(_accent(), 0.85)
+	_undo_button.add_theme_stylebox_override("hover", usb_h)
 	_undo_button.pressed.connect(_on_undo)
 	top_center.add_child(_undo_button)
 
@@ -1394,10 +1417,21 @@ func _build_ui() -> void:
 	_sel_hp_text.add_theme_color_override("font_color", TITLE_TEXT_DIM)
 	sel_row.add_child(_sel_hp_text)
 
+	_sel_move_box = HBoxContainer.new()
+	_sel_move_box.add_theme_constant_override("separation", 3)
+	_sel_move_box.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_sel_move_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	sel_row.add_child(_sel_move_box)
+	_sel_move_icon = TextureRect.new()
+	_sel_move_icon.custom_minimum_size = Vector2(16, 16)
+	_sel_move_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_sel_move_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_sel_move_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_sel_move_box.add_child(_sel_move_icon)
 	_sel_move = Label.new()
 	_sel_move.add_theme_font_size_override("font_size", 13)
 	_sel_move.add_theme_color_override("font_color", TITLE_TEXT_DIM)
-	sel_row.add_child(_sel_move)
+	_sel_move_box.add_child(_sel_move)
 
 	# 充能菱形点（3 颗）与状态图标 —— 图形代替「充能 1/3 眩血」这种文字串
 	var sel_pips := HBoxContainer.new()
@@ -1503,21 +1537,22 @@ func _build_ui() -> void:
 	card_v.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_card_panel.add_child(card_v)
 
-	var card_head := HBoxContainer.new()
+	var card_head := CenterContainer.new()
 	card_head.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	card_v.add_child(card_head)
+	var card_head_h := HBoxContainer.new()
+	card_head_h.add_theme_constant_override("separation", 8)
+	card_head_h.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	card_head.add_child(card_head_h)
 	_card_race = Label.new()
 	_card_race.add_theme_font_size_override("font_size", 13)
-	card_head.add_child(_card_race)
-	var card_sp := Control.new()
-	card_sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	card_sp.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	card_head.add_child(card_sp)
+	_card_race.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	card_head_h.add_child(_card_race)
 	_card_boss = Label.new()
 	_card_boss.text = "主 将"
 	_card_boss.add_theme_font_size_override("font_size", 13)
 	_card_boss.add_theme_color_override("font_color", TITLE_GOLD)
-	card_head.add_child(_card_boss)
+	card_head_h.add_child(_card_boss)
 
 	_card_img = TextureRect.new()
 	_card_img.custom_minimum_size = Vector2(252, 353)   # 原卡面 360×504 等比
@@ -2085,9 +2120,10 @@ func _style_ghost_button(b: Button) -> void:
 	b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	b.custom_minimum_size = Vector2(100, 44)
 	b.add_theme_font_size_override("font_size", 14)
-	b.add_theme_color_override("font_color", Color(0.62, 0.68, 0.75))
-	b.add_theme_color_override("font_hover_color", Color(0.93, 0.96, 0.98))
-	b.add_theme_color_override("font_pressed_color", Color(0.93, 0.96, 0.98))
+	b.add_theme_font_override("font", UiKit.bold_font())
+	b.add_theme_color_override("font_color", Color(0.88, 0.91, 0.95))
+	b.add_theme_color_override("font_hover_color", Color(1.0, 1.0, 1.0))
+	b.add_theme_color_override("font_pressed_color", Color(1.0, 1.0, 1.0))
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = Color(1, 1, 1, 0.03)
 	sb.border_color = Color(0.45, 0.53, 0.62, 0.5)
@@ -2212,10 +2248,12 @@ func _refresh_sel_card() -> void:
 	_sel_hp_bar.max_value = max_hp
 	_sel_hp_bar.value = float(p["hp"])
 	_sel_hp_text.text = str(p["hp_text"])
-	# 移速（有效移速，含光环/中毒等；与卡面不同时标注卡面值）
+	# 移速（有效移速，含光环/中毒等；与卡面不同时标注卡面值）。飞行单位用翅膀符号、地面用靴子符号（取自卡牌）。
+	var mt: String = str(UnitData.get_unit(u.unit_id).get("move_type", "ground"))
+	_sel_move_icon.texture = _move_flying_tex if mt == "flying" else _move_ground_tex
 	var eff: int = Stats.effective_move(u, _game.state)
 	var base: int = u.base_move()
-	_sel_move.text = "移动 %d" % eff if eff == base else "移动 %d（%d）" % [eff, base]
+	_sel_move.text = "%d" % eff if eff == base else "%d（%d）" % [eff, base]
 	var ratio: float = float(p["hp"]) / max_hp
 	_sel_hp_fill_sb.bg_color = _hp_color(ratio)
 	# 充能菱形点 + 状态图标（与头顶信息牌同一张图集 / 同一份排序规则）
@@ -2345,7 +2383,7 @@ func _refresh_unit_card() -> void:
 	_card_race.add_theme_color_override("font_color", a)
 	_card_boss.visible = bool(data.get("is_boss", false))
 	# 底部一行：卡面静态三维（实时生命 / 充能 / 移速已移到点击单位的底部名签）
-	var live := "生命 %d · 攻击 %d · 移动 %d" % [int(data.get("hp", 0)), int(data.get("attack", 0)), int(data.get("move", 0))]
+	var live := "生命 %d · 移动 %d · 攻击 %d" % [int(data.get("hp", 0)), int(data.get("move", 0)), int(data.get("attack", 0))]
 	_card_live.text = live
 	_card_panel.visible = true
 
@@ -2372,6 +2410,11 @@ func _set_status_tip(key: String, unit_db_id: int, at: Vector2) -> void:
 	var info: Array = STATUS_INFO[key]
 	_tip_title.text = str(info[0])
 	_tip_desc.text = str(info[1])
+	# 还原状态浮窗的默认排版（技能浮窗改了亮色 / 小字号，这里复位）
+	_tip_desc.add_theme_color_override("font_color", TITLE_TEXT_DIM)
+	_tip_desc.add_theme_font_size_override("font_size", 13)
+	_tip_turns.add_theme_color_override("font_color", TITLE_TEXT_FAINT)
+	_tip_turns.add_theme_font_size_override("font_size", 13)
 	var turns_text := ""
 	if _game != null and unit_db_id >= 0 and _game.state.units.has(unit_db_id):
 		var dur: int = int(_game.state.units[unit_db_id].statuses.get(key, 0))
@@ -2396,6 +2439,8 @@ func _set_status_tip(key: String, unit_db_id: int, at: Vector2) -> void:
 func _update_status_tip(screen_pos: Vector2) -> void:
 	if _skill_tip_active:
 		return   # 技能按钮的浮窗优先，别被「没悬停在状态图标上」收掉
+	if _pinned_status_key != "":
+		return   # 点击固定显示中：悬停不覆盖、也不收起
 	# 1) 底部选中名签里的 2D 状态图标（TextureRect 命中矩形）
 	for ic in _sel_status_icons:
 		if not ic.visible:
@@ -2424,6 +2469,50 @@ func _update_status_tip(screen_pos: Vector2) -> void:
 					_set_status_tip(k3, uid, screen_pos)
 					return
 	_set_status_tip("", -1, screen_pos)
+
+
+## 点击状态图标（底部名签 2D + 头顶 3D）：命中则固定显示说明并返回 true（触屏无 hover，点击补上）。
+func _pick_status_icon(screen_pos: Vector2) -> bool:
+	# 1) 底部名签里的 2D 状态图标
+	for ic in _sel_status_icons:
+		if not ic.visible:
+			continue
+		var k2 := str(ic.get_meta("status_key", ""))
+		if k2 != "" and ic.get_global_rect().has_point(screen_pos):
+			_toggle_pinned_status(k2, _selected, screen_pos)
+			return true
+	# 2) 棋盘上的 3D 状态图标
+	var cam := get_viewport().get_camera_3d()
+	if cam != null:
+		for node in _pieces.values():
+			var plate := (node as Node3D).get_node_or_null("Plate") as Node3D
+			if plate == null:
+				continue
+			var uid: int = int(plate.get_meta("unit_db_id", -1))
+			for i in PLATE_MAX_STATUS_ICONS:
+				var ic3 := plate.get_node_or_null("Status%d" % i) as Sprite3D
+				if ic3 == null or not ic3.visible:
+					continue
+				var k3 := str(ic3.get_meta("status_key", ""))
+				if k3 == "":
+					continue
+				var sp: Vector2 = cam.unproject_position(ic3.global_position)
+				if sp.distance_to(screen_pos) <= 16.0:
+					_toggle_pinned_status(k3, uid, screen_pos)
+					return true
+	return false
+
+
+## 切换点击固定的状态说明：再点一次取消，点别的换成新的。
+func _toggle_pinned_status(key: String, unit_db_id: int, at: Vector2) -> void:
+	if _pinned_status_key == key:
+		_pinned_status_key = ""
+		_pinned_unit_db_id = -1
+		_set_status_tip("", -1, at)
+	else:
+		_pinned_status_key = key
+		_pinned_unit_db_id = unit_db_id
+		_set_status_tip(key, unit_db_id, at)
 
 
 ## 鼠标位置 → 悬停中的单位（布阵期认已落位单位 + 主将预览位；战斗期认场上任意单位）。
@@ -4254,6 +4343,14 @@ func _cell_at(screen_pos: Vector2) -> Vector2i:
 
 
 func _pick(screen_pos: Vector2) -> void:
+	# 点击状态图标 → 固定显示其说明（触屏没有 hover，点击补上）
+	if _pick_status_icon(screen_pos):
+		return
+	# 点击别处：收起之前点击固定的状态说明
+	if _pinned_status_key != "":
+		_pinned_status_key = ""
+		_pinned_unit_db_id = -1
+		_set_status_tip("", -1, screen_pos)
 	var axial := _cell_at(screen_pos)
 	if axial.x == -999 or axial.y == -999:
 		return
@@ -4524,13 +4621,20 @@ func _show_skill_tip(s: Dictionary, button: Control) -> void:
 		return
 	_skill_tip_active = true
 	_tip_key = ""
-	_tip_title.text = "%s    %s" % [str(s["name"]), SkillText.cost_text(int(s.get("ap_cost", 1)), int(s.get("cost", 0)))]
+	_tip_title.text = "%s · %s" % [str(s["name"]), SkillText.cost_text(int(s.get("ap_cost", 1)), int(s.get("cost", 0)))]
 	_tip_desc.text = str(s.get("summary", ""))
+	# 技能描述（主内容）用亮色，触发条件/操作行用更小字号 + 更暗，视觉分层
+	_tip_desc.add_theme_color_override("font_color", TITLE_TEXT)
+	_tip_desc.add_theme_font_size_override("font_size", 13)
 	var foot := "操作：%s" % str(s.get("how", ""))
 	if s.has("reason"):
 		foot = "× %s" % str(s["reason"])
-	foot += "\n" + str(s.get("footer", SkillText.FOOTER))
+	var ft: String = str(s.get("footer", ""))
+	if ft != "":
+		foot += "\n" + ft
 	_tip_turns.text = foot
+	_tip_turns.add_theme_color_override("font_color", TITLE_TEXT_DIM)
+	_tip_turns.add_theme_font_size_override("font_size", 12)
 	_tip_turns.visible = true
 	_tip_panel.visible = true
 	_tip_panel.reset_size()

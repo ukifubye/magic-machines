@@ -74,12 +74,11 @@ static func how(skill_id: String) -> String:
 	return str(TEXT.get(skill_id, ["", ""])[1])
 
 
-## 费用行：「1 行动点 · 消耗 ○2」。
+## 费用行：只显示「消耗 X○」（每次主动技能消耗 1 行动点是默认规则，不再标注）。
 static func cost_text(ap_cost: int, charge_cost: int) -> String:
-	var s := "%d 行动点" % ap_cost
 	if charge_cost > 0:
-		s += " · 消耗 ○%d" % charge_cost
-	return s
+		return "消耗 %d○" % charge_cost
+	return "不消耗 ○"
 
 
 ## 解释「这个技能现在为什么点不了」。只描述单位自身状态，不裁决规则——
