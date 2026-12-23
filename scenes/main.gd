@@ -1821,7 +1821,22 @@ func _on_sound_toggled(on: bool) -> void:
 
 func _on_shake_toggled(on: bool) -> void:
 	_shake_dice = on
+	if on:
+		_request_motion_permission()   # iOS 13+：开开关时（用户手势）请求运动传感器授权
 	_save_settings()
+
+
+## iOS 13+ Safari 需用户手势调用 DeviceMotionEvent.requestPermission()，否则加速度计读不到数据。
+func _request_motion_permission() -> void:
+	if not OS.has_feature("web"):
+		return
+	JavaScriptBridge.eval("""
+	if (typeof DeviceMotionEvent !== 'undefined' && typeof DeviceMotionEvent.requestPermission === 'function') {
+		DeviceMotionEvent.requestPermission().then(function(state) {
+			console.log('DeviceMotion permission:', state);
+		}).catch(function(e) { console.log('DeviceMotion denied', e); });
+	}
+	""")
 
 
 func _open_settings() -> void:
@@ -5141,7 +5156,7 @@ func _apply_action_local(action: Dictionary) -> bool:
 		return false
 	_undo_stack.append({"snapshot": undo_snap, "log": undo_log})
 	_log(Narrator.describe(r["events"], _names, _names_owner, _log_viewer()))
-	if _shake_enabled() and _has_dice_event(r["events"]):
+	if _shake_enabled() and _has_dice_event(r["events"]) and _is_my_action(action):
 		_begin_shake(r["events"])   # 摇骰子：先转骰子等晃动，晃动停止后再播事件 + after_action
 	else:
 		_play_events(r["events"])
@@ -5374,6 +5389,13 @@ func _clear_dice_views() -> void:
 ## 摇骰子是否可用：开关开 + 触屏设备。
 func _shake_enabled() -> bool:
 	return _shake_dice and _has_touchscreen()
+
+
+## 这条动作是不是本端玩家发起的（联机时只有攻击方自己才摇骰子，对手端不等待晃动）。
+func _is_my_action(action: Dictionary) -> bool:
+	if _game_mode != "online":
+		return true
+	return int(action.get("player", -1)) == _net_my_seat
 
 
 ## 事件里是否含 dice（只有掷骰动作才走摇骰子）。
