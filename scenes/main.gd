@@ -2526,7 +2526,7 @@ func _build_net_panel() -> void:
 	# ── 昵称输入（placeholder 已说明用途，不再另加「昵称」标题）
 	_net_name_input = LineEdit.new()
 	_net_name_input.custom_minimum_size = Vector2(0, 52)
-	_net_name_input.placeholder_text = "输入昵称（会作为房间名）"
+	_net_name_input.placeholder_text = "输入昵称（限英文字母）" if OS.has_feature("web") else "输入昵称（会作为房间名）"
 	_net_name_input.max_length = 20
 	_style_line_edit(_net_name_input)
 	v.add_child(_net_name_input)
