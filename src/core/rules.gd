@@ -255,22 +255,13 @@ static func deal_damage_ex(state: BattleState, target: UnitInstance, amount: int
 	return {"actual": actual, "killed": false, "reduced": reduced, "aura": aura}
 
 
-## 流血结算：❤-1。流血是生命流失、不吃 guard / 守护光环减伤，
-## 但荒野形态（熊）的每个 ○ 可以抵消 1 点（○ 耗尽自动解除形态）；致死走统一死亡结算。
-## 返回是否致死。
+## 流血结算：❤-1，作为「伤害」走完整减伤管线（荒野形态○ / 玄武力场 / 守护光环 / 不屈龙魂 +
+## 女王之怒 / 守护光环充能），语义与其他伤害完全统一。
+## 建筑（移速 0）免疫流血：流血仅作用于生命单位。返回是否致死。
 static func apply_bleed(state: BattleState, inst: UnitInstance) -> bool:
-	var actual := 1
-	if inst.has_status(UnitInstance.STATUS_BEAST):
-		var blocked := mini(inst.charges, actual)
-		actual -= blocked
-		inst.charges -= blocked
-		if inst.charges <= 0:
-			inst.remove_status(UnitInstance.STATUS_BEAST)
-	inst.hp -= actual
-	if not inst.is_alive():
-		on_unit_death(state, inst.id, inst.owner)
-		return true
-	return false
+	if inst.is_building():
+		return false   # 建筑免疫流血
+	return deal_damage_ex(state, inst, 1, inst.owner)["killed"]
 
 
 ## 不屈龙魂：❤<3 时进入不屈状态，立刻获得 2 个○（只触发一次）。

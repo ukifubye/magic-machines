@@ -277,8 +277,8 @@ static func _trex_bite(unit: UnitInstance, state: BattleState, args: Dictionary)
 	if target.has_status(UnitInstance.STATUS_INVISIBLE):
 		return {"ok": false, "error": "目标无效"}    # 隐匿：不可被敌方选中
 	var res: Dictionary = Rules.resolve_attack(unit, target, state)
-	if res["hits"] > 0 and target.is_alive():
-		target.add_status(UnitInstance.STATUS_BLEED, -1)
+	if res["hits"] > 0 and target.is_alive() and not target.is_building():
+		target.add_status(UnitInstance.STATUS_BLEED, -1)   # 命中才流血；建筑免疫流血
 	# 把攻击结果透传出去，让动作层拼 dice / damaged 事件（表现层要能看到「发动了一次攻击」）
 	return {
 		"ok": true,

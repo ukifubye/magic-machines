@@ -42,6 +42,7 @@ func _initialize() -> void:
 	_p20_review_fixes()
 	_p21_beast_o_block_bleed()
 	_p22_dead_mage_clears_surge()
+	_p23_building_immune_to_bleed()
 	_edge_inputs()
 	_report()
 
@@ -1058,6 +1059,32 @@ func _p22_dead_mage_clears_surge() -> void:
 	var r: Dictionary = ActionLayer.apply_action(st, tm, {"seq": st.next_seq, "player": 0, "type": "pass"})
 	_ok(r["ok"], "法师阵亡后 pending_surge 自动清空，pass 动作放行")
 	_ok(st.pending_surge.is_empty(), "pending_surge 已清空")
+
+
+# ---------------------------------------------------------------- P23 建筑免疫流血
+
+## 建筑（移速 0，如热能工厂）免疫流血：apply_bleed 跳过，撕咬命中也不施加流血。
+func _p23_building_immune_to_bleed() -> void:
+	_section = "p23_building_immune_bleed"
+	# ① apply_bleed：建筑即使挂着流血状态也不扣血
+	var st := _mk()
+	var fac: UnitInstance = st.units[st.spawn_unit("heat_factory", 0, Vector2i(0, 0))]
+	fac.hp = 3
+	fac.add_status(UnitInstance.STATUS_BLEED, -1)
+	_ok(not Rules.apply_bleed(st, fac), "建筑 apply_bleed 返回 false（免疫）")
+	_eq(fac.hp, 3, "建筑流血不扣血")
+	# ② 撕咬命中建筑：不施加流血
+	var hit := false
+	for seed_value in range(1, 100):
+		var st2 := _mk(seed_value)
+		var trex: UnitInstance = st2.units[st2.spawn_unit("vibranium_t_rex", 0, Vector2i(0, 0))]
+		var fac2: UnitInstance = st2.units[st2.spawn_unit("heat_factory", 1, Vector2i(1, 0))]
+		var r: Dictionary = Skills._trex_bite(trex, st2, {"target": fac2})
+		if r.get("ok", false) and int(r.get("hits", 0)) > 0:
+			hit = true
+			_ok(not fac2.has_status(UnitInstance.STATUS_BLEED), "撕咬命中建筑不施加流血")
+			break
+	_ok(hit, "多种子内找到撕咬命中建筑")
 
 
 func _report() -> void:
