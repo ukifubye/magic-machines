@@ -256,6 +256,13 @@ var _sfx_slider: HSlider = null
 var _music_slider: HSlider = null
 var _fullscreen_toggle: CheckButton = null
 var _sound_toggle: CheckButton = null
+var _shake_toggle: CheckButton = null
+var _shake_dice := false                 # 摇骰子开关：攻击后晃动手机触发骰子（表现层，结果仍走确定性 RNG）
+var _shake_waiting := false              # 正在等玩家晃动手机
+var _shake_active := false               # 当前是否在晃动
+var _shake_still := 0.0                  # 静止累计秒数
+var _shake_prev_accel := Vector3.ZERO    # 上一帧加速度
+var _shake_pending_events: Array = []    # 摇骰子暂停时缓存的事件（晃动停止后播放）
 var _sel_ring: MeshInstance3D
 var _skill_tip_active := false            # 技能按钮浮窗正在显示（此时状态图标浮窗逻辑别把它收掉）
 var _dice_viewport: SubViewport          # 独立渲染 3D 骰子（透明背景，左下角显示）
@@ -1083,6 +1090,9 @@ func _process(delta: float) -> void:
 			_rig.zoom_continuous(false, delta)
 	# 头顶信息牌「屏幕等大」：世界尺寸随镜头距离等比缩放 → 拉近拉远像素大小不变
 	_scale_plates()
+	# 摇骰子等待中：检测晃动（晃动时骰子持续转，静止后停转显示结果并结算）
+	if _shake_waiting:
+		_update_shake(delta)
 
 
 ## 头顶信息牌的屏幕等大补偿：世界尺寸 = 基准 × (镜头距离 / 默认距离)。
@@ -1634,6 +1644,14 @@ func _build_ui() -> void:
 	_fullscreen_toggle.add_theme_color_override("font_color", TITLE_TEXT_DIM)
 	_fullscreen_toggle.toggled.connect(_on_fullscreen_toggled)
 	set_v.add_child(_fullscreen_toggle)
+	_shake_toggle = CheckButton.new()
+	_shake_toggle.text = "摇骰子（晃动手机掷骰）"
+	_shake_toggle.focus_mode = Control.FOCUS_NONE
+	_shake_toggle.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	_shake_toggle.add_theme_font_size_override("font_size", 15)
+	_shake_toggle.add_theme_color_override("font_color", TITLE_TEXT_DIM)
+	_shake_toggle.toggled.connect(_on_shake_toggled)
+	set_v.add_child(_shake_toggle)
 	var set_close := _make_ghost_button("关闭")
 	set_close.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	set_close.pressed.connect(_close_settings)
@@ -1762,10 +1780,12 @@ func _load_settings() -> void:
 	_fx.music_volume_db = float(cfg.get_value("audio", "music_db", _fx.music_volume_db))
 	_fx.muted = bool(cfg.get_value("audio", "muted", false))
 	_apply_fullscreen(bool(cfg.get_value("display", "fullscreen", false)))
+	_shake_dice = bool(cfg.get_value("gameplay", "shake_dice", false))
 	if _sfx_slider != null:
 		_sfx_slider.set_value_no_signal(_db_to_percent(_fx.volume_db))
 		_music_slider.set_value_no_signal(_db_to_percent(_fx.music_volume_db))
 		_fullscreen_toggle.set_pressed_no_signal(_is_fullscreen())
+		_shake_toggle.set_pressed_no_signal(_shake_dice)
 
 
 func _save_settings() -> void:
@@ -1774,6 +1794,7 @@ func _save_settings() -> void:
 	cfg.set_value("audio", "music_db", _fx.music_volume_db)
 	cfg.set_value("audio", "muted", _fx.muted)
 	cfg.set_value("display", "fullscreen", _is_fullscreen())
+	cfg.set_value("gameplay", "shake_dice", _shake_dice)
 	cfg.save(SETTINGS_PATH)
 
 
@@ -1798,6 +1819,11 @@ func _on_sound_toggled(on: bool) -> void:
 	_save_settings()
 
 
+func _on_shake_toggled(on: bool) -> void:
+	_shake_dice = on
+	_save_settings()
+
+
 func _open_settings() -> void:
 	if _settings_panel == null:
 		return
@@ -1810,6 +1836,8 @@ func _open_settings() -> void:
 		_music_slider.set_value_no_signal(_db_to_percent(_fx.music_volume_db))
 	if _fullscreen_toggle != null:
 		_fullscreen_toggle.set_pressed_no_signal(_is_fullscreen())
+	if _shake_toggle != null:
+		_shake_toggle.set_pressed_no_signal(_shake_dice)
 	_settings_panel.visible = true
 
 
@@ -5113,8 +5141,11 @@ func _apply_action_local(action: Dictionary) -> bool:
 		return false
 	_undo_stack.append({"snapshot": undo_snap, "log": undo_log})
 	_log(Narrator.describe(r["events"], _names, _names_owner, _log_viewer()))
-	_play_events(r["events"])
-	_after_action()
+	if _shake_enabled() and _has_dice_event(r["events"]):
+		_begin_shake(r["events"])   # 摇骰子：先转骰子等晃动，晃动停止后再播事件 + after_action
+	else:
+		_play_events(r["events"])
+		_after_action()
 	_tut_explain(str(action.get("type", "")))   # 教程：首次执行某类操作时弹出右侧规则说明
 	return true
 
@@ -5338,6 +5369,97 @@ func _clear_dice_views() -> void:
 	_dice_views.clear()
 	if _dice_tex != null:
 		_dice_tex.visible = false
+
+
+## 摇骰子是否可用：开关开 + 触屏设备。
+func _shake_enabled() -> bool:
+	return _shake_dice and _has_touchscreen()
+
+
+## 事件里是否含 dice（只有掷骰动作才走摇骰子）。
+func _has_dice_event(events: Array) -> bool:
+	for ev in events:
+		if str(ev["type"]) == "dice":
+			return true
+	return false
+
+
+## 开始摇骰子：显示「转动中」的骰子，等待玩家晃动手机。
+func _begin_shake(events: Array) -> void:
+	_shake_pending_events = events
+	var merged: Array = []
+	for ev in events:
+		if str(ev["type"]) == "dice":
+			merged.append_array(ev.get("dice", []))
+	_show_dice_spinning(merged)
+	_shake_waiting = true
+	_shake_active = false
+	_shake_still = 0.0
+	_shake_prev_accel = Input.get_accelerometer()
+	_hint_label.text = "晃动手机摇骰子！"
+	_hint_label.visible = true
+
+
+## 每帧检测晃动：加速度变化超过阈值算晃动（骰子持续转），静止 0.5s 后停转结算。
+func _update_shake(delta: float) -> void:
+	var accel: Vector3 = Input.get_accelerometer()
+	# 读不到加速度计（桌面 / 不支持）→ 立即结算，不停留
+	if accel == Vector3.ZERO and _shake_prev_accel == Vector3.ZERO:
+		_finish_shake()
+		return
+	var jerk := (accel - _shake_prev_accel).length()
+	_shake_prev_accel = accel
+	if jerk > 1.2:
+		_shake_active = true
+		_shake_still = 0.0
+		for die in _dice_views:   # 晃动中：骰子持续转
+			if is_instance_valid(die):
+				die.rotate_y(delta * 12.0)
+				die.rotate_x(delta * 8.0)
+	else:
+		if _shake_active:
+			_shake_still += delta
+			if _shake_still >= 0.5:
+				_finish_shake()
+
+
+## 结束摇骰子：正常播放事件（骰子显示结果面 + 伤害动画）+ after_action。
+func _finish_shake() -> void:
+	_shake_waiting = false
+	_shake_active = false
+	_shake_still = 0.0
+	var events: Array = _shake_pending_events
+	_shake_pending_events = []
+	_hint_label.visible = false
+	_play_events(events)
+	_after_action()
+
+
+## 显示「转动中」的骰子（随机起手姿态，结果面未定，由 _update_shake 驱动持续转）。
+func _show_dice_spinning(faces: Array) -> void:
+	if _dice_root == null or faces.is_empty():
+		return
+	_clear_dice_views()
+	_dice_tex.visible = true
+	_dice_tex.modulate.a = 1.0
+	var rng := RandomNumberGenerator.new()
+	rng.randomize()
+	var n := faces.size()
+	var slots: Array = []
+	for row in 4:
+		for col in 3:
+			slots.append(Vector3((col - 1) * 1.4, 0.0, (row - 1.5) * 1.4))
+	for i in range(slots.size() - 1, 0, -1):
+		var j := rng.randi_range(0, i)
+		var tmp: Vector3 = slots[i]
+		slots[i] = slots[j]
+		slots[j] = tmp
+	for i in n:
+		var die: Node3D = Die3D.new()
+		die.position = slots[i]
+		_dice_root.add_child(die)
+		_dice_views.append(die)
+		die.rotation = Vector3(rng.randf_range(0.0, TAU), rng.randf_range(0.0, TAU), rng.randf_range(0.0, TAU))
 
 
 func _after_action() -> void:
