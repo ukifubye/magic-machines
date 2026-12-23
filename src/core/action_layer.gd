@@ -24,6 +24,18 @@ const Stats = preload("res://src/core/stats.gd")
 ## 执行一条动作。成功返回 {"ok": true, "error": "", "events": [...]}，
 ## 失败返回 {"ok": false, "error": "<错误码>", "events": []}。
 static func apply_action(state: BattleState, tm: TurnManager, action: Dictionary) -> Dictionary:
+	# 投降：任何时候都可发起（不受 pending 响应 / 回合归属拦截），对手立即获胜。
+	if str(action.get("type", "")) == "surrender":
+		if state.game_over:
+			return {"ok": false, "error": "not_action_phase", "events": []}
+		if _i(action.get("seq", -1), -1) != state.next_seq:
+			return {"ok": false, "error": "seq_out_of_order", "events": []}
+		var sev: Array = []
+		var serr := _do_surrender(state, action, sev)
+		if serr == "":
+			_finish(state, sev)
+			return {"ok": true, "error": "", "events": sev}
+		return {"ok": false, "error": serr, "events": []}
 	var err := ""
 	if not state.pending_block.is_empty() and _head_mage(state) != null:
 		err = _precheck_block(state, action)   # 有待抵消响应：只接受 block / skip_block，跳过「当前玩家」校验
@@ -63,6 +75,18 @@ static func apply_action(state: BattleState, tm: TurnManager, action: Dictionary
 			_finish(state, events)
 			return {"ok": true, "error": "", "events": events}
 	return {"ok": false, "error": err, "events": []}
+
+
+## 投降：认输，对手立即获胜（2 人局）。返回错误码（空 = 成功）。
+static func _do_surrender(state: BattleState, action: Dictionary, events: Array) -> String:
+	var player := _i(action.get("player", -1), -1)
+	if player < 0 or player >= state.players.size():
+		return "bad_args"
+	state.game_over = true
+	state.winner = (1 - player) if state.players.size() == 2 else -1
+	state.surrendered = player
+	events.append({"type": "game_over", "loser": player, "winner": state.winner, "surrender": true})
+	return ""
 
 
 ## 女王之怒：女王把 X 个○分配给 3 格内己方单位（0 AP，即时，不计入行动）。
@@ -448,6 +472,9 @@ static func _do_attack(state: BattleState, tm: TurnManager, action: Dictionary, 
 	var actor: UnitInstance = ar[0]
 	if actor.attacks_this_turn >= Rules.max_attacks(actor):
 		return "already_attacked"
+	# 建筑（攻击力 0，如热能工厂/空间传送门）不能攻击
+	if Stats.effective_attack(actor, state) <= 0:
+		return "no_attack"
 	# 火力覆盖：同一行动点内的第二击免费
 	var sgroup := UnitData.share_group(actor.unit_id)
 	var shared_free: bool = state.shared_paid(actor.owner, sgroup, "attack")

@@ -162,10 +162,10 @@ func rotate_by(step_deg: float) -> void:
 	yaw_desired = wrapf(yaw_desired + step_deg, -180.0, 180.0)
 
 
-## 左键按住拖动旋转：水平位移转偏航（往右拖 = E 键方向，往左拖 = Q 方向），
+## 左键按住拖动旋转：水平位移转偏航（往右拖 = 相机往左转、画面内容跟手向右），
 ## 垂直位移调俯仰（往下拖 = 抬高视角更俯视，往上拖 = 压低更平视）。
 func rotate_drag(rel_x: float, rel_y: float = 0.0) -> void:
-	yaw_desired = wrapf(yaw_desired + rel_x * DRAG_ROTATE_DEG_PER_PX, -180.0, 180.0)
+	yaw_desired = wrapf(yaw_desired - rel_x * DRAG_ROTATE_DEG_PER_PX, -180.0, 180.0)
 	tilt_by(rel_y * DRAG_PITCH_DEG_PER_PX)
 
 

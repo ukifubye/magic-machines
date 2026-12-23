@@ -389,14 +389,13 @@ func _attack_zero_hit() -> void:
 	var c := _mk()
 	var st: BattleState = c.st
 	var tm: TurnManager = c.tm
-	# 建筑攻击力 0 → 0 骰 → 0 命中
+	# 建筑攻击力 0 → 不能发起攻击
 	var atk: int = st.spawn_unit("space_portal", 0, Vector2i(0, 0))
 	var tgt: int = st.spawn_unit("golden_treant", 1, Vector2i(1, 0))
 	var tgt_hp: int = st.units[tgt].hp
 	var r := _act(st, tm, "attack", atk, {"target": tgt})
-	_ok(r["ok"], "攻击力 0 的单位也能发起攻击（错误：%s）" % r["error"])
-	_eq(r["events"][0]["hits"], 0, "0 骰 → 0 命中")
-	_eq(st.units[tgt].hp, tgt_hp, "命中 0 → 目标不掉血")
+	_ok(not r["ok"], "攻击力 0 的建筑不能发起攻击（错误：%s）" % r["error"])
+	_eq(st.units[tgt].hp, tgt_hp, "目标不掉血")
 
 
 func _attack_kill() -> void:

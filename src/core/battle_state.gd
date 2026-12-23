@@ -32,6 +32,8 @@ var next_seq: int = 1
 var game_over: bool = false
 ## 获胜玩家下标；-1 = 未分胜负或规则未覆盖（多人同时阵亡）。
 var winner: int = -1
+## 投降方下标；-1 = 无投降（对局因主将阵亡结束）。投降时记录，结算画面据此显示「对方已投降」。
+var surrendered: int = -1
 ## 魔力法球「被攻击后抵消」的待响应队列：[{unit_id: int, damage: int}, ...]；空 = 无待响应。
 ## 队列头 = 当前待响应的法师（贯穿攻击命中多个法师时，逐个排队抵消）。
 ## 非空时动作层只接受队列头法师的 block / skip_block 动作（强制响应，保证无状态同步确定性）。
@@ -223,7 +225,7 @@ func checkpoint() -> Dictionary:
 		var inst: UnitInstance = units[id]
 		saved[id] = [inst, UnitInstance.from_dict(inst.to_dict())]
 	return {"units": saved, "rng": rng.state, "next_id": _next_id,
-		"players": players.duplicate(true), "game_over": game_over, "winner": winner,
+		"players": players.duplicate(true), "game_over": game_over, "winner": winner, "surrendered": surrendered,
 		"pending_block": pending_block.duplicate(true), "fallen_units": fallen_units.duplicate(true), "pending_surge": pending_surge.duplicate(true)}
 
 
@@ -244,6 +246,7 @@ func rollback(cp: Dictionary) -> void:
 	players = (cp["players"] as Array).duplicate(true)
 	game_over = cp["game_over"]
 	winner = cp["winner"]
+	surrendered = _as_int(cp.get("surrendered"), -1)
 	pending_block = (cp.get("pending_block", []) as Array).duplicate(true)
 	fallen_units = (cp.get("fallen_units", []) as Array).duplicate(true)
 	pending_surge = (cp.get("pending_surge", {}) as Dictionary).duplicate(true)
@@ -277,6 +280,7 @@ func to_dict() -> Dictionary:
 		"next_seq": next_seq,
 		"game_over": game_over,
 		"winner": winner,
+		"surrendered": surrendered,
 		"pending_block": pending_block.duplicate(true),
 		"fallen_units": fallen_units.duplicate(true),
 		"pending_surge": pending_surge.duplicate(true),
@@ -318,6 +322,7 @@ static func from_dict(d: Dictionary) -> BattleState:
 	st.next_seq = _as_int(d.get("next_seq"), 1)
 	st.game_over = bool(d.get("game_over", false))
 	st.winner = _as_int(d.get("winner"), -1)
+	st.surrendered = _as_int(d.get("surrendered"), -1)
 	var pb = d.get("pending_block", [])
 	if typeof(pb) == TYPE_ARRAY:
 		st.pending_block = pb.duplicate(true)

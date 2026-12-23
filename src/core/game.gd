@@ -19,6 +19,7 @@ const UnitData = preload("res://src/core/unit_data.gd")
 const HexGrid = preload("res://src/core/hex_grid.gd")
 const Rules = preload("res://src/core/rules.gd")
 const Skills = preload("res://src/core/skills.gd")
+const Stats = preload("res://src/core/stats.gd")
 
 ## 现阶段只支持 2 人对战（3/4 人与魔王模式已移出范围，见 docs/deployment.md）。
 const PLAYER_COUNT := 2
@@ -264,6 +265,8 @@ func pack_attack_options() -> Dictionary:
 func can_attack(u: UnitInstance) -> bool:
 	if u.has_status(UnitInstance.STATUS_STUN):
 		return false
+	if Stats.effective_attack(u, state) <= 0:
+		return false   # 建筑（攻击力 0，如热能工厂/空间传送门）不能攻击
 	if u.attacks_this_turn >= Rules.max_attacks(u):
 		return false
 	var free_shot: bool = (u.has_trait(UnitData.TRAIT_SUPPRESSIVE) and u.attacks_this_turn >= 1) \

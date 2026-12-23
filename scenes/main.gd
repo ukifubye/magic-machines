@@ -1238,8 +1238,8 @@ func _build_ui() -> void:
 	# ── 顶中央：结束回合 + 撤销（主操作，醒目居中）
 	var top_center := HBoxContainer.new()
 	top_center.set_anchors_preset(Control.PRESET_TOP_WIDE)
-	top_center.offset_top = 10.0
-	top_center.offset_bottom = 58.0
+	top_center.offset_top = 44.0
+	top_center.offset_bottom = 92.0
 	top_center.alignment = BoxContainer.ALIGNMENT_CENTER
 	top_center.add_theme_constant_override("separation", 12)
 	layer.add_child(top_center)
@@ -1305,6 +1305,9 @@ func _build_ui() -> void:
 	menu_v.add_theme_constant_override("separation", 10)
 	_menu_panel.add_child(menu_v)
 	menu_v.add_child(UiKit.label("菜 单", 20, TITLE_TEXT))
+	var surrender_btn := _make_ghost_button("投降")
+	surrender_btn.pressed.connect(_on_surrender)
+	menu_v.add_child(surrender_btn)
 	var menu_close := _make_ghost_button("继续游戏")
 	menu_close.pressed.connect(func(): _menu_panel.visible = false)
 	menu_v.add_child(menu_close)
@@ -1329,14 +1332,15 @@ func _build_ui() -> void:
 	menu_v.add_child(settings_button)
 
 	# ── 右上角「菜单」按钮（触屏设备专用：没有 Esc 键，点它打开 Esc 菜单）
-	_menu_btn = _make_ghost_button("菜单")
+	_menu_btn = _make_ghost_button("☰ 菜单")
 	_menu_btn.set_anchors_preset(Control.PRESET_TOP_RIGHT)
 	_menu_btn.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-	_menu_btn.offset_left = -96.0
+	_menu_btn.offset_left = -122.0
 	_menu_btn.offset_right = -12.0
 	_menu_btn.offset_top = 10.0
-	_menu_btn.offset_bottom = 54.0
-	_menu_btn.custom_minimum_size = Vector2(84, 44)
+	_menu_btn.offset_bottom = 62.0
+	_menu_btn.custom_minimum_size = Vector2(110, 52)
+	_menu_btn.add_theme_font_size_override("font_size", 18)
 	_menu_btn.pressed.connect(_toggle_menu)
 	_menu_btn.visible = _has_touchscreen()
 	layer.add_child(_menu_btn)
@@ -3056,17 +3060,17 @@ func _ensure_net_banner() -> void:
 	var layer := CanvasLayer.new()
 	layer.layer = 8
 	add_child(layer)
-	_net_banner = _make_label("", 18, _accent(), true)
-	_net_banner.anchor_left = 1.0
-	_net_banner.anchor_right = 1.0
+	_net_banner = _make_label("", 14, _accent(), true)
+	_net_banner.anchor_left = 0.5
+	_net_banner.anchor_right = 0.5
 	_net_banner.anchor_top = 0.0
 	_net_banner.anchor_bottom = 0.0
-	_net_banner.offset_left = -360.0
-	_net_banner.offset_right = -16.0
-	_net_banner.offset_top = 12.0
-	_net_banner.offset_bottom = 44.0
-	_net_banner.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-	_net_banner.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_net_banner.offset_left = -340.0
+	_net_banner.offset_right = 340.0
+	_net_banner.offset_top = 6.0
+	_net_banner.offset_bottom = 32.0
+	_net_banner.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_net_banner.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_net_banner.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.6))
 	_net_banner.add_theme_constant_override("shadow_offset_y", 2)
 	layer.add_child(_net_banner)
@@ -4501,11 +4505,8 @@ func _make_skill_button(s: Dictionary, is_locked: bool) -> Button:
 	vb.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	b.add_child(vb)
 	vb.add_child(_make_label(str(s["name"]), 15, Color(0.99, 1.0, 1.0), true))
-	var cost_parts: Array[String] = ["%d 行动点" % int(s.get("ap_cost", 1))]
 	var charge_cost: int = int(s["cost"])
-	if charge_cost > 0:
-		cost_parts.append("○%d" % charge_cost)
-	vb.add_child(_make_label(" · ".join(cost_parts), 13, Color(0.82, 0.87, 0.93), false))
+	vb.add_child(_make_label(("消耗 %d○" % charge_cost) if charge_cost > 0 else "不消耗 ○", 13, Color(0.82, 0.87, 0.93), false))
 	if is_locked:
 		b.disabled = true
 		b.modulate = Color(1.0, 1.0, 1.0, 0.7)
@@ -4981,6 +4982,8 @@ func _online_may_submit(action: Dictionary) -> bool:
 ## 填 action 的 player 字段：block/skip_block 记被攻击方（法师），其余记当前玩家。
 func _fill_action_player(action: Dictionary) -> void:
 	var atype := str(action.get("type", ""))
+	if atype == "surrender":
+		return   # 投降的 player 由调用方显式填（投降方 = 本端玩家，不一定是 current_player）
 	if atype == "block" or atype == "skip_block":
 		var uid := int(action.get("actor", -1))
 		action["player"] = _game.state.units[uid].owner if _game.state.units.has(uid) else _game.state.current_player
@@ -5438,6 +5441,14 @@ func _on_undo() -> void:
 	_log("↶ 已撤销上一步。")
 
 
+func _on_surrender() -> void:
+	if _game == null or _phase != PHASE_BATTLE or _game.state.game_over:
+		return
+	_menu_panel.visible = false
+	var p: int = _net_my_seat if _game_mode == "online" else _game.state.current_player
+	_submit({"type": "surrender", "player": p})
+
+
 func _on_end_turn() -> void:
 	if _game == null or _phase != PHASE_BATTLE or _ai_running:
 		return
@@ -5702,6 +5713,12 @@ func _show_result() -> void:
 	if winner < 0:
 		_result_title.text = "平局"
 		_result_sub.text = "双方主将同时倒下"
+	elif st.surrendered >= 0:
+		# 投降导致的对局结束：投降方看「你已投降」，对手看「对方已投降」
+		var i_surrendered: bool = (st.surrendered == _net_my_seat) if _game_mode == "online" else (st.surrendered == 0)
+		_result_title.text = "你已投降" if i_surrendered else "对方已投降"
+		_result_title.add_theme_color_override("font_color", Color(0.90, 0.42, 0.38) if i_surrendered else TITLE_GOLD)
+		_result_sub.text = ""
 	elif _game_mode == "online":
 		_result_title.text = "胜利" if human_win else "失败"
 		_result_title.add_theme_color_override("font_color", TITLE_GOLD if human_win else Color(0.90, 0.42, 0.38))

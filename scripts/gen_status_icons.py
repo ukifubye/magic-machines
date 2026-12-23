@@ -49,12 +49,14 @@ def draw_icon(d, key, cat):
     cx, cy = CELL // 2, CELL // 2
     bgc = BG[:3] + (255,)
     if key == "stun":
-        d.ellipse([cx - 26, cy - 26, cx + 26, cy + 26], fill=c)
-        for i in range(8):
-            import math
-            a = math.radians(i * 45)
-            r0, r1 = 40, 68
-            d.line([(cx + r0 * math.cos(a), cy + r0 * math.sin(a)), (cx + r1 * math.cos(a), cy + r1 * math.sin(a))], fill=c, width=12)
+        # 晕眩：由内而外顺时针螺旋线（更直观的「头晕」符号）
+        import math
+        pts = []
+        for i in range(120):
+            a = i / 120.0 * 3.5 * 2.0 * math.pi
+            r = 10 + i * 0.55
+            pts.append((cx + r * math.cos(a), cy + r * math.sin(a)))
+        d.line(pts, fill=c, width=11, joint="curve")
     elif key == "root":
         # 挂锁：锁梁 + 锁体 + 锁孔
         d.arc([cx - 36, cy - 76, cx + 36, cy + 4], 180, 360, fill=c, width=14)
@@ -85,9 +87,9 @@ def draw_icon(d, key, cat):
         d.polygon([(cx, cy - 62), (cx + 48, cy - 40), (cx + 48, cy + 6), (cx, cy + 62), (cx - 48, cy + 6), (cx - 48, cy - 40)], fill=c)
         d.line([(cx, cy - 40), (cx, cy + 40)], fill=bgc, width=9)
     elif key == "haste":
-        # 加速：两个朝右的 V 形箭头（速度感）
+        # 加速：两个 V 形箭头，尖朝左、开口朝右（向右前进的视觉）
         for dx in (-26, 14):
-            d.line([(cx + dx, cy - 46), (cx + dx + 30, cy), (cx + dx, cy + 46)], fill=c, width=13, joint="curve")
+            d.line([(cx + dx + 30, cy - 46), (cx + dx, cy), (cx + dx + 30, cy + 46)], fill=c, width=13, joint="curve")
     elif key == "illusion":
         # 幻象分身：两个错开的方框（复制 / 伪装）
         d.rounded_rectangle([cx - 50, cy - 44, cx + 10, cy + 16], radius=12, outline=c, width=11)
@@ -157,17 +159,15 @@ def main():
     print("wrote", os.path.abspath(OUT), sheet.size)
     print("order:", [k for k, _ in KEYS])
 
-    # 充能菱形点（3D 信息牌 & 底部名签共用）：亮 = 已充能（晶石紫），暗 = 空位
+    # 充能标记（3D 信息牌 & 底部名签共用）：亮 = 已充能（白色圆），暗 = 空位（深灰圆）
     def pip(on: bool):
         im = Image.new("RGBA", (192, 192), (0, 0, 0, 0))
         dd = ImageDraw.Draw(im)
-        pts = [(96, 20), (172, 96), (96, 172), (20, 96)]
         if on:
-            dd.polygon(pts, fill=(180, 138, 232, 255))
-            dd.polygon([(96, 52), (140, 96), (96, 140), (52, 96)], fill=(226, 212, 255, 190))
+            dd.ellipse([30, 30, 162, 162], fill=(255, 255, 255, 255))
         else:
-            dd.polygon(pts, fill=(34, 28, 56, 190))
-            dd.line(pts + [pts[0]], fill=(116, 98, 168, 210), width=12, joint="curve")
+            dd.ellipse([30, 30, 162, 162], fill=(38, 42, 54, 210))
+            dd.ellipse([30, 30, 162, 162], outline=(130, 136, 150, 220), width=11)
         return im.resize((48, 48), Image.LANCZOS)
 
     pip(True).save(os.path.join(os.path.dirname(__file__), "..", "assets", "ui", "pip_on.png"))
