@@ -552,13 +552,17 @@ static func _do_pierce_attack(state: BattleState, tm: TurnManager, actor: UnitIn
 	var dir = _parse_pos(_args(action).get("dir"))
 	if dir == null or HexGrid.DIRECTIONS.find(dir) == -1:
 		return "bad_args"
-	# 直线上至少要有一个单位，否则这刀空挥（攻击必须有目标）
+	# 直线上至少要有一个「可命中」的敌方单位，否则这刀空挥（攻击必须有目标）。
+	# 己方单位构成视线阻挡，光束不能穿过它，所以只认第一个遇到的己方单位之前的敌方。
 	var has_target := false
 	for dist in range(1, Stats.effective_range(actor, state) + 1):
 		var c: Vector2i = actor.position + dir * dist
 		if not HexGrid.is_in_radius(c):
 			break
-		if state.has_unit_at(c):
+		var lu: UnitInstance = state.get_unit_at(c)
+		if lu != null and lu.owner == actor.owner:
+			break   # 己方单位阻挡视线
+		if lu != null and lu.owner != actor.owner:
 			has_target = true
 			break
 	if not has_target:

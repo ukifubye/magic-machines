@@ -860,6 +860,8 @@ func _test_pierce_normal_attack() -> void:
 	var tm2 := TurnManager.new(st2)
 	tm2.begin_turn()
 	_eq(_attack(st2, tm2, p2.id, {"dir": [1, 0]})["error"], "invalid_target", "空直线不算合法目标")
+	st2.spawn_unit("sword_armor_dragon", 0, Vector2i(1, 0))  # 直线上只有己方单位、无敌方
+	_eq(_attack(st2, tm2, p2.id, {"dir": [1, 0]})["error"], "invalid_target", "直线上只有己方单位（无敌方）不算合法目标")
 	_eq(_attack(st2, tm2, p2.id, {"dir": [2, 0]})["error"], "bad_args", "非法方向被拒")
 
 
