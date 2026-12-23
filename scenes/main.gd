@@ -162,6 +162,7 @@ var _start_button: Button
 var _skill_panel: HBoxContainer
 var _bench_panel: HBoxContainer
 var _hint_label: Label
+var _shake_prompt: Label = null            # 摇骰子居中大字提示
 var _hud_panel: PanelContainer
 var _restart_button: Button
 var _to_title_button: Button
@@ -263,6 +264,8 @@ var _shake_active := false               # 当前是否在晃动
 var _shake_still := 0.0                  # 静止累计秒数
 var _shake_prev_accel := Vector3.ZERO    # 上一帧加速度
 var _shake_pending_events: Array = []    # 摇骰子暂停时缓存的事件（晃动停止后播放）
+var _shake_faces: Array = []             # 摇骰子时缓存的骰面（停转直接落到这些面）
+var _dice_pre_shown := false             # 摇骰子已停转显示结果，_play_events 别再重建骰子
 var _sel_ring: MeshInstance3D
 var _skill_tip_active := false            # 技能按钮浮窗正在显示（此时状态图标浮窗逻辑别把它收掉）
 var _dice_viewport: SubViewport          # 独立渲染 3D 骰子（透明背景，左下角显示）
@@ -301,6 +304,8 @@ var _net_retry_pending := false          # 是否已排了一次重试（避免�
 var _net_token := ""                     # 座位重连令牌：重连时带回服务器，找回自己的座位
 var _net_peer_present := false           # 对方是否已加入房间（创建者视角：false=等待匹配中）
 var _net_name_input: LineEdit = null     # 昵称输入（一次性，创建房间时作为房间名）
+var _native_input_active := false        # 原生 HTML input 覆盖层正在显示（移动端软键盘用）
+var _native_input_target: LineEdit = null
 var _net_my_name := ""                    # 已确定的昵称：进对局后固定，重连时复用（不依赖可能已销毁的输入框）
 var _net_room_list: VBoxContainer = null # 大厅房间列表容器
 var _net_rooms: Array = []               # 最近一次 list 返回的房间摘要
@@ -370,6 +375,7 @@ func _ready() -> void:
 	_title.quit_requested.connect(_on_quit)
 	_title.settings_requested.connect(_open_settings)
 	_title.load_requested.connect(_open_load_panel)
+	_setup_native_input()   # Web 移动端：原生 HTML input 覆盖层（Godot LineEdit 软键盘不稳定）
 	_title.tutorial_requested.connect(_start_tutorial)
 	_show_title()
 	_load_settings()
@@ -1093,6 +1099,9 @@ func _process(delta: float) -> void:
 	# 摇骰子等待中：检测晃动（晃动时骰子持续转，静止后停转显示结果并结算）
 	if _shake_waiting:
 		_update_shake(delta)
+	# Web 移动端：轮询原生 input 覆盖层的值 + blur 状态（软键盘输入同步）
+	if _native_input_active:
+		_poll_native_input()
 
 
 ## 头顶信息牌的屏幕等大补偿：世界尺寸 = 基准 × (镜头距离 / 默认距离)。
@@ -1527,6 +1536,24 @@ func _build_ui() -> void:
 	_quick_toggle.toggled.connect(_on_quick_mode_toggled)
 	_quick_toggle.visible = false
 	layer.add_child(_quick_toggle)
+
+	# ── 摇骰子提示：居中大字（晃动手机时显示）
+	_shake_prompt = Label.new()
+	_shake_prompt.text = "晃动手机摇骰子！"
+	_shake_prompt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_shake_prompt.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_shake_prompt.set_anchors_preset(Control.PRESET_CENTER)
+	_shake_prompt.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_shake_prompt.grow_vertical = Control.GROW_DIRECTION_BOTH
+	_shake_prompt.offset_top = -60.0
+	_shake_prompt.offset_bottom = 60.0
+	_shake_prompt.add_theme_font_size_override("font_size", 30)
+	_shake_prompt.add_theme_color_override("font_color", Color(1.0, 0.92, 0.4))
+	_shake_prompt.add_theme_color_override("font_shadow_color", Color(0.0, 0.0, 0.0, 0.75))
+	_shake_prompt.add_theme_constant_override("shadow_offset_y", 3)
+	_shake_prompt.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_shake_prompt.visible = false
+	layer.add_child(_shake_prompt)
 
 	# ── 右侧：单位卡牌侧边栏（悬停 / 选中单位时出现，显示原版卡面）
 	#    贴右缘 12px；纵向从 y≈124 起（避开右上按钮列）到 y≈542（避开底部板凳/技能栏）。
@@ -2057,6 +2084,124 @@ func _has_touchscreen() -> bool:
 		if nav != null:
 			return int(nav.maxTouchPoints) > 0
 	return false
+
+
+## ── Web 移动端原生输入：Godot 4.x 的 LineEdit 在移动浏览器上激活软键盘不稳定，
+## 用原生 HTML <input> 覆盖层替代（能稳定弹出系统软键盘）。仅 Web 导出启用。 ──
+
+func _setup_native_input() -> void:
+	if not OS.has_feature("web"):
+		return
+	JavaScriptBridge.eval("""
+	window.__mm_input = {
+		el: null, blurred: false,
+		ensure: function() {
+			if (!this.el) {
+				var el = document.createElement('input');
+				el.type = 'text';
+				el.setAttribute('autocapitalize', 'off');
+				el.setAttribute('autocorrect', 'off');
+				el.setAttribute('autocomplete', 'off');
+				el.style.position = 'fixed';
+				el.style.left = '-9999px';
+				el.style.zIndex = '2147483647';
+				el.style.fontSize = '20px';
+				el.style.padding = '10px';
+				el.style.border = '2px solid #66aaff';
+				el.style.borderRadius = '8px';
+				el.style.background = '#ffffff';
+				el.style.color = '#000000';
+				el.style.display = 'none';
+				var self = this;
+				el.addEventListener('blur', function() { self.blurred = true; });
+				el.addEventListener('input', function() { self.blurred = false; });
+				document.body.appendChild(el);
+				this.el = el;
+			}
+			return this.el;
+		},
+		show: function(x, y, w, h, text, maxlen) {
+			var el = this.ensure();
+			el.value = text;
+			if (maxlen > 0) { el.maxLength = maxlen; } else { el.removeAttribute('maxlength'); }
+			el.style.left = x + 'px';
+			el.style.top = y + 'px';
+			el.style.width = w + 'px';
+			el.style.height = h + 'px';
+			el.style.display = 'block';
+			this.blurred = false;
+			el.focus();
+			el.select();
+		},
+		hide: function() {
+			if (this.el) { this.el.style.display = 'none'; if (document.activeElement === this.el) this.el.blur(); }
+			this.blurred = false;
+		},
+		value: function() { return this.el ? this.el.value : ''; }
+	};
+	""")
+
+
+## 把 Godot LineEdit 接到原生 input：Web 移动端点击时弹原生软键盘。
+func _bind_native_input(le: LineEdit) -> void:
+	if not OS.has_feature("web"):
+		return
+	le.gui_input.connect(_on_native_input_click.bind(le))
+
+
+func _on_native_input_click(le: LineEdit, event: InputEvent) -> void:
+	if not OS.has_feature("web"):
+		return
+	var is_click := false
+	if event is InputEventMouseButton:
+		var mb := event as InputEventMouseButton
+		is_click = mb.pressed and mb.button_index == MOUSE_BUTTON_LEFT
+	elif event is InputEventScreenTouch:
+		is_click = (event as InputEventScreenTouch).pressed
+	if not is_click:
+		return
+	le.accept_event()   # 阻止 Godot LineEdit 自己聚焦（它的软键盘不稳定）
+	_show_native_input(le)
+
+
+## 显示原生 input 覆盖层，定位到 LineEdit 的屏幕位置。
+func _show_native_input(le: LineEdit) -> void:
+	_native_input_target = le
+	_native_input_active = true
+	var rect: Rect2 = le.get_global_rect()
+	var s := _web_canvas_scale()
+	var x := rect.position.x * s
+	var y := rect.position.y * s
+	var w := rect.size.x * s
+	var h := rect.size.y * s
+	var code := "window.__mm_input.show(%f, %f, %f, %f, %s, %d);" % [x, y, w, h, JSON.stringify(le.text), le.max_length]
+	JavaScriptBridge.eval(code)
+
+
+## canvas 的 CSS 宽 / 内部宽 = 视口逻辑坐标 → CSS 像素的缩放系数。
+func _web_canvas_scale() -> float:
+	if not OS.has_feature("web"):
+		return 1.0
+	var v = JavaScriptBridge.eval("(function(){var c=document.querySelector('canvas'); if(!c) return 1.0; return c.getBoundingClientRect().width / c.width;})();")
+	if v == null:
+		return 1.0
+	var f := float(v)
+	return f if f > 0.0 else 1.0
+
+
+## 每帧把原生 input 的值同步回 Godot LineEdit；blur 后收起。
+func _poll_native_input() -> void:
+	if _native_input_target == null:
+		_native_input_active = false
+		return
+	var val = JavaScriptBridge.eval("window.__mm_input.value();")
+	if val != null:
+		_native_input_target.text = str(val)
+	var blurred = JavaScriptBridge.eval("window.__mm_input.blurred ? 1 : 0;")
+	if int(blurred) == 1:
+		_native_input_active = false
+		_native_input_target = null
+		JavaScriptBridge.eval("window.__mm_input.hide();")
 
 
 ## 当前阵营的强调色（龙族冷青 / 精灵暖金）。整套 HUD 的强调色只从这里取。
@@ -2665,6 +2810,7 @@ func _build_net_panel() -> void:
 	_net_name_input.placeholder_text = "输入昵称（限英文字母）" if OS.has_feature("web") else "输入昵称（会作为房间名）"
 	_net_name_input.max_length = 20
 	_style_line_edit(_net_name_input)
+	_bind_native_input(_net_name_input)
 	v.add_child(_net_name_input)
 
 	# ── 主操作区：创建房间（accent 实心）+ 快速匹配（亮字 ghost）严格等宽等高并排
@@ -2697,6 +2843,7 @@ func _build_net_panel() -> void:
 	_net_code_input.placeholder_text = "6 位数字房间码"
 	_net_code_input.max_length = 6
 	_style_line_edit(_net_code_input)
+	_bind_native_input(_net_code_input)
 	join_row.add_child(_net_code_input)
 	var join_btn := _make_ghost_button("加入")
 	join_btn.custom_minimum_size = Vector2(120, 52)
@@ -5249,7 +5396,8 @@ func _play_events(events: Array) -> void:
 				_fx.play("dice")
 				if not dice_shown:
 					dice_shown = true
-					_show_dice(attacker, merged_dice)   # 协同攻击：一次显示全部狼的骰子
+					if not _dice_pre_shown:
+						_show_dice(attacker, merged_dice)   # 摇骰子已停转显示过结果，这里不再重建
 				if st.units.has(attacker):
 					var seat: int = st.units[attacker].owner
 					_stats["attacks"][seat] += 1
@@ -5413,13 +5561,14 @@ func _begin_shake(events: Array) -> void:
 	for ev in events:
 		if str(ev["type"]) == "dice":
 			merged.append_array(ev.get("dice", []))
+	_shake_faces = merged
 	_show_dice_spinning(merged)
 	_shake_waiting = true
 	_shake_active = false
 	_shake_still = 0.0
 	_shake_prev_accel = Input.get_accelerometer()
-	_hint_label.text = "晃动手机摇骰子！"
-	_hint_label.visible = true
+	if _shake_prompt != null:
+		_shake_prompt.visible = true
 
 
 ## 每帧检测晃动：加速度变化超过阈值算晃动（骰子持续转），静止 0.5s 后停转结算。
@@ -5445,7 +5594,7 @@ func _update_shake(delta: float) -> void:
 				_finish_shake()
 
 
-## 结束摇骰子：正常播放事件（骰子显示结果面 + 伤害动画）+ after_action。
+## 结束摇骰子：转动中的骰子直接停到结果面（不重建、无跳变），再播事件 + after_action。
 func _finish_shake() -> void:
 	_shake_waiting = false
 	_shake_active = false
@@ -5453,8 +5602,28 @@ func _finish_shake() -> void:
 	var events: Array = _shake_pending_events
 	_shake_pending_events = []
 	_hint_label.visible = false
+	if _shake_prompt != null:
+		_shake_prompt.visible = false
+	_settle_dice(_shake_faces)
+	_dice_pre_shown = true   # 骰子已停到结果面，_play_events 里跳过 _show_dice 重建
 	_play_events(events)
+	_dice_pre_shown = false
 	_after_action()
+
+
+## 让转动中的骰子直接 tween 到各自结果面（摇骰子停转专用，避免重建跳变）。
+func _settle_dice(faces: Array) -> void:
+	for i in mini(faces.size(), _dice_views.size()):
+		var die: Node3D = _dice_views[i]
+		if not is_instance_valid(die):
+			continue
+		var target: Vector3 = die.result_rotation(int(faces[i]), Vector3.UP)
+		if _fx.animations:
+			var tw := die.create_tween()
+			tw.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+			tw.tween_property(die, "rotation", target + Vector3(TAU, TAU, 0.0), 0.5)
+		else:
+			die.rotation = target
 
 
 ## 显示「转动中」的骰子（随机起手姿态，结果面未定，由 _update_shake 驱动持续转）。
