@@ -87,9 +87,9 @@ def draw_icon(d, key, cat):
         d.polygon([(cx, cy - 62), (cx + 48, cy - 40), (cx + 48, cy + 6), (cx, cy + 62), (cx - 48, cy + 6), (cx - 48, cy - 40)], fill=c)
         d.line([(cx, cy - 40), (cx, cy + 40)], fill=bgc, width=9)
     elif key == "haste":
-        # 加速：两个 V 形箭头，尖朝左、开口朝右（向右前进的视觉）
+        # 加速：两个 V 形箭头，尖朝右、开口朝左（向右前进的视觉）
         for dx in (-26, 14):
-            d.line([(cx + dx + 30, cy - 46), (cx + dx, cy), (cx + dx + 30, cy + 46)], fill=c, width=13, joint="curve")
+            d.line([(cx + dx, cy - 46), (cx + dx + 30, cy), (cx + dx, cy + 46)], fill=c, width=13, joint="curve")
     elif key == "illusion":
         # 幻象分身：两个错开的方框（复制 / 伪装）
         d.rounded_rectangle([cx - 50, cy - 44, cx + 10, cy + 16], radius=12, outline=c, width=11)

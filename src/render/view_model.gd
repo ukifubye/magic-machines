@@ -176,18 +176,33 @@ static func selection(game, unit_id: int) -> Dictionary:
 	# 可打目标：格子集合 + 目标 id 集合（后者用于「点点击中」的判定）
 	var attack_cells: Array = []
 	var attack_targets: Dictionary = {}
-	for tid in avail["attack"]:
-		if st.units.has(tid):
-			var t: UnitInstance = st.units[tid]
-			attack_cells.append([t.position.x, t.position.y])
-			attack_targets[t.position] = tid
-
-	# 贯穿光束的单位不是「点目标」，而是「点方向」——可用方向 = 直线上确实有单位的方向
+	var is_pierce: bool = u.has_trait(UnitData.TRAIT_PIERCE_LASER)
 	var pierce_dirs: Array = []
-	if u.has_trait(UnitData.TRAIT_PIERCE_LASER) and avail["attack"].size() > 0:
+	var pierce_cells: Array = []
+	if is_pierce:
+		# 贯穿光束：6 方向直线 3 格；己方单位阻挡（其后的格子不算），敌方单位是可攻击目标
 		for d in HexGrid.DIRECTIONS:
-			if _ray_has_unit(st, u.position, d):
+			var dir_has_enemy := false
+			for dist in range(1, UnitData.RANGED_MAX_RANGE + 1):
+				var c: Vector2i = u.position + d * dist
+				if not HexGrid.is_in_radius(c):
+					break
+				var tu: UnitInstance = st.get_unit_at(c)
+				if tu != null and tu.owner == u.owner:
+					break   # 己方单位阻挡视线
+				pierce_cells.append([c.x, c.y])
+				if tu != null and tu.owner != u.owner and not tu.has_status(UnitInstance.STATUS_INVISIBLE):
+					dir_has_enemy = true
+					attack_cells.append([c.x, c.y])
+					attack_targets[c] = tu.id
+			if dir_has_enemy:
 				pierce_dirs.append([d.x, d.y])
+	else:
+		for tid in avail["attack"]:
+			if st.units.has(tid):
+				var t: UnitInstance = st.units[tid]
+				attack_cells.append([t.position.x, t.position.y])
+				attack_targets[t.position] = tid
 
 	var skills: Array = []
 	for sid in avail["skill"]:
@@ -240,6 +255,7 @@ static func selection(game, unit_id: int) -> Dictionary:
 		"attack_cells": attack_cells,
 		"attack_targets": attack_targets,
 		"pierce_dirs": pierce_dirs,
+		"pierce_cells": pierce_cells,
 		"skills": skills,
 		"locked_skills": locked,
 		"has_attacked": u.has_attacked,

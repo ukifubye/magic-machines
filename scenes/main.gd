@@ -3984,6 +3984,7 @@ func _make_piece(p: Dictionary) -> Node3D:
 		ic.pixel_size = PLATE_ICON / float(STATUS_ICON_PX)
 		ic.no_depth_test = true
 		ic.shaded = false
+		ic.flip_h = true   # Sprite3D 默认 billboard 绕 Y 轴转 180°（Plate 已 look_at 面向镜头），抵消左右镜像
 		ic.visible = false
 		ic.position = Vector3(0.0, PLATE_ICON_Y, 0.0)
 		plate.add_child(ic)
@@ -4387,31 +4388,25 @@ func _on_cell(cell: Vector2i) -> void:
 		_submit({"type": "move", "actor": _selected, "to": [cell.x, cell.y]})
 		return
 
-	# ③ 攻击。贯穿单位的合法「目标」是方向而不是一个个敌人：
-	#    黄色方向格才是它的开火按钮，点红色棋子只是恰好共线时的便捷路径。
+	# ③ 攻击。贯穿单位的合法「目标」是方向：点黄色射线格（任意距离）或红色敌人即可开火。
 	if _selected >= 0:
 		var actor = _game.state.units.get(_selected)
 		var targets: Dictionary = _selection_cache.get("attack_targets", {})
 		var is_pierce: bool = actor != null and actor.has_trait(UnitData.TRAIT_PIERCE_LASER)
-		var d: Vector2i = _adjacent_dir(actor.position, cell) if is_pierce else Vector2i.ZERO
 		var is_attack_click := false
 		if is_pierce:
-			is_attack_click = (d != Vector2i.ZERO and _dir_is_open(d)) or (targets.has(cell) and HexGrid.same_line(actor.position, cell))
+			var pd: Vector2i = _pierce_dir_of(actor.position, cell)
+			is_attack_click = pd != Vector2i.ZERO and _dir_is_open(pd)
 		elif targets.has(cell):
 			is_attack_click = true
 		if is_attack_click and not _tut_allow("attack"):
 			_tut_hint_locked("attack")
 			return
 		if is_pierce:
-			if d != Vector2i.ZERO and _dir_is_open(d):
-				_submit({"type": "attack", "actor": _selected, "args": {"dir": [d.x, d.y]}})
+			var pd2: Vector2i = _pierce_dir_of(actor.position, cell)
+			if pd2 != Vector2i.ZERO and _dir_is_open(pd2):
+				_submit({"type": "attack", "actor": _selected, "args": {"dir": [pd2.x, pd2.y]}})
 				return
-			# 点远处的红色敌人：与自身共线才反推方向，非共线一律忽略
-			if targets.has(cell) and HexGrid.same_line(actor.position, cell):
-				var ds: Vector2i = _dir_towards(_selected, cell)
-				if HexGrid.DIRECTIONS.find(ds) != -1:
-					_submit({"type": "attack", "actor": _selected, "args": {"dir": [ds.x, ds.y]}})
-					return
 		elif targets.has(cell):
 			_begin_attack(int(targets[cell]))
 			return
@@ -4449,6 +4444,16 @@ func _dir_towards(unit_id: int, cell: Vector2i) -> Vector2i:
 	if dist == 0:
 		return Vector2i.ZERO
 	return Vector2i(delta.x / dist, delta.y / dist)
+
+
+## cell 是否在 from_pos 的 6 方向直线上（距离 1..3 内），是则返回该方向，否则 ZERO。
+func _pierce_dir_of(from_pos: Vector2i, cell: Vector2i) -> Vector2i:
+	var delta: Vector2i = cell - from_pos
+	for d in HexGrid.DIRECTIONS:
+		for dist in range(1, UnitData.RANGED_MAX_RANGE + 1):
+			if delta == d * dist:
+				return d
+	return Vector2i.ZERO
 
 
 func _in_list(list: Array, cell: Vector2i) -> bool:
@@ -4494,8 +4499,8 @@ func _select(unit_id: int) -> void:
 	# 贯穿单位：把「可以往哪个方向开火」也画出来。之前只算不画，
 	# 玩家点了个不在六向直线上的敌人时 `_dir_towards` 会算出非法方向（如 (1,1)）。
 	if u.has_trait(UnitData.TRAIT_PIERCE_LASER):
-		for d in _selection_cache.get("pierce_dirs", []):
-			_set_tile(u.position + Vector2i(int(d[0]), int(d[1])), _mat_dir)
+		for cell in _selection_cache.get("pierce_cells", []):
+			_set_tile(Vector2i(int(cell[0]), int(cell[1])), _mat_dir)
 	if not (_tut_active and _tut_stage < 2):
 		_build_skill_buttons(_selection_cache.get("skills", []), _selection_cache.get("locked_skills", []))
 	# 女王之怒：有○时在技能栏末尾加「分配○」按钮

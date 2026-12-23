@@ -392,7 +392,7 @@ func _test_line_attack() -> void:
 	st.spawn_unit("scavenger_wyrm", 0, Vector2i(1, 0))  # 友军在直线中间
 	st.spawn_unit("elf_prince", 1, Vector2i(2, 0))      # 敌人在友军后方
 	var res: Dictionary = Rules.line_attack(attacker, Vector2i(1, 0), st)
-	_eq(res["results"].size(), 2, "贯穿命中 2 个单位（不分敌我、无视视线）")
+	_eq(res["results"].size(), 0, "友军阻挡：光束不能穿过友军命中后方敌人")
 
 
 # ---------------------------------------------------------------- 双管齐下
@@ -849,7 +849,7 @@ func _test_pierce_normal_attack() -> void:
 	for ev in r["events"]:
 		if ev["type"] == "damaged":
 			damaged += 1
-	_eq(damaged, 3, "直线上敌我双方都被结算（不分敌我）")
+	_eq(damaged, 2, "直线上的敌方被命中，末尾友军构成阻挡不受伤")
 	_ok(st.units.has(e1) and st.units.has(e2) and st.units.has(ally), "三方都还在场")
 	var r2: Dictionary = ActionLayer.apply_action(st, tm, {"seq": st.next_seq, "player": 0,
 		"type": "attack", "actor": ptero.id, "args": {"dir": [1, 0]}})

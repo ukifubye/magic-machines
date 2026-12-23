@@ -282,10 +282,9 @@ static func _check_unyielding(state: BattleState, target: UnitInstance) -> void:
 				target.absorbed_units.append(f_id)
 
 
-## 直线贯穿攻击：朝方向 dir，射程内（1..3）所有单位（不分敌我、无视视线）
-## 用同一组骰面分别结算；白色骰充能只给攻击者一次。
+## 直线贯穿攻击：朝方向 dir，射程内（1..3）依次检查——己方单位阻挡（光束不能穿过），
+## 敌方单位被命中并贯穿。用同一组骰面分别结算；白色骰充能只给攻击者一次。
 static func line_attack(attacker: UnitInstance, dir: Vector2i, state: BattleState) -> Dictionary:
-	# 先找出直线上的全部单位，优势掷骰按「打敌人的命中 - 误伤友军的命中」比较
 	var line_units: Array = []
 	for dist in range(1, Stats.effective_range(attacker, state) + 1):
 		var cell: Vector2i = attacker.position + dir * dist
@@ -293,6 +292,8 @@ static func line_attack(attacker: UnitInstance, dir: Vector2i, state: BattleStat
 			break
 		var lu: UnitInstance = state.get_unit_at(cell)
 		if lu != null:
+			if lu.owner == attacker.owner:
+				break   # 己方单位阻挡视线：光束不能穿过它打到后面的敌人
 			line_units.append(lu)
 	var dice: Array = roll_attack(attacker, Stats.effective_attack(attacker, state), state,
 		func(d: Array) -> int:
@@ -315,6 +316,8 @@ static func line_attack(attacker: UnitInstance, dir: Vector2i, state: BattleStat
 		var t: UnitInstance = state.get_unit_at(c)
 		if t == null:
 			continue
+		if t.owner == attacker.owner:
+			break   # 己方单位阻挡：光束不能穿过
 		var hits := 0
 		for d in dice:
 			if d == UnitData.DieColor.BLACK or d == t.color():
