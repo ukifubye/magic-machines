@@ -405,11 +405,16 @@ func _load_cjk_font() -> Font:
 ## 相机朝向：让本地玩家从「己方棋子身后」正对对手（对手在远端），主将→主将 的对角线是画面中轴。
 ## seat 0（主将 (0,5) 一侧）= yaw YAW_DEFAULT（30°）；seat 1（对向） = yaw +180°（wrap 后 -150°）。
 func _orient_camera_for_seat(seat: int) -> void:
-	_rig.reset()
+	var tgt := CameraRig.TARGET_DEFAULT
+	var y := CameraRig.YAW_DEFAULT
 	if seat == 1:
-		_rig.yaw = wrapf(CameraRig.YAW_DEFAULT + 180.0, -180.0, 180.0)
-		_rig.yaw_desired = _rig.yaw
-		_rig.apply()
+		y = wrapf(CameraRig.YAW_DEFAULT + 180.0, -180.0, 180.0)
+		# 目标点关于棋盘中心(0,0)镜像：TARGET_DEFAULT 的偏移是为 seat 0 视角设计的，
+		# 只转 yaw 不镜像 target 会让棋盘在反视角下跑到屏幕对侧（玩家看到的「中心偏移」）。
+		tgt = Vector3(-tgt.x, 0.0, -tgt.z)
+	# 立即到位（snap 不经阻尼）：保留玩家调好的缩放/俯仰，只镜像目标点 + 转偏航，
+	# 避免「yaw 转了 180° 而 target 还没跟上」的过渡错乱。
+	_rig.snap_to(tgt, _rig.dist_desired, _rig.pitch_desired, y)
 
 
 func _start_new_game() -> void:
