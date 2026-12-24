@@ -26,6 +26,7 @@ const BattleFx = preload("res://scenes/battle_fx.gd")
 const Die3D = preload("res://scenes/die3d.gd")
 const SkillText = preload("res://src/render/skill_text.gd")
 const CameraRig = preload("res://scenes/camera_rig.gd")
+const ArenaBackdrop = preload("res://scenes/arena_backdrop.gd")
 
 ## 每局随机种子。原先写死常量会让每一局逐骰复现（同一布阵 → 同一结果），
 ## 评审玩第二遍就会发现「这游戏是脚本」。种子仍存进 `BattleState`，
@@ -162,7 +163,6 @@ var _start_button: Button
 var _skill_panel: HBoxContainer
 var _bench_panel: HBoxContainer
 var _hint_label: Label
-var _shake_prompt: Label = null            # 摇骰子居中大字提示
 var _hud_panel: PanelContainer
 var _restart_button: Button
 var _to_title_button: Button
@@ -201,6 +201,7 @@ var _card_live: Label
 
 # 相机（轨道相机）
 var _rig: CameraRig                    # CameraRig：轨道相机（缩放 / 旋转 / 平移 / 阻尼）
+var _backdrop: ArenaBackdrop           # 棋盘外背景（按对阵种族换图，挂在相机下）
 
 # 标题 / 规则画面
 var _title: TitleScreen                     # TitleScreen：标题画面 + 玩法说明
@@ -257,15 +258,6 @@ var _sfx_slider: HSlider = null
 var _music_slider: HSlider = null
 var _fullscreen_toggle: CheckButton = null
 var _sound_toggle: CheckButton = null
-var _shake_toggle: CheckButton = null
-var _shake_dice := false                 # 摇骰子开关：攻击后晃动手机触发骰子（表现层，结果仍走确定性 RNG）
-var _shake_waiting := false              # 正在等玩家晃动手机
-var _shake_active := false               # 当前是否在晃动
-var _shake_still := 0.0                  # 静止累计秒数
-var _shake_prev_accel := Vector3.ZERO    # 上一帧加速度
-var _shake_pending_events: Array = []    # 摇骰子暂停时缓存的事件（晃动停止后播放）
-var _shake_faces: Array = []             # 摇骰子时缓存的骰面（停转直接落到这些面）
-var _dice_pre_shown := false             # 摇骰子已停转显示结果，_play_events 别再重建骰子
 var _sel_ring: MeshInstance3D
 var _skill_tip_active := false            # 技能按钮浮窗正在显示（此时状态图标浮窗逻辑别把它收掉）
 var _dice_viewport: SubViewport          # 独立渲染 3D 骰子（透明背景，左下角显示）
@@ -361,6 +353,9 @@ func _ready() -> void:
 	_rig = CameraRig.new()
 	_rig.name = "CameraRig"
 	add_child(_rig)
+	_backdrop = ArenaBackdrop.new()
+	_backdrop.name = "Backdrop"
+	_rig.camera.add_child(_backdrop)      # 挂相机下：跟着镜头走，铺满视野
 	_build_light()
 	_build_ui()
 	_build_overlays()
@@ -516,6 +511,8 @@ func _begin_battle() -> void:
 	_log_history.clear()     # 布阵阶段的操作提示到此为止，战斗日志从「战斗开始」写起
 	_log("战斗开始（种子 %06d）。" % _seed)
 	_orient_camera_for_seat(0)   # 每次进入战斗：镜头回到初始位（己方主将身后正对敌方主将）
+	if _backdrop != null:
+		_backdrop.set_matchup(_my_race, _enemy_race())   # 背景按对阵种族换图
 
 
 ## 热座：切换布阵玩家（seat 0=玩家1，1=玩家2），重建该玩家的阵容与部署位。
@@ -761,7 +758,7 @@ func _refresh_deploy_ui() -> void:
 	_sel_card.visible = false
 	_turn_button.visible = false
 	_start_button.visible = true
-	_start_button.text = "准备好了" if _game_mode == "online" else "开始战斗"
+	_start_button.text = "准备好了" if (_game_mode == "online" or _game_mode == "hotseat") else "开始战斗"
 	_undo_button.visible = false
 	_start_button.disabled = _deploy_assign.size() < Deployment.deploy_count(2, _quick_mode)
 	_skill_panel.visible = false
@@ -1096,9 +1093,6 @@ func _process(delta: float) -> void:
 			_rig.zoom_continuous(false, delta)
 	# 头顶信息牌「屏幕等大」：世界尺寸随镜头距离等比缩放 → 拉近拉远像素大小不变
 	_scale_plates()
-	# 摇骰子等待中：检测晃动（晃动时骰子持续转，静止后停转显示结果并结算）
-	if _shake_waiting:
-		_update_shake(delta)
 	# Web 移动端：轮询原生 input 覆盖层的值 + blur 状态（软键盘输入同步）
 	if _native_input_active:
 		_poll_native_input()
@@ -1374,7 +1368,9 @@ func _build_ui() -> void:
 	menu_v.add_child(settings_button)
 
 	# ── 右上角「菜单」按钮（触屏设备专用：没有 Esc 键，点它打开 Esc 菜单）
-	_menu_btn = _make_ghost_button("☰ 菜单")
+	_menu_btn = _make_ghost_button("菜单")
+	_menu_btn.icon = load("res://assets/ui/icon_menu.png")   # ☰ 字形度量异常（全角+偏高），改用受控的三横线图标
+	_menu_btn.expand_icon = true
 	_menu_btn.set_anchors_preset(Control.PRESET_TOP_RIGHT)
 	_menu_btn.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	_menu_btn.offset_left = -122.0
@@ -1537,24 +1533,6 @@ func _build_ui() -> void:
 	_quick_toggle.visible = false
 	layer.add_child(_quick_toggle)
 
-	# ── 摇骰子提示：居中大字（晃动手机时显示）
-	_shake_prompt = Label.new()
-	_shake_prompt.text = "晃动手机摇骰子！"
-	_shake_prompt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_shake_prompt.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_shake_prompt.set_anchors_preset(Control.PRESET_CENTER)
-	_shake_prompt.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	_shake_prompt.grow_vertical = Control.GROW_DIRECTION_BOTH
-	_shake_prompt.offset_top = -60.0
-	_shake_prompt.offset_bottom = 60.0
-	_shake_prompt.add_theme_font_size_override("font_size", 30)
-	_shake_prompt.add_theme_color_override("font_color", Color(1.0, 0.92, 0.4))
-	_shake_prompt.add_theme_color_override("font_shadow_color", Color(0.0, 0.0, 0.0, 0.75))
-	_shake_prompt.add_theme_constant_override("shadow_offset_y", 3)
-	_shake_prompt.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_shake_prompt.visible = false
-	layer.add_child(_shake_prompt)
-
 	# ── 右侧：单位卡牌侧边栏（悬停 / 选中单位时出现，显示原版卡面）
 	#    贴右缘 12px；纵向从 y≈124 起（避开右上按钮列）到 y≈542（避开底部板凳/技能栏）。
 	_card_panel = PanelContainer.new()
@@ -1649,6 +1627,16 @@ func _build_ui() -> void:
 	set_v.add_theme_constant_override("separation", 12)
 	_settings_panel.add_child(set_v)
 	set_v.add_child(UiKit.label("设 置", 22, TITLE_TEXT))
+	# 全屏显示放最上面并高亮（手机横屏是首要操作）
+	_fullscreen_toggle = CheckButton.new()
+	_fullscreen_toggle.text = "全屏显示"
+	_fullscreen_toggle.focus_mode = Control.FOCUS_NONE
+	_fullscreen_toggle.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	_fullscreen_toggle.add_theme_font_size_override("font_size", 18)
+	_fullscreen_toggle.add_theme_color_override("font_color", Color(1.0, 0.92, 0.4))
+	_fullscreen_toggle.add_theme_color_override("font_hover_color", Color(1.0, 0.97, 0.6))
+	_fullscreen_toggle.toggled.connect(_on_fullscreen_toggled)
+	set_v.add_child(_fullscreen_toggle)
 	_sound_toggle = CheckButton.new()
 	_sound_toggle.text = "音效"
 	_sound_toggle.focus_mode = Control.FOCUS_NONE
@@ -1663,22 +1651,6 @@ func _build_ui() -> void:
 	_music_slider.value_changed.connect(_on_music_changed)
 	set_v.add_child(_setting_row("音效音量", _sfx_slider))
 	set_v.add_child(_setting_row("音乐音量", _music_slider))
-	_fullscreen_toggle = CheckButton.new()
-	_fullscreen_toggle.text = "全屏显示"
-	_fullscreen_toggle.focus_mode = Control.FOCUS_NONE
-	_fullscreen_toggle.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	_fullscreen_toggle.add_theme_font_size_override("font_size", 15)
-	_fullscreen_toggle.add_theme_color_override("font_color", TITLE_TEXT_DIM)
-	_fullscreen_toggle.toggled.connect(_on_fullscreen_toggled)
-	set_v.add_child(_fullscreen_toggle)
-	_shake_toggle = CheckButton.new()
-	_shake_toggle.text = "摇骰子（晃动手机掷骰）"
-	_shake_toggle.focus_mode = Control.FOCUS_NONE
-	_shake_toggle.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	_shake_toggle.add_theme_font_size_override("font_size", 15)
-	_shake_toggle.add_theme_color_override("font_color", TITLE_TEXT_DIM)
-	_shake_toggle.toggled.connect(_on_shake_toggled)
-	set_v.add_child(_shake_toggle)
 	var set_close := _make_ghost_button("关闭")
 	set_close.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	set_close.pressed.connect(_close_settings)
@@ -1807,12 +1779,10 @@ func _load_settings() -> void:
 	_fx.music_volume_db = float(cfg.get_value("audio", "music_db", _fx.music_volume_db))
 	_fx.muted = bool(cfg.get_value("audio", "muted", false))
 	_apply_fullscreen(bool(cfg.get_value("display", "fullscreen", false)))
-	_shake_dice = bool(cfg.get_value("gameplay", "shake_dice", false))
 	if _sfx_slider != null:
 		_sfx_slider.set_value_no_signal(_db_to_percent(_fx.volume_db))
 		_music_slider.set_value_no_signal(_db_to_percent(_fx.music_volume_db))
 		_fullscreen_toggle.set_pressed_no_signal(_is_fullscreen())
-		_shake_toggle.set_pressed_no_signal(_shake_dice)
 
 
 func _save_settings() -> void:
@@ -1821,7 +1791,6 @@ func _save_settings() -> void:
 	cfg.set_value("audio", "music_db", _fx.music_volume_db)
 	cfg.set_value("audio", "muted", _fx.muted)
 	cfg.set_value("display", "fullscreen", _is_fullscreen())
-	cfg.set_value("gameplay", "shake_dice", _shake_dice)
 	cfg.save(SETTINGS_PATH)
 
 
@@ -1846,26 +1815,6 @@ func _on_sound_toggled(on: bool) -> void:
 	_save_settings()
 
 
-func _on_shake_toggled(on: bool) -> void:
-	_shake_dice = on
-	if on:
-		_request_motion_permission()   # iOS 13+：开开关时（用户手势）请求运动传感器授权
-	_save_settings()
-
-
-## iOS 13+ Safari 需用户手势调用 DeviceMotionEvent.requestPermission()，否则加速度计读不到数据。
-func _request_motion_permission() -> void:
-	if not OS.has_feature("web"):
-		return
-	JavaScriptBridge.eval("""
-	if (typeof DeviceMotionEvent !== 'undefined' && typeof DeviceMotionEvent.requestPermission === 'function') {
-		DeviceMotionEvent.requestPermission().then(function(state) {
-			console.log('DeviceMotion permission:', state);
-		}).catch(function(e) { console.log('DeviceMotion denied', e); });
-	}
-	""")
-
-
 func _open_settings() -> void:
 	if _settings_panel == null:
 		return
@@ -1878,8 +1827,6 @@ func _open_settings() -> void:
 		_music_slider.set_value_no_signal(_db_to_percent(_fx.music_volume_db))
 	if _fullscreen_toggle != null:
 		_fullscreen_toggle.set_pressed_no_signal(_is_fullscreen())
-	if _shake_toggle != null:
-		_shake_toggle.set_pressed_no_signal(_shake_dice)
 	_settings_panel.visible = true
 
 
@@ -3509,8 +3456,8 @@ func _build_tut_panel() -> void:
 	_tut_skip_btn.anchor_bottom = 0.0
 	_tut_skip_btn.offset_left = -128.0
 	_tut_skip_btn.offset_right = -16.0
-	_tut_skip_btn.offset_top = 14.0
-	_tut_skip_btn.offset_bottom = 50.0
+	_tut_skip_btn.offset_top = 68.0
+	_tut_skip_btn.offset_bottom = 104.0
 	_tut_skip_btn.pressed.connect(_tut_skip_now)
 	_tut_layer.add_child(_tut_skip_btn)
 
@@ -5303,11 +5250,8 @@ func _apply_action_local(action: Dictionary) -> bool:
 		return false
 	_undo_stack.append({"snapshot": undo_snap, "log": undo_log})
 	_log(Narrator.describe(r["events"], _names, _names_owner, _log_viewer()))
-	if _shake_enabled() and _has_dice_event(r["events"]) and _is_my_action(action):
-		_begin_shake(r["events"])   # 摇骰子：先转骰子等晃动，晃动停止后再播事件 + after_action
-	else:
-		_play_events(r["events"])
-		_after_action()
+	_play_events(r["events"])
+	_after_action()
 	_tut_explain(str(action.get("type", "")))   # 教程：首次执行某类操作时弹出右侧规则说明
 	return true
 
@@ -5396,8 +5340,7 @@ func _play_events(events: Array) -> void:
 				_fx.play("dice")
 				if not dice_shown:
 					dice_shown = true
-					if not _dice_pre_shown:
-						_show_dice(attacker, merged_dice)   # 摇骰子已停转显示过结果，这里不再重建
+					_show_dice(attacker, merged_dice)   # 协同攻击：一次显示全部狼的骰子
 				if st.units.has(attacker):
 					var seat: int = st.units[attacker].owner
 					_stats["attacks"][seat] += 1
@@ -5532,125 +5475,6 @@ func _clear_dice_views() -> void:
 	_dice_views.clear()
 	if _dice_tex != null:
 		_dice_tex.visible = false
-
-
-## 摇骰子是否可用：开关开 + 触屏设备。
-func _shake_enabled() -> bool:
-	return _shake_dice and _has_touchscreen()
-
-
-## 这条动作是不是本端玩家发起的（联机时只有攻击方自己才摇骰子，对手端不等待晃动）。
-func _is_my_action(action: Dictionary) -> bool:
-	if _game_mode != "online":
-		return true
-	return int(action.get("player", -1)) == _net_my_seat
-
-
-## 事件里是否含 dice（只有掷骰动作才走摇骰子）。
-func _has_dice_event(events: Array) -> bool:
-	for ev in events:
-		if str(ev["type"]) == "dice":
-			return true
-	return false
-
-
-## 开始摇骰子：显示「转动中」的骰子，等待玩家晃动手机。
-func _begin_shake(events: Array) -> void:
-	_shake_pending_events = events
-	var merged: Array = []
-	for ev in events:
-		if str(ev["type"]) == "dice":
-			merged.append_array(ev.get("dice", []))
-	_shake_faces = merged
-	_show_dice_spinning(merged)
-	_shake_waiting = true
-	_shake_active = false
-	_shake_still = 0.0
-	_shake_prev_accel = Input.get_accelerometer()
-	if _shake_prompt != null:
-		_shake_prompt.visible = true
-
-
-## 每帧检测晃动：加速度变化超过阈值算晃动（骰子持续转），静止 0.5s 后停转结算。
-func _update_shake(delta: float) -> void:
-	var accel: Vector3 = Input.get_accelerometer()
-	# 读不到加速度计（桌面 / 不支持）→ 立即结算，不停留
-	if accel == Vector3.ZERO and _shake_prev_accel == Vector3.ZERO:
-		_finish_shake()
-		return
-	var jerk := (accel - _shake_prev_accel).length()
-	_shake_prev_accel = accel
-	if jerk > 1.2:
-		_shake_active = true
-		_shake_still = 0.0
-		for die in _dice_views:   # 晃动中：骰子持续转
-			if is_instance_valid(die):
-				die.rotate_y(delta * 12.0)
-				die.rotate_x(delta * 8.0)
-	else:
-		if _shake_active:
-			_shake_still += delta
-			if _shake_still >= 0.5:
-				_finish_shake()
-
-
-## 结束摇骰子：转动中的骰子直接停到结果面（不重建、无跳变），再播事件 + after_action。
-func _finish_shake() -> void:
-	_shake_waiting = false
-	_shake_active = false
-	_shake_still = 0.0
-	var events: Array = _shake_pending_events
-	_shake_pending_events = []
-	_hint_label.visible = false
-	if _shake_prompt != null:
-		_shake_prompt.visible = false
-	_settle_dice(_shake_faces)
-	_dice_pre_shown = true   # 骰子已停到结果面，_play_events 里跳过 _show_dice 重建
-	_play_events(events)
-	_dice_pre_shown = false
-	_after_action()
-
-
-## 让转动中的骰子直接 tween 到各自结果面（摇骰子停转专用，避免重建跳变）。
-func _settle_dice(faces: Array) -> void:
-	for i in mini(faces.size(), _dice_views.size()):
-		var die: Node3D = _dice_views[i]
-		if not is_instance_valid(die):
-			continue
-		var target: Vector3 = die.result_rotation(int(faces[i]), Vector3.UP)
-		if _fx.animations:
-			var tw := die.create_tween()
-			tw.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-			tw.tween_property(die, "rotation", target + Vector3(TAU, TAU, 0.0), 0.5)
-		else:
-			die.rotation = target
-
-
-## 显示「转动中」的骰子（随机起手姿态，结果面未定，由 _update_shake 驱动持续转）。
-func _show_dice_spinning(faces: Array) -> void:
-	if _dice_root == null or faces.is_empty():
-		return
-	_clear_dice_views()
-	_dice_tex.visible = true
-	_dice_tex.modulate.a = 1.0
-	var rng := RandomNumberGenerator.new()
-	rng.randomize()
-	var n := faces.size()
-	var slots: Array = []
-	for row in 4:
-		for col in 3:
-			slots.append(Vector3((col - 1) * 1.4, 0.0, (row - 1.5) * 1.4))
-	for i in range(slots.size() - 1, 0, -1):
-		var j := rng.randi_range(0, i)
-		var tmp: Vector3 = slots[i]
-		slots[i] = slots[j]
-		slots[j] = tmp
-	for i in n:
-		var die: Node3D = Die3D.new()
-		die.position = slots[i]
-		_dice_root.add_child(die)
-		_dice_views.append(die)
-		die.rotation = Vector3(rng.randf_range(0.0, TAU), rng.randf_range(0.0, TAU), rng.randf_range(0.0, TAU))
 
 
 func _after_action() -> void:
@@ -5885,6 +5709,9 @@ func _on_end_turn() -> void:
 	_selection_cache = {}
 	_clear_highlights()
 	_clear_skill_buttons()
+	# 热座：结束回合后镜头转到下一玩家身后（否则下一玩家面对反过来的棋盘，几乎没法操作）
+	if _game_mode == "hotseat" and _game != null and not _game.state.game_over:
+		_orient_camera_for_seat(_game.state.current_player)
 	_refresh_hud()
 	_maybe_run_ai()
 
