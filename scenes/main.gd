@@ -230,7 +230,6 @@ var _two_finger_mid_prev := Vector2.ZERO # 双指中点上一次位置（平移�
 var _two_finger_active := false          # 双指手势进行中（忽略模拟鼠标，防第一个手指拖旋转干扰）
 var _landscape_guard: ColorRect = null   # 移动端竖屏时的「请横屏」全屏遮罩
 var _wechat_guard: ColorRect = null      # 微信内置浏览器引导「在浏览器打开」遮罩
-var _fullscreen_pending_tap := false     # Web 触屏：等第一次点击触发全屏横屏
 var _landscape_label: Label = null
 var _pending_from := -1
 ## dir2 输入（双管齐下）暂存第一个方向；ZERO 表示还没选。
@@ -382,8 +381,8 @@ func _ready() -> void:
 		# 微信内置浏览器：显示「在浏览器打开」引导（微信 WebView 不支持横屏全屏）
 		if _wechat_guard != null and _is_wechat_env():
 			_wechat_guard.visible = true
-		# 手机浏览器：等第一次点击（用户手势）触发全屏横屏
-		_fullscreen_pending_tap = _has_touchscreen()
+		# 手机浏览器：注入原生 DOM 监听，第一次点击（用户手势）直接请求全屏横屏
+		_setup_fullscreen_tap()
 
 
 ## 载入中文字体：优先用打进 res:// 的 CJK 子集（Web 导出时评审浏览器没有本机字体，
@@ -1823,6 +1822,41 @@ func _try_fullscreen_landscape() -> void:
 	if (document.documentElement.requestFullscreen && !document.fullscreenElement) {
 		document.documentElement.requestFullscreen().catch(function(){});
 	}
+	""")
+
+
+## 手机浏览器：注入原生 DOM 监听，第一次点击（用户手势）直接请求全屏横屏。
+## 不能用 Godot 的 _input：Godot Web 的输入在 requestAnimationFrame 循环里派发，已脱离浏览器
+## 的「用户手势」(transient user activation) 调用栈，requestFullscreen 会被浏览器静默拒绝
+## （实测手机点不动）。必须用原生 addEventListener 在浏览器原始 touch/pointer/click/keydown
+## 事件里调用，那才是真用户手势；成功进全屏 (fullscreenElement) 才撤监听，失败保留下次重试。
+func _setup_fullscreen_tap() -> void:
+	if not OS.has_feature("web") or not _has_touchscreen():
+		return
+	JavaScriptBridge.eval("""
+	(function(){
+		if (window.__mm_fullscreen_bound) return;
+		window.__mm_fullscreen_bound = true;
+		function tryFullscreen() {
+			if (document.fullscreenElement) { cleanup(); return; }
+			if (screen.orientation && screen.orientation.lock) {
+				screen.orientation.lock('landscape').catch(function(){});
+			}
+			if (document.documentElement.requestFullscreen) {
+				document.documentElement.requestFullscreen().then(cleanup).catch(function(){});
+			} else {
+				cleanup();
+			}
+		}
+		function cleanup() {
+			['pointerdown','touchstart','click','keydown'].forEach(function(t){
+				window.removeEventListener(t, tryFullscreen, {capture:true, passive:true});
+			});
+		}
+		['pointerdown','touchstart','click','keydown'].forEach(function(t){
+			window.addEventListener(t, tryFullscreen, {capture:true, passive:true});
+		});
+	})();
 	""")
 
 
@@ -4382,22 +4416,6 @@ func _handle_screen_drag(event: InputEventScreenDrag) -> bool:
 		_rig.pan_drag(mid_delta)
 	_two_finger_mid_prev = mid
 	return true
-
-
-## 手机浏览器第一次点击任意位置 → 触发全屏横屏（用户手势，requestFullscreen 才能成功）。
-## 用 _input 而非 _unhandled_input：竖屏遮罩 mouse_filter=STOP 会拦掉 unhandled，这里要抢在 GUI 之前。
-func _input(event: InputEvent) -> void:
-	if not _fullscreen_pending_tap:
-		return
-	var is_tap := false
-	if event is InputEventScreenTouch and (event as InputEventScreenTouch).pressed:
-		is_tap = true
-	elif event is InputEventMouseButton:
-		var mb := event as InputEventMouseButton
-		is_tap = mb.pressed and mb.button_index == MOUSE_BUTTON_LEFT
-	if is_tap:
-		_fullscreen_pending_tap = false
-		_try_fullscreen_landscape()
 
 
 func _unhandled_input(event: InputEvent) -> void:
