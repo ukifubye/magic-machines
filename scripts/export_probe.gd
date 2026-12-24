@@ -12,9 +12,9 @@ func _initialize() -> void:
 		for ch in "击敌方主将阵亡胜利失败技能行动点中":
 			if not (font as Font).has_char(ch.unicode_at(0)):
 				fails.append("字体缺字：" + ch)
-	for p in ["res://assets/audio/bgm_title.wav", "res://assets/audio/bgm_battle.wav"]:
+	for p in ["res://assets/audio/bgm_title.ogg", "res://assets/audio/bgm_battle.ogg"]:
 		var s = load(p)
-		if not (s is AudioStreamWAV) or (s as AudioStreamWAV).get_length() < 10.0:
+		if s == null or (s as AudioStream).get_length() < 10.0:
 			fails.append("音频加载失败：" + p)
 	for p in ["res://scenes/main.tscn", "res://assets/ui/status_icons.png", "res://assets/ui/title_bg.png",
 			"res://assets/cards/Slide25.png", "res://assets/units/dark_elf_paladin.glb"]:

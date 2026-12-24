@@ -21,8 +21,8 @@ var music_volume_db := -17.0
 
 ## 背景音乐（scripts/gen_bgm.py 合成）：曲名 -> 资源路径。
 const MUSIC := {
-	"title": "res://assets/audio/bgm_title.wav",
-	"battle": "res://assets/audio/bgm_battle.wav",
+	"title": "res://assets/audio/bgm_title.ogg",
+	"battle": "res://assets/audio/bgm_battle.ogg",
 }
 
 var _streams: Dictionary = {}    # 音效名 -> AudioStreamWAV
@@ -79,13 +79,17 @@ func play_music(track: String, fade: float = 0.8) -> void:
 	if track == _music_name and _music.playing:
 		return
 	_music_name = track
-	var stream: AudioStreamWAV = load(MUSIC[track])
+	var stream: AudioStream = load(MUSIC[track])
 	if stream == null:
 		return
-	# 循环点由合成脚本保证无缝（尾音已环绕叠回开头），这里只需整段循环
-	stream.loop_mode = AudioStreamWAV.LOOP_FORWARD
-	stream.loop_begin = 0
-	stream.loop_end = int(round(stream.get_length() * stream.mix_rate))
+	# 循环点由合成脚本保证无缝（尾音已环绕叠回开头），这里只需整段循环。
+	# BGM 现为 OGG（AudioStreamOggVorbis），LOOP_FORWARD 是各流类型自己的枚举、不在 AudioStream 基类上。
+	if stream is AudioStreamWAV:
+		stream.loop_mode = AudioStreamWAV.LOOP_FORWARD
+		stream.loop_begin = 0
+		stream.loop_end = int(round(stream.get_length() * stream.mix_rate))
+	else:
+		stream.loop = true   # AudioStreamOggVorbis 用 loop 布尔（loop_offset 默认 0 = 从头循环）
 	_kill_music_tween()
 	_music.stream = stream
 	_music.stream_paused = muted
