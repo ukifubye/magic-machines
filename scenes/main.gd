@@ -230,6 +230,7 @@ var _two_finger_mid_prev := Vector2.ZERO # 双指中点上一次位置（平移�
 var _two_finger_active := false          # 双指手势进行中（忽略模拟鼠标，防第一个手指拖旋转干扰）
 var _landscape_guard: ColorRect = null   # 移动端竖屏时的「请横屏」全屏遮罩
 var _wechat_guard: ColorRect = null      # 微信内置浏览器引导「在浏览器打开」遮罩
+var _fullscreen_pending_tap := false     # Web 触屏：等第一次点击触发全屏横屏
 var _landscape_label: Label = null
 var _pending_from := -1
 ## dir2 输入（双管齐下）暂存第一个方向；ZERO 表示还没选。
@@ -381,6 +382,8 @@ func _ready() -> void:
 		# 微信内置浏览器：显示「在浏览器打开」引导（微信 WebView 不支持横屏全屏）
 		if _wechat_guard != null and _is_wechat_env():
 			_wechat_guard.visible = true
+		# 手机浏览器：等第一次点击（用户手势）触发全屏横屏
+		_fullscreen_pending_tap = _has_touchscreen()
 
 
 ## 载入中文字体：优先用打进 res:// 的 CJK 子集（Web 导出时评审浏览器没有本机字体，
@@ -1056,12 +1059,13 @@ func _build_landscape_guard() -> void:
 	_landscape_label.add_theme_color_override("font_color", Color(0.96, 0.98, 0.99))
 	_landscape_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(_landscape_label)
-	# 点击触发全屏横屏：浏览器要求「用户手势」才能进全屏，这是最可靠的触发点。
-	var btn := _make_accent_button("点击进入横屏全屏")
-	btn.custom_minimum_size = Vector2(300, 64)
-	btn.add_theme_font_size_override("font_size", 20)
-	btn.pressed.connect(_try_fullscreen_landscape)
-	v.add_child(btn)
+	# 第一次点击任意位置会触发全屏横屏（见 _input），这里只做竖屏提示，不再放按钮
+	var hint := Label.new()
+	hint.text = "点屏幕任意位置进入横屏全屏"
+	hint.add_theme_font_size_override("font_size", 16)
+	hint.add_theme_color_override("font_color", Color(0.62, 0.70, 0.78))
+	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(hint)
 	_landscape_guard.visible = false
 
 
@@ -4378,6 +4382,22 @@ func _handle_screen_drag(event: InputEventScreenDrag) -> bool:
 		_rig.pan_drag(mid_delta)
 	_two_finger_mid_prev = mid
 	return true
+
+
+## 手机浏览器第一次点击任意位置 → 触发全屏横屏（用户手势，requestFullscreen 才能成功）。
+## 用 _input 而非 _unhandled_input：竖屏遮罩 mouse_filter=STOP 会拦掉 unhandled，这里要抢在 GUI 之前。
+func _input(event: InputEvent) -> void:
+	if not _fullscreen_pending_tap:
+		return
+	var is_tap := false
+	if event is InputEventScreenTouch and (event as InputEventScreenTouch).pressed:
+		is_tap = true
+	elif event is InputEventMouseButton:
+		var mb := event as InputEventMouseButton
+		is_tap = mb.pressed and mb.button_index == MOUSE_BUTTON_LEFT
+	if is_tap:
+		_fullscreen_pending_tap = false
+		_try_fullscreen_landscape()
 
 
 func _unhandled_input(event: InputEvent) -> void:
