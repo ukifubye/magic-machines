@@ -492,6 +492,8 @@ hover 水晶展开主菜单（新建/载入/设置/退出）：
 - 🎥 修复热座切换玩家镜头中心偏移：`TARGET_DEFAULT (2.80,0,3.08)` 的偏移是为 seat 0 视角设计（棋盘偏左上让位），`_orient_camera_for_seat(1)` 只转 yaw 180° 不镜像 target → 反视角下棋盘跑到屏幕对侧；修复为 seat 1 时 target 关于棋盘中心(0,0)镜像 + 改用 `snap_to` 立即到位（保留玩家缩放/俯仰）；验证 seat0/seat1 相机位置与目标点完全中心对称、棋盘中心屏幕投影位置一致
 - 📱 微信内置浏览器引导「在浏览器打开」（`cf92e394`）：微信 WebView 不支持横屏全屏，检测到 MicroMessenger UA 时显示全屏引导遮罩（「请在浏览器中打开 / 微信内置浏览器无法横屏游玩 / 点右上角···→ 在浏览器打开」），遮罩 layer 101 盖在横屏引导之上，仅微信环境显示、外部浏览器不显示
 - 📱 横屏引导改为「第一次点击任意位置触发全屏横屏」（`111d4022`）：移除竖屏遮罩「点击进入横屏全屏」按钮，改为提示「点屏幕任意位置进入横屏全屏」；新增 `_input` 在 Web 触屏下第一次点击任意位置即调 `_try_fullscreen_landscape()`（用户手势，requestFullscreen 才能成功）；用 `_input` 而非 `_unhandled_input` 抢在 GUI 之前拿到被遮罩拦截的第一次点击
+- 🎥 修复手机浏览器第一次点击触发全屏（`4e6f4a30`）：Godot 的 `_input` 在 Web 端是 requestAnimationFrame 派发、脱离浏览器「用户手势」调用栈，requestFullscreen 被静默拒绝（实测手机点不动）；改为原生 DOM 监听（pointerdown/touchstart/click/keydown, capture）在浏览器原始事件里调 requestFullscreen + orientation.lock，成功进全屏才撤监听、失败下次重试
+- ⚡ 加载优化（`4e6f4a30` + `9f333a94`）：① pck 40.7→26.9MB（-34%）——删 21 张 Tripo 源立绘 jpg（移 art/design/refs/）+ 冗余 UI 立绘 elf_queen/mechanical_dragon_lord、docs/screenshots 与 art/concepts 加 .gdignore 不进 pck、音频 WAV→OGG q=4（bgm_title 287→110KB、bgm_battle 215→124KB）、clean import 清孤儿 ctex；② index.html 加 preload index.pck（as=fetch），pck 与 wasm 并行下载、不等 wasm 编译完
 ## 发布前待办（GameJam 提交清单）
 > 除 3D 建模外，从「能玩」到「可发布」还差这些（按优先级）。
 **P0 上线门槛**
