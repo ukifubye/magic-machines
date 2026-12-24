@@ -229,6 +229,7 @@ var _two_finger_dist := 0.0              # 双指距离（捏合缩放）
 var _two_finger_mid_prev := Vector2.ZERO # 双指中点上一次位置（平移）
 var _two_finger_active := false          # 双指手势进行中（忽略模拟鼠标，防第一个手指拖旋转干扰）
 var _landscape_guard: ColorRect = null   # 移动端竖屏时的「请横屏」全屏遮罩
+var _wechat_guard: ColorRect = null      # 微信内置浏览器引导「在浏览器打开」遮罩
 var _landscape_label: Label = null
 var _pending_from := -1
 ## dir2 输入（双管齐下）暂存第一个方向；ZERO 表示还没选。
@@ -360,6 +361,7 @@ func _ready() -> void:
 	_build_ui()
 	_build_overlays()
 	_build_landscape_guard()
+	_build_wechat_guard()
 	_title = TitleScreen.new()
 	_title.name = "TitleScreen"
 	_title.font = _ui_font
@@ -376,6 +378,9 @@ func _ready() -> void:
 	_load_settings()
 	if OS.has_feature("web"):
 		_try_fullscreen_landscape()   # 加载成功即自动尝试全屏横屏（无手势可能被浏览器拒绝，兜底靠「开始训练」）
+		# 微信内置浏览器：显示「在浏览器打开」引导（微信 WebView 不支持横屏全屏）
+		if _wechat_guard != null and _is_wechat_env():
+			_wechat_guard.visible = true
 
 
 ## 载入中文字体：优先用打进 res:// 的 CJK 子集（Web 导出时评审浏览器没有本机字体，
@@ -1058,6 +1063,47 @@ func _build_landscape_guard() -> void:
 	btn.pressed.connect(_try_fullscreen_landscape)
 	v.add_child(btn)
 	_landscape_guard.visible = false
+
+
+## ── 微信内置浏览器引导：微信 WebView 不支持横屏全屏，引导用户「在浏览器打开」。
+## 检测到 MicroMessenger UA 时显示，盖在横屏引导之上（layer 101 > 100）。
+func _build_wechat_guard() -> void:
+	var cl := CanvasLayer.new()
+	cl.layer = 101
+	add_child(cl)
+	_wechat_guard = ColorRect.new()
+	_wechat_guard.color = Color(0.03, 0.04, 0.06, 0.98)
+	_wechat_guard.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_wechat_guard.mouse_filter = Control.MOUSE_FILTER_STOP
+	cl.add_child(_wechat_guard)
+	var v := VBoxContainer.new()
+	v.set_anchors_preset(Control.PRESET_CENTER)
+	v.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	v.grow_vertical = Control.GROW_DIRECTION_BOTH
+	v.alignment = BoxContainer.ALIGNMENT_CENTER
+	v.add_theme_constant_override("separation", 16)
+	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_wechat_guard.add_child(v)
+	var icon := Label.new()
+	icon.text = "···"
+	icon.add_theme_font_size_override("font_size", 64)
+	icon.add_theme_color_override("font_color", Color(0.45, 0.85, 0.45))
+	icon.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(icon)
+	var title := Label.new()
+	title.text = "请在浏览器中打开"
+	title.add_theme_font_size_override("font_size", 34)
+	title.add_theme_color_override("font_color", Color(0.96, 0.98, 0.99))
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(title)
+	var body := Label.new()
+	body.text = "微信内置浏览器无法横屏游玩\n点右上角「···」→ 选择「在浏览器打开」"
+	body.add_theme_font_size_override("font_size", 18)
+	body.add_theme_color_override("font_color", Color(0.80, 0.86, 0.92))
+	body.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	v.add_child(body)
+	_wechat_guard.visible = false
 
 
 func _update_landscape_guard() -> void:
@@ -2036,6 +2082,14 @@ func _has_touchscreen() -> bool:
 		if nav != null:
 			return int(nav.maxTouchPoints) > 0
 	return false
+
+
+## 是否在微信内置浏览器里（UA 含 MicroMessenger）。
+func _is_wechat_env() -> bool:
+	if not OS.has_feature("web"):
+		return false
+	var ua = JavaScriptBridge.eval("navigator.userAgent || ''")
+	return str(ua).find("MicroMessenger") >= 0
 
 
 ## ── Web 移动端原生输入：Godot 4.x 的 LineEdit 在移动浏览器上激活软键盘不稳定，
