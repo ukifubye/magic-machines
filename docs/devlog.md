@@ -494,6 +494,7 @@ hover 水晶展开主菜单（新建/载入/设置/退出）：
 - 📱 横屏引导改为「第一次点击任意位置触发全屏横屏」（`111d4022`）：移除竖屏遮罩「点击进入横屏全屏」按钮，改为提示「点屏幕任意位置进入横屏全屏」；新增 `_input` 在 Web 触屏下第一次点击任意位置即调 `_try_fullscreen_landscape()`（用户手势，requestFullscreen 才能成功）；用 `_input` 而非 `_unhandled_input` 抢在 GUI 之前拿到被遮罩拦截的第一次点击
 - 🎥 修复手机浏览器第一次点击触发全屏（`4e6f4a30`）：Godot 的 `_input` 在 Web 端是 requestAnimationFrame 派发、脱离浏览器「用户手势」调用栈，requestFullscreen 被静默拒绝（实测手机点不动）；改为原生 DOM 监听（pointerdown/touchstart/click/keydown, capture）在浏览器原始事件里调 requestFullscreen + orientation.lock，成功进全屏才撤监听、失败下次重试
 - ⚡ 加载优化（`4e6f4a30` + `9f333a94`）：① pck 40.7→26.9MB（-34%）——删 21 张 Tripo 源立绘 jpg（移 art/design/refs/）+ 冗余 UI 立绘 elf_queen/mechanical_dragon_lord、docs/screenshots 与 art/concepts 加 .gdignore 不进 pck、音频 WAV→OGG q=4（bgm_title 287→110KB、bgm_battle 215→124KB）、clean import 清孤儿 ctex；② index.html 加 preload index.pck（as=fetch），pck 与 wasm 并行下载、不等 wasm 编译完
+- 📱 移动端 UI 三项（`f7747557`）：①竖屏遮罩文案改「横屏穿越时空裂隙，启动！」大字金色高亮；②标题/战斗右上角加「全屏切换」按钮（四角箭头图标），一键进入/退出全屏（Web 切浏览器全屏、桌面切 DisplayServer）；③菜单/刷新按钮符号改用受控图标（icon_menu 三横线 / icon_refresh 环形箭头，22×18），expand_icon=false 与文本水平对齐
 ## 发布前待办（GameJam 提交清单）
 > 除 3D 建模外，从「能玩」到「可发布」还差这些（按优先级）。
 **P0 上线门槛**
