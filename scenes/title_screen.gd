@@ -9,6 +9,7 @@ const UiKit = preload("res://scenes/ui_kit.gd")
 
 signal faction_chosen(race_p0: String, race_p1: String, mode: String)
 signal rules_toggled
+signal fullscreen_toggled
 signal quit_requested
 signal settings_requested
 signal load_requested
@@ -184,6 +185,14 @@ func build(ghost_factory: Callable) -> void:
 	util.alignment = BoxContainer.ALIGNMENT_END
 	util.add_theme_constant_override("separation", 8)
 	layer.add_child(util)
+
+	var fullscreen: Button = _ghost_factory.call("")
+	fullscreen.icon = load("res://assets/ui/icon_fullscreen.png")
+	fullscreen.expand_icon = false
+	fullscreen.tooltip_text = "全屏切换"
+	fullscreen.custom_minimum_size = Vector2(44, 32)
+	fullscreen.pressed.connect(fullscreen_toggled.emit)
+	util.add_child(fullscreen)
 
 	var rules: Button = _ghost_factory.call("玩法说明")
 	rules.pressed.connect(rules_toggled.emit)

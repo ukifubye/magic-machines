@@ -369,6 +369,7 @@ func _ready() -> void:
 	_title.build(_make_ghost_button)
 	_title.faction_chosen.connect(_start_from_title)
 	_title.rules_toggled.connect(_toggle_rules)
+	_title.fullscreen_toggled.connect(_toggle_fullscreen)
 	_title.quit_requested.connect(_on_quit)
 	_title.settings_requested.connect(_open_settings)
 	_title.load_requested.connect(_open_load_panel)
@@ -1053,9 +1054,9 @@ func _build_landscape_guard() -> void:
 	icon.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(icon)
 	_landscape_label = Label.new()
-	_landscape_label.text = "请把手机横过来"
-	_landscape_label.add_theme_font_size_override("font_size", 38)
-	_landscape_label.add_theme_color_override("font_color", Color(0.96, 0.98, 0.99))
+	_landscape_label.text = "横屏穿越时空裂隙，启动！"
+	_landscape_label.add_theme_font_size_override("font_size", 44)
+	_landscape_label.add_theme_color_override("font_color", Color(1.0, 0.82, 0.30))
 	_landscape_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(_landscape_label)
 	# 第一次点击任意位置会触发全屏横屏（见 _input），这里只做竖屏提示，不再放按钮
@@ -1421,10 +1422,25 @@ func _build_ui() -> void:
 		_open_settings())
 	menu_v.add_child(settings_button)
 
+	# ── 右上角「全屏切换」按钮（一键进入/退出全屏）
+	var _fullscreen_btn := _make_ghost_button("")
+	_fullscreen_btn.icon = load("res://assets/ui/icon_fullscreen.png")
+	_fullscreen_btn.expand_icon = false
+	_fullscreen_btn.tooltip_text = "全屏切换"
+	_fullscreen_btn.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	_fullscreen_btn.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	_fullscreen_btn.offset_left = -176.0
+	_fullscreen_btn.offset_right = -128.0
+	_fullscreen_btn.offset_top = 10.0
+	_fullscreen_btn.offset_bottom = 62.0
+	_fullscreen_btn.custom_minimum_size = Vector2(48, 52)
+	_fullscreen_btn.pressed.connect(_toggle_fullscreen)
+	layer.add_child(_fullscreen_btn)
+
 	# ── 右上角「菜单」按钮（触屏设备专用：没有 Esc 键，点它打开 Esc 菜单）
 	_menu_btn = _make_ghost_button("菜单")
 	_menu_btn.icon = load("res://assets/ui/icon_menu.png")   # ☰ 字形度量异常（全角+偏高），改用受控的三横线图标
-	_menu_btn.expand_icon = true
+	_menu_btn.expand_icon = false   # 原始尺寸 22×18，和 18px 文本高度对齐
 	_menu_btn.set_anchors_preset(Control.PRESET_TOP_RIGHT)
 	_menu_btn.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	_menu_btn.offset_left = -122.0
@@ -1808,6 +1824,20 @@ func _is_fullscreen() -> bool:
 
 func _apply_fullscreen(fs: bool) -> void:
 	DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN if fs else DisplayServer.WINDOW_MODE_WINDOWED)
+
+
+## 一键切换全屏：桌面切 DisplayServer 全屏，Web 切浏览器全屏（requestFullscreen/exitFullscreen）。
+func _toggle_fullscreen() -> void:
+	if OS.has_feature("web"):
+		JavaScriptBridge.eval("""
+		if (document.fullscreenElement) {
+			document.exitFullscreen().catch(function(){});
+		} else {
+			document.documentElement.requestFullscreen().catch(function(){});
+		}
+		""")
+	else:
+		_apply_fullscreen(not _is_fullscreen())
 
 
 ## Web 端：请求全屏 + 锁定横屏（移动浏览器全屏即横屏）。
@@ -2906,7 +2936,9 @@ func _build_net_panel() -> void:
 	var list_title := _make_label("公开房间", 22, _accent(), true)
 	list_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	list_head.add_child(list_title)
-	var refresh_btn := _make_ghost_button("↺ 刷新")
+	var refresh_btn := _make_ghost_button("刷新")
+	refresh_btn.icon = load("res://assets/ui/icon_refresh.png")   # ↺ 字形度量异常（全角+偏高），改用受控的环形箭头图标
+	refresh_btn.expand_icon = false
 	refresh_btn.custom_minimum_size = Vector2(120, 52)
 	refresh_btn.add_theme_font_size_override("font_size", 17)
 	refresh_btn.pressed.connect(_net_refresh_rooms)
