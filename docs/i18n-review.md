@@ -1,26 +1,25 @@
 # 机械魔法战棋 · 中英对照审阅文档
 
-> 左列中文 = 源文（游戏内实际显示）；右列英文 = 我的翻译草稿。
-> 请审阅英文：直接改右列，或按「编号」告诉我哪条要改成什么。
-> 符号约定：`○`=充能点、`★`=主动技能、`△`=被动特性、`%d/%s/%f`=格式占位符（保留原样）。
+> 左列中文 = 源文；右列英文 = 翻译草稿（已按你的审阅意见更新）。
+> 符号：`○`=充能点、`★`=主动技能、`△`=被动特性、`%d/%s/%f`=占位符。
 
 
 ## 标题 / 主菜单
 
-| # | 中文（源文） | English（草稿） |
+| # | 中文（源文） | English |
 |---|------|------|
 | 1 | 新手教程 | Tutorial |
 | 2 | 开始游戏 | Start Game |
 | 3 | 载入游戏 | Load Game |
 | 4 | 设置 | Settings |
 | 5 | 退出游戏 | Quit Game |
-| 6 | 人机模式 | Versus AI |
+| 6 | 人机模式 | Single Player |
 | 7 | 热座模式 | Hot-Seat |
-| 8 | 联机模式 | Online |
+| 8 | 联机模式 | Multi-Players |
 | 9 | ‹ 返回 | ‹ Back |
 | 10 | 玩法说明 | How to Play |
 | 11 | 返回 | Back |
-| 12 | 机械龙族 | Machine Dragons |
+| 12 | 机械龙族 | Mechanical Dragons |
 | 13 | 魔法精灵族 | Magic Elves |
 | 14 | 选择你的阵营 | Choose Your Faction |
 | 15 | 玩家 %d · 选择阵营 | Player %d · Choose Faction |
@@ -30,7 +29,7 @@
 
 ## 布阵界面
 
-| # | 中文（源文） | English（草稿） |
+| # | 中文（源文） | English |
 |---|------|------|
 | 19 | 精灵族 | Elves |
 | 20 | 准备好了 | Ready |
@@ -43,7 +42,7 @@
 
 ## 骰子颜色
 
-| # | 中文（源文） | English（草稿） |
+| # | 中文（源文） | English |
 |---|------|------|
 | 27 | 红 | Red |
 | 28 | 黄 | Yellow |
@@ -54,7 +53,7 @@
 
 ## 技能名
 
-| # | 中文（源文） | English（草稿） |
+| # | 中文（源文） | English |
 |---|------|------|
 | 33 | 空间跃迁 | Spatial Warp |
 | 34 | 能量链接 | Energy Link |
@@ -62,7 +61,7 @@
 | 36 | 叶木降林 | Sap Offering |
 | 37 | 震地波 | Seismic Wave |
 | 38 | 修修补补 | Patch Up |
-| 39 | 圣光疗愈 | Holy Light |
+| 39 | 圣光疗愈 | Divine Healing |
 | 40 | 撕咬 | Bite |
 | 41 | 践踏 | Trample |
 | 42 | 燃烧弹 | Incendiary Rounds |
@@ -82,7 +81,7 @@
 
 ## 技能描述
 
-| # | 中文（源文） | English（草稿） |
+| # | 中文（源文） | English |
 |---|------|------|
 | 56 | 锁定视线内 3 格内的一个敌人，本回合所有打得到它且还没攻击过的己方单位，共用这 1 点行动点同时开火，各自独立掷骰。 | Lock onto an enemy within 3 tiles in line of sight. This turn, every allied unit that can reach it and hasn't attacked yet spends this 1 AP to fire together, each rolling separately. |
 | 57 | 朝一个方向喷出锥形咆哮，范围内的敌方单位震慑 1 回合（无法行动）。 | Breathe a cone of roaring force in one direction. Enemy units in the area are staggered for 1 turn (cannot act). |
@@ -110,7 +109,7 @@
 
 ## 操作提示
 
-| # | 中文（源文） | English（草稿） |
+| # | 中文（源文） | English |
 |---|------|------|
 | 79 | 点一个敌方单位 | Tap an enemy unit |
 | 80 | 点一个相邻格决定方向 | Tap an adjacent tile to choose direction |
@@ -126,7 +125,7 @@
 
 ## 单位名
 
-| # | 中文（源文） | English（草稿） |
+| # | 中文（源文） | English |
 |---|------|------|
 | 90 | 机械龙王 | Mechanical Dragon Lord |
 | 91 | 风神翼龙 | Wind Pterosaur |
@@ -153,7 +152,7 @@
 
 ## 战斗界面 / 设置 / 联机
 
-| # | 中文（源文） | English（草稿） |
+| # | 中文（源文） | English |
 |---|------|------|
 | 112 | 结束回合 | End Turn |
 | 113 | ⎌ 撤销 | ⎌ Undo |
@@ -162,8 +161,8 @@
 | 116 | 重开一局 | Restart |
 | 117 | 保存游戏 | Save Game |
 | 118 | 主菜单 | Main Menu |
-| 119 | 音效 | SFX |
-| 120 | 音效音量 | SFX Volume |
+| 119 | 音效 | Sound |
+| 120 | 音效音量 | Sound Volume |
 | 121 | 音乐音量 | Music Volume |
 | 122 | 关闭 | Close |
 | 123 | 确认删除 | Confirm Delete |
@@ -181,7 +180,7 @@
 
 ## 旁白 / 战斗日志
 
-| # | 中文（源文） | English（草稿） |
+| # | 中文（源文） | English |
 |---|------|------|
 | 135 | %s 攻击 | %s attacks |
 | 136 | 光环抵消%d | aura absorbed %d |
@@ -201,7 +200,7 @@
 
 ## 特性（△）
 
-| # | 中文（源文） | English（草稿） |
+| # | 中文（源文） | English |
 |---|------|------|
 | 150 | 不屈龙魂 | Unyielding Dragon Soul |
 | 151 | 贯穿光束 | Piercing Beam |
@@ -239,7 +238,7 @@
 
 ## 技能面板脚注 / 费用 / 锁定原因
 
-| # | 中文（源文） | English（草稿） |
+| # | 中文（源文） | English |
 |---|------|------|
 | 183 | 每个单位每回合只能发动 1 个★技能 | Each unit can use only 1 ★skill per turn |
 | 184 | 消耗 %d○ | Cost %d○ |
