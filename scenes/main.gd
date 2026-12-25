@@ -198,6 +198,10 @@ var _card_img: TextureRect
 var _card_race: Label
 var _card_boss: Label
 var _card_live: Label
+var _mock_name: Label                    # 模拟卡牌：单位名（黑底白字）
+var _mock_attr: Label                    # 模拟卡牌：属性行（❤👟⚔）
+var _mock_traits: Label                  # 模拟卡牌：△特性描述
+var _mock_skills: Label                  # 模拟卡牌：★技能描述
 
 # 相机（轨道相机）
 var _rig: CameraRig                    # CameraRig：轨道相机（缩放 / 旋转 / 平移 / 阻尼）
@@ -1654,12 +1658,43 @@ func _build_ui() -> void:
 	_card_boss.add_theme_color_override("font_color", TITLE_GOLD)
 	card_head_h.add_child(_card_boss)
 
+	# ── 模拟卡牌（替换原 Slide 卡面图）：黑底名条 + 裁出的干净插画 + 属性/特性/技能动态文字
+	#    文字全走 I18n.t()，英文描述不受卡面图片长度限制（原 Slide 中文已压进图，无法翻译）
+	_mock_name = Label.new()
+	_mock_name.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_mock_name.add_theme_font_size_override("font_size", 18)
+	_mock_name.add_theme_color_override("font_color", Color(0.96, 0.98, 0.99))
+	_mock_name.add_theme_stylebox_override("normal", _sb_card(Color(0.05, 0.06, 0.09), 0.96, 0.0))
+	_mock_name.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	card_v.add_child(_mock_name)
+
 	_card_img = TextureRect.new()
-	_card_img.custom_minimum_size = Vector2(252, 353)   # 原卡面 360×504 等比
+	_card_img.custom_minimum_size = Vector2(252, 206)   # 插画 360×294 等比（裁自 Slide 的 y84~378）
 	_card_img.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	_card_img.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_card_img.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
 	_card_img.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	card_v.add_child(_card_img)
+
+	_mock_attr = Label.new()
+	_mock_attr.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_mock_attr.add_theme_font_size_override("font_size", 13)
+	_mock_attr.add_theme_color_override("font_color", TITLE_TEXT)
+	_mock_attr.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	card_v.add_child(_mock_attr)
+
+	_mock_traits = Label.new()
+	_mock_traits.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_mock_traits.add_theme_font_size_override("font_size", 11)
+	_mock_traits.add_theme_color_override("font_color", TITLE_TEXT_DIM)
+	_mock_traits.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	card_v.add_child(_mock_traits)
+
+	_mock_skills = Label.new()
+	_mock_skills.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_mock_skills.add_theme_font_size_override("font_size", 11)
+	_mock_skills.add_theme_color_override("font_color", TITLE_TEXT_DIM)
+	_mock_skills.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	card_v.add_child(_mock_skills)
 
 	_card_live = Label.new()
 	_card_live.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -2684,13 +2719,27 @@ func _refresh_unit_card() -> void:
 	var is_elf: bool = str(data.get("race", "")) == UnitData.RACE_ELF
 	var a: Color = TITLE_GOLD if is_elf else TITLE_CYAN
 	_card_panel.add_theme_stylebox_override("panel", _sb_card(a, 0.94, 0.5, 10.0))
-	_card_img.texture = load(UNIT_CARDS[uid])
-	_card_race.text = "魔法精灵族" if is_elf else "机械龙族"
+	# 模拟卡牌：裁出的干净插画 + 动态文字（全走 I18n，英文不受长度限制）
+	_card_img.texture = load("res://assets/cards/art/%s.png" % uid)
+	_mock_name.text = I18n.t(str(data.get("name", uid)))
+	_card_race.text = I18n.t("魔法精灵族") if is_elf else I18n.t("机械龙族")
 	_card_race.add_theme_color_override("font_color", a)
 	_card_boss.visible = bool(data.get("is_boss", false))
-	# 底部一行：卡面静态三维（实时生命 / 充能 / 移速已移到点击单位的底部名签）
-	var live := "生命 %d · 移动 %d · 攻击 %d" % [int(data.get("hp", 0)), int(data.get("move", 0)), int(data.get("attack", 0))]
-	_card_live.text = live
+	# 属性行（❤👟⚔ 符号通用，不翻译）
+	_mock_attr.text = "❤%d  👟%d  ⚔%d" % [int(data.get("hp", 0)), int(data.get("move", 0)), int(data.get("attack", 0))]
+	# 特性（△）
+	var trait_lines: Array = []
+	for tid in UnitData.traits_of(uid):
+		trait_lines.append("△%s：%s" % [TraitText.name(tid), TraitText.desc(tid)])
+	_mock_traits.text = "\n".join(trait_lines)
+	_mock_traits.visible = not trait_lines.is_empty()
+	# 技能（★）
+	var skill_lines: Array = []
+	for sid in Skills.skills_of(uid):
+		skill_lines.append("★%s：%s" % [I18n.t(str(Skills.skill_meta(sid).get("name", sid))), I18n.t(SkillText.summary(sid))])
+	_mock_skills.text = "\n".join(skill_lines)
+	# 底部实时状态（保留）
+	_card_live.text = I18n.t("生命 %d · 移动 %d · 攻击 %d") % [int(data.get("hp", 0)), int(data.get("move", 0)), int(data.get("attack", 0))]
 	_card_panel.visible = true
 
 
