@@ -2672,25 +2672,8 @@ func _status_icon_region(idx: int) -> Rect2:
 
 # ---------------------------------------------------------------- 侧边栏单位卡牌
 
-## unit_id → 卡面图（assets/cards/SlideNN.png，对应关系见 docs/assets.md「cards/」表）
-const UNIT_CARDS := {
-	"mechanical_dragon_lord": "res://assets/cards/Slide25.png",
-	"wind_pterosaur": "res://assets/cards/Slide26.png",
-	"sword_armor_dragon": "res://assets/cards/Slide27.png",
-	"space_portal": "res://assets/cards/Slide28.png",
-	"heat_factory": "res://assets/cards/Slide29.png",
-	"self_destruct_raptor": "res://assets/cards/Slide30.png",
-	"vibranium_t_rex": "res://assets/cards/Slide31.png",
-	"gatling_thunder_dragon": "res://assets/cards/Slide32.png",
-	"elf_queen": "res://assets/cards/Slide37.png",
-	"wood_elf_ranger": "res://assets/cards/Slide38.png",
-	"high_elf_mage": "res://assets/cards/Slide39.png",
-	"golden_treant": "res://assets/cards/Slide40.png",
-	"elf_prince": "res://assets/cards/Slide41.png",
-	"druid": "res://assets/cards/Slide42.png",
-	"dark_elf_paladin": "res://assets/cards/Slide43.png",
-	"wolf_spirit": "res://assets/cards/Slide44.png",
-}
+## 侧边栏卡牌已改为「模拟卡牌」：插画用 assets/cards/art/<uid>.png（裁自 Slide 的干净插画），
+## 文字全动态排版（走 I18n.t()）。原 Slide 卡面图 + 卡背已删除，不再需要 unit_id→卡面图映射。
 
 
 ## 侧边栏卡牌显示谁？悬停优先（桌面鼠标即时反馈）；触屏没有悬停，点击选中/只读查看
@@ -2712,7 +2695,7 @@ func _refresh_unit_card() -> void:
 	if _card_panel == null:
 		return
 	var uid := _display_unit_id()
-	if uid == "" or not UNIT_CARDS.has(uid):
+	if uid == "" or not UnitData.UNITS.has(uid):
 		_card_panel.visible = false
 		return
 	var data: Dictionary = UnitData.get_unit(uid)

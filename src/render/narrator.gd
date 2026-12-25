@@ -80,6 +80,11 @@ static func describe(events: Array, names: Dictionary, owners: Dictionary = {}, 
 				var faces: Array = ev.get("dice", [])
 				if faces.is_empty():
 					parts.append(I18n.t("%s 攻击") % attacker)
+				elif ev.get("advantage", false):
+					var first: Array = ev.get("first", [])
+					var second: Array = ev.get("second", [])
+					var dropped: Array = second if first == faces else first
+					parts.append(I18n.t("%s 优势掷骰 %s（弃 %s）") % [attacker, dice_bbcode(faces), dice_bbcode(dropped)])
 				else:
 					parts.append("%s 掷 %s" % [attacker, dice_bbcode(faces)])
 			"damaged":
@@ -135,6 +140,7 @@ static func attack_odds(attacker, defender) -> Dictionary:
 		"p_any": 1.0 - pow(1.0 - p, n),
 		"p_kill": _binom_at_least(n, p, hp),
 		"hp": hp,
+		"advantage": attacker.has_status(UnitInstance.STATUS_INVISIBLE),
 	}
 
 
@@ -169,6 +175,8 @@ static func odds_text(odds: Dictionary) -> String:
 			s += "\n" + I18n.t("生命 %d：这一击无法击杀") % int(odds["hp"])
 		else:
 			s += "\n" + I18n.t("击杀（生命 %d）约 %d%%") % [int(odds["hp"]), roundi(float(odds["p_kill"]) * 100.0)]
+	if odds.get("advantage", false):
+		s += "\n" + I18n.t("隐匿优势：掷两组取较好")
 	return s
 
 

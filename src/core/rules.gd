@@ -120,9 +120,10 @@ static func resolve_attack(attacker: UnitInstance, defender: UnitInstance, state
 		else bloodlust_bonus(attacker, defender, state)
 	var n := Stats.effective_attack(attacker, state) + bonus + blood
 	var def_color: int = defender.color()
+	var adv: Dictionary = {}
 	var dice: Array = roll_attack(attacker, maxi(n, 0), state, func(d: Array) -> int:
 		var rr: Dictionary = Combat.resolve_dice(d, def_color)
-		return int(rr["hits"]) * 10 + int(rr["charges"]))
+		return int(rr["hits"]) * 10 + int(rr["charges"]), adv)
 	var r: Dictionary = Combat.resolve_dice(dice, def_color)
 	var hits: int = r["hits"]
 	# 中毒与魔力激荡都以「真的命中」为前提：0 命中就是 0 伤害。
@@ -150,18 +151,27 @@ static func resolve_attack(attacker: UnitInstance, defender: UnitInstance, state
 			_fire_aoe(state, defender, attacker.owner)
 		if attacker.has_status(UnitInstance.STATUS_FROST):
 			_frost_aoe(state, defender, attacker.owner)
-	return {"dice": dice, "hits": hits, "actual": dmg["actual"], "reduced": dmg["reduced"], "aura": dmg["aura"], "charges": r["charges"], "killed": killed, "defender_id": defender.id}
+	var res := {"dice": dice, "hits": hits, "actual": dmg["actual"], "reduced": dmg["reduced"], "aura": dmg["aura"], "charges": r["charges"], "killed": killed, "defender_id": defender.id}
+	if adv.has("advantage"):
+		res["advantage"] = true
+		res["first"] = adv["first"]
+		res["second"] = adv["second"]
+	return res
 
 
 ## 攻击掷骰的统一入口。隐匿 = 优势：同样的 n 颗骰掷两组，取 score 较高的一组
 ## （平手取先掷的）。一律先掷满两组再比较，所以耗骰数恒为 2n，回放不会错位。
 ## score：骰面数组 → 整数，由调用方按「这次攻击怎样算好」给出。
-static func roll_attack(attacker: UnitInstance, n: int, state: BattleState, score: Callable) -> Array:
+static func roll_attack(attacker: UnitInstance, n: int, state: BattleState, score: Callable, out: Dictionary = {}) -> Array:
 	var first: Array = Combat.roll(n, state.rng)
 	if not attacker.has_status(UnitInstance.STATUS_INVISIBLE):
 		return first
 	var second: Array = Combat.roll(n, state.rng)
-	return second if int(score.call(second)) > int(score.call(first)) else first
+	var use_second: bool = int(score.call(second)) > int(score.call(first))
+	out["advantage"] = true
+	out["first"] = first
+	out["second"] = second
+	return second if use_second else first
 
 
 ## 记录「本回合攻击过谁」：狂暴嗜血与火力覆盖都要读它。
@@ -295,13 +305,14 @@ static func line_attack(attacker: UnitInstance, dir: Vector2i, state: BattleStat
 			if lu.owner == attacker.owner:
 				break   # 己方单位阻挡视线：光束不能穿过它打到后面的敌人
 			line_units.append(lu)
+	var adv: Dictionary = {}
 	var dice: Array = roll_attack(attacker, Stats.effective_attack(attacker, state), state,
 		func(d: Array) -> int:
 			var total := 0
 			for lu in line_units:
 				var h: int = Combat.resolve_dice(d, lu.color())["hits"]
 				total += h if lu.owner != attacker.owner else -h
-			return total)
+			return total, adv)
 	var charges := 0
 	for d in dice:
 		if d == UnitData.DieColor.WHITE:
@@ -332,7 +343,12 @@ static func line_attack(attacker: UnitInstance, dir: Vector2i, state: BattleStat
 			state.pending_block.append({"unit_id": t.id, "damage": dmg["actual"]})
 		results.append({"target_id": t.id, "hits": hits, "actual": dmg["actual"], "reduced": dmg["reduced"], "aura": dmg["aura"], "killed": dmg["killed"]})
 	attacker.remove_status(UnitInstance.STATUS_INVISIBLE)  # 攻击解除隐匿
-	return {"dice": dice, "charges": charges, "results": results}
+	var res := {"dice": dice, "charges": charges, "results": results}
+	if adv.has("advantage"):
+		res["advantage"] = true
+		res["first"] = adv["first"]
+		res["second"] = adv["second"]
+	return res
 
 
 ## 一回合允许宣告的攻击次数：火力覆盖让机炮雷龙 1 AP 打两次。

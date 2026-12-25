@@ -58,27 +58,16 @@ assets/
 
 > 规则里还有「充能 ○」和「伤害 ■」两种标记，目前没有对应图片，渲染层需要自制。
 
-## cards/（卡面）
+## cards/（卡面 → 插画）
 
-`Slide25–47.png` 是 `卡牌.pptx` 按页导出的卡面，**缺 `Slide36`**——那正好是 PPT 第 12 页的空白页，因此文件名与卡序的对应是：
+原 `Slide25–47.png`（PPT 导出的卡面，中文文字已压进图）+ 2 张卡背已删除——右侧单位卡牌已改为「模拟卡牌」动态排版，不再需要卡面图。现在 `cards/` 下只剩 `art/`：
 
-| 文件 | 单位 | 文件 | 单位 |
-|---|---|---|---|
-| `Slide25.png` | 机械龙王 | `Slide37.png` | 精灵女王 |
-| `Slide26.png` | 风神翼龙 | `Slide38.png` | 木精灵游侠 |
-| `Slide27.png` | 剑甲龙 | `Slide39.png` | 高等精灵法师 |
-| `Slide28.png` | 空间传送门 | `Slide40.png` | 黄金树人 |
-| `Slide29.png` | 热能工厂 | `Slide41.png` | 精灵王子 |
-| `Slide30.png` | 自爆迅龙 | `Slide42.png` | 德鲁伊 |
-| `Slide31.png` | 振金霸王龙 | `Slide43.png` | 暗精灵圣武士 |
-| `Slide32.png` | 机炮雷龙 | `Slide44.png` | 狼灵召唤兽 |
-| `Slide33.png` | 无畏蛮龙 | `Slide45.png` | 精灵吟游诗人 |
-| `Slide34.png` | 超时空机龙 | `Slide46.png` | 死灵法师 |
-| `Slide35.png` | 拾荒小龙 | `Slide47.png` | 异族追猎者 |
+| 目录 | 内容 |
+|---|---|
+| `cards/art/<unit_id>.png` | 16 张对局单位插画（从原 Slide 卡面 y84~378 裁出的干净插画，无文字） |
 
-卡背：`机械龙族卡背.png`、`精灵卡背.png`。
-
-> 该对应关系已用 `Slide25`（机械龙王）与 `Slide37`（精灵女王）两张图目视核对过。
+- 插画命名 = `unit_id`（如 `mechanical_dragon_lord.png`），由 `scenes/main.gd` 的模拟卡牌 `load("res://assets/cards/art/%s.png" % uid)`。
+- 卡面文字（单位名 / 属性 / 特性 / 技能）由模拟卡牌动态排版，走 `I18n.t()`，中英文共用一套；改文本不用重出图。
 
 ## 使用注意
 

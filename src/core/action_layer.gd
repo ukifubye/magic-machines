@@ -532,6 +532,10 @@ static func _do_attack(state: BattleState, tm: TurnManager, action: Dictionary, 
 		Rules.mark_attacked(u, target)
 		events.append({"type": "dice", "unit": u.id,
 			"dice": r["dice"], "hits": r["hits"], "charges": r["charges"]})
+		if r.has("advantage"):
+			events[-1]["advantage"] = true
+			events[-1]["first"] = r["first"]
+			events[-1]["second"] = r["second"]
 		events.append({"type": "damaged", "target": target.id, "amount": r["hits"], "actual": r["actual"], "reduced": r["reduced"], "aura": r["aura"]})
 		if r["charges"] > 0:
 			events.append({"type": "charged", "unit": u.id, "amount": r["charges"]})
@@ -577,6 +581,10 @@ static func _do_pierce_attack(state: BattleState, tm: TurnManager, actor: UnitIn
 	actor.has_attacked = true
 	events.append({"type": "dice", "unit": actor.id, "dice": r["dice"],
 		"hits": -1, "charges": r["charges"]})
+	if r.has("advantage"):
+		events[-1]["advantage"] = true
+		events[-1]["first"] = r["first"]
+		events[-1]["second"] = r["second"]
 	for item in r["results"]:
 		events.append({"type": "damaged", "target": item["target_id"], "amount": item["hits"], "actual": item["actual"], "reduced": item["reduced"], "aura": item["aura"]})
 	_append_deaths(state, before, actor, events)
@@ -620,6 +628,7 @@ static func _do_rapid_attack(state: BattleState, tm: TurnManager, actor: UnitIns
 		tm.spend_action_point()
 	var before: Array = state.units.keys()
 	# 隐匿的优势：整组骰掷两遍，比的是「按宣告分配后」的总命中
+	var adv: Dictionary = {}
 	var dice: Array = Rules.roll_attack(actor, total, state, func(d: Array) -> int:
 		var total_hits := 0
 		var at := 0
@@ -627,10 +636,11 @@ static func _do_rapid_attack(state: BattleState, tm: TurnManager, actor: UnitIns
 			var part: Array = d.slice(at, at + int(pair[1]))
 			at += int(pair[1])
 			total_hits += int(Combat.resolve_dice(part, (pair[0] as UnitInstance).color())["hits"])
-		return total_hits)
+		return total_hits, adv)
 	actor.attacks_this_turn += 1
 	actor.has_attacked = true
 	var idx := 0
+	var first_dice := true
 	for pair in entries:
 		var t: UnitInstance = pair[0]
 		var n: int = pair[1]
@@ -642,6 +652,11 @@ static func _do_rapid_attack(state: BattleState, tm: TurnManager, actor: UnitIns
 		var r: Dictionary = Rules.resolve_assigned(actor, t, state, slice)
 		events.append({"type": "dice", "unit": actor.id, "dice": slice,
 			"hits": r["hits"], "charges": r["charges"]})
+		if adv.has("advantage") and first_dice:
+			events[-1]["advantage"] = true
+			events[-1]["first"] = adv["first"]
+			events[-1]["second"] = adv["second"]
+			first_dice = false
 		events.append({"type": "damaged", "target": t.id, "amount": r["hits"], "actual": r["actual"], "reduced": r["reduced"], "aura": r["aura"]})
 	_append_deaths(state, before, actor, events)
 	return ""

@@ -17,7 +17,7 @@ func _initialize() -> void:
 		if s == null or (s as AudioStream).get_length() < 10.0:
 			fails.append("音频加载失败：" + p)
 	for p in ["res://scenes/main.tscn", "res://assets/ui/status_icons.png", "res://assets/ui/title_bg.png",
-			"res://assets/cards/Slide25.png", "res://assets/units/dark_elf_paladin.glb"]:
+			"res://assets/cards/art/mechanical_dragon_lord.png", "res://assets/units/dark_elf_paladin.glb"]:
 		if load(p) == null:
 			fails.append("资源加载失败：" + p)
 	var main = load("res://scenes/main.tscn").instantiate()

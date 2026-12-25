@@ -72,6 +72,10 @@ func _describe() -> void:
 	# 贯穿攻击 dice.hits = -1，不能被说成 -1 点伤害
 	var pierce := Narrator.describe([{"type": "dice", "unit": 1, "dice": [2], "hits": -1, "charges": 0}], names)
 	_ok(not pierce.contains("-1"), "贯穿攻击不显示 -1：" + pierce)
+	# 隐匿优势：显示「优势掷骰」+ 两组骰面（较好组 + 弃组）共 4 颗圆点
+	var adv := Narrator.describe([{"type": "dice", "unit": 2, "dice": [2, 1], "hits": 1, "charges": 0,
+		"advantage": true, "first": [0, 1], "second": [2, 1]}], names)
+	_ok(adv.contains("优势掷骰") and adv.contains("弃") and adv.count("●") == 4, "隐匿优势标注两组骰面：" + adv)
 	# 阵亡单位已不在 state 里，名字靠调用方提前存的快照
 	_eq(Narrator.describe([{"type": "died", "target": 2, "killer_owner": 0}], names), "精灵游侠 ×", "阵亡")
 	# 名字快照缺失时不崩

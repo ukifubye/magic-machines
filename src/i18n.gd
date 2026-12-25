@@ -105,6 +105,8 @@ const EN := {
 		"Allied units within 3 tiles gain +1 move, +1 attack, +1 range until your next turn.",
 	"进入隐匿：不会被敌人选为目标，也不挡视线，直到下次攻击；隐匿时的攻击掷两次骰取较好的一组。":
 		"Enter stealth: enemies cannot target you and you don't block line of sight until your next attack. While stealthed, attacks are rolled twice and the better set is used.",
+	"%s 优势掷骰 %s（弃 %s）": "%s rolls %s with advantage (drops %s)",
+	"隐匿优势：掷两组取较好": "Stealth advantage: roll two sets, keep the better",
 	"消耗 1 点生命，获得 1 个○（不能消耗最后 1 点生命）。":
 		"Lose 1 HP to gain 1 ○ (cannot spend your last HP).",
 	"消耗 X 个○，自身回复 X 点生命。":
