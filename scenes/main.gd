@@ -840,7 +840,7 @@ func _refresh_battle_ui() -> void:
 	_refresh_sel_card()
 	_refresh_accent()
 	_refresh_hud()
-	_hint_label.text = "点单位行动 · 空格 结束回合 · Backspace 撤销 · Esc 菜单 · 右键平移 · 滚轮缩放 · Q/E 旋转"
+	_hint_label.text = I18n.t("点单位行动 · 空格 结束回合 · Backspace 撤销 · Esc 菜单 · 右键平移 · 滚轮缩放 · Q/E 旋转")
 
 
 # ---------------------------------------------------------------- 棋盘
@@ -1322,13 +1322,13 @@ func _build_ui() -> void:
 	top_center.add_theme_constant_override("separation", 12)
 	layer.add_child(top_center)
 
-	_turn_button = _make_accent_button("结束回合")
+	_turn_button = _make_accent_button(I18n.t("结束回合"))
 	_turn_button.custom_minimum_size = Vector2(150, 44)
 	_turn_button.add_theme_font_size_override("font_size", 16)
 	_turn_button.pressed.connect(_on_end_turn)
 	top_center.add_child(_turn_button)
 
-	_undo_button = _make_ghost_button("⎌ 撤销")
+	_undo_button = _make_ghost_button(I18n.t("⎌ 撤销"))
 	_undo_button.custom_minimum_size = Vector2(120, 44)
 	_undo_button.add_theme_font_size_override("font_size", 15)
 	# 撤销按钮：不透明背景（单机模式下也别让它在黑底上「隐身」）
@@ -1398,27 +1398,27 @@ func _build_ui() -> void:
 	menu_v.add_theme_constant_override("separation", 10)
 	_menu_panel.add_child(menu_v)
 	menu_v.add_child(UiKit.label("菜 单", 20, TITLE_TEXT))
-	var surrender_btn := _make_ghost_button("投降")
+	var surrender_btn := _make_ghost_button(I18n.t("投降"))
 	surrender_btn.pressed.connect(_on_surrender)
 	menu_v.add_child(surrender_btn)
-	var menu_close := _make_ghost_button("继续游戏")
+	var menu_close := _make_ghost_button(I18n.t("继续游戏"))
 	menu_close.pressed.connect(func(): _menu_panel.visible = false)
 	menu_v.add_child(menu_close)
-	_restart_button = _make_ghost_button("重开一局")
+	_restart_button = _make_ghost_button(I18n.t("重开一局"))
 	_restart_button.pressed.connect(_start_new_game)
 	menu_v.add_child(_restart_button)
-	_save_button = _make_ghost_button("保存游戏")
+	_save_button = _make_ghost_button(I18n.t("保存游戏"))
 	_save_button.pressed.connect(_manual_save)
 	menu_v.add_child(_save_button)
-	var load_button := _make_ghost_button("载入游戏")
+	var load_button := _make_ghost_button(I18n.t("载入游戏"))
 	load_button.pressed.connect(func():
 		_menu_panel.visible = false
 		_open_load_panel())
 	menu_v.add_child(load_button)
-	_to_title_button = _make_ghost_button("主菜单")
+	_to_title_button = _make_ghost_button(I18n.t("主菜单"))
 	_to_title_button.pressed.connect(_show_title)
 	menu_v.add_child(_to_title_button)
-	var settings_button := _make_ghost_button("设置")
+	var settings_button := _make_ghost_button(I18n.t("设置"))
 	settings_button.pressed.connect(func():
 		_menu_panel.visible = false
 		_open_settings())
@@ -1723,7 +1723,7 @@ func _build_ui() -> void:
 	_fullscreen_toggle.toggled.connect(_on_fullscreen_toggled)
 	set_v.add_child(_fullscreen_toggle)
 	_sound_toggle = CheckButton.new()
-	_sound_toggle.text = "音效"
+	_sound_toggle.text = I18n.t("音效")
 	_sound_toggle.focus_mode = Control.FOCUS_NONE
 	_sound_toggle.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	_sound_toggle.add_theme_font_size_override("font_size", 15)
@@ -1734,9 +1734,9 @@ func _build_ui() -> void:
 	_music_slider = _make_setting_slider()
 	_sfx_slider.value_changed.connect(_on_sfx_changed)
 	_music_slider.value_changed.connect(_on_music_changed)
-	set_v.add_child(_setting_row("音效音量", _sfx_slider))
-	set_v.add_child(_setting_row("音乐音量", _music_slider))
-	var set_close := _make_ghost_button("关闭")
+	set_v.add_child(_setting_row(I18n.t("音效音量"), _sfx_slider))
+	set_v.add_child(_setting_row(I18n.t("音乐音量"), _music_slider))
+	var set_close := _make_ghost_button(I18n.t("关闭"))
 	set_close.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	set_close.pressed.connect(_close_settings)
 	set_v.add_child(set_close)
@@ -1762,7 +1762,7 @@ func _build_ui() -> void:
 	_load_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_load_list.add_theme_constant_override("separation", 8)
 	load_scroll.add_child(_load_list)
-	var load_close := _make_ghost_button("关闭")
+	var load_close := _make_ghost_button(I18n.t("关闭"))
 	load_close.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	load_close.pressed.connect(func(): _load_panel.visible = false)
 	load_v.add_child(load_close)
@@ -1789,10 +1789,10 @@ func _build_ui() -> void:
 	conf_row.alignment = BoxContainer.ALIGNMENT_CENTER
 	conf_row.add_theme_constant_override("separation", 16)
 	conf_v.add_child(conf_row)
-	var conf_yes := _make_ghost_button("确认删除")
+	var conf_yes := _make_ghost_button(I18n.t("确认删除"))
 	conf_yes.pressed.connect(_confirm_delete)
 	conf_row.add_child(conf_yes)
-	var conf_no := _make_ghost_button("取消")
+	var conf_no := _make_ghost_button(I18n.t("取消"))
 	conf_no.pressed.connect(func(): _confirm_panel.visible = false)
 	conf_row.add_child(conf_no)
 
@@ -1857,6 +1857,17 @@ func _on_lang_toggle() -> void:
 	if _phase == PHASE_DEPLOY:
 		_refresh_deploy_ui()
 		_refresh_bench()
+	# 战斗期常驻按钮刷新（Esc 菜单/设置面板是开关面板，重开时用当前语言重建即可）
+	if _turn_button != null:
+		_turn_button.text = I18n.t("结束回合")
+	if _undo_button != null:
+		_undo_button.text = I18n.t("⎌ 撤销")
+	if _save_button != null:
+		_save_button.text = I18n.t("保存游戏")
+	if _to_title_button != null:
+		_to_title_button.text = I18n.t("主菜单")
+	if _restart_button != null:
+		_restart_button.text = I18n.t("重开一局")
 
 
 ## 一键切换全屏：桌面切 DisplayServer 全屏，Web 切浏览器全屏（requestFullscreen/exitFullscreen）。
@@ -2100,10 +2111,10 @@ func _open_load_panel() -> void:
 		lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 		lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		row.add_child(lbl)
-		var load_btn := _make_ghost_button("载入")
+		var load_btn := _make_ghost_button(I18n.t("载入"))
 		load_btn.pressed.connect(_load_from_panel.bind(str(m["path"])))
 		row.add_child(load_btn)
-		var del_btn := _make_ghost_button("删除")
+		var del_btn := _make_ghost_button(I18n.t("删除"))
 		del_btn.pressed.connect(_delete_save.bind(str(m["path"])))
 		row.add_child(del_btn)
 		_load_list.add_child(row)
@@ -2907,7 +2918,7 @@ func _build_net_panel() -> void:
 	_net_panel.add_child(v)
 
 	# ── 标题区：大标题 + 副标，居中
-	var title := _make_label("联 机 对 战", 32, TITLE_TEXT, true)
+	var title := _make_label(I18n.t("联 机 对 战"), 32, TITLE_TEXT, true)
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(title)
 
@@ -2924,13 +2935,13 @@ func _build_net_panel() -> void:
 	var main_row := HBoxContainer.new()
 	main_row.add_theme_constant_override("separation", 12)
 	v.add_child(main_row)
-	var create_btn := _make_accent_button("创建房间")
+	var create_btn := _make_accent_button(I18n.t("创建房间"))
 	create_btn.custom_minimum_size = Vector2(0, 56)
 	create_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	create_btn.add_theme_font_size_override("font_size", 18)
 	create_btn.pressed.connect(_net_create_room)
 	main_row.add_child(create_btn)
-	_net_match_btn = _make_ghost_button("快速匹配")
+	_net_match_btn = _make_ghost_button(I18n.t("快速匹配"))
 	_net_match_btn.custom_minimum_size = Vector2(0, 56)
 	_net_match_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_net_match_btn.add_theme_font_size_override("font_size", 18)
@@ -2952,7 +2963,7 @@ func _build_net_panel() -> void:
 	_style_line_edit(_net_code_input)
 	_bind_native_input(_net_code_input)
 	join_row.add_child(_net_code_input)
-	var join_btn := _make_ghost_button("加入")
+	var join_btn := _make_ghost_button(I18n.t("加入"))
 	join_btn.custom_minimum_size = Vector2(120, 52)
 	join_btn.add_theme_font_size_override("font_size", 17)
 	join_btn.pressed.connect(_net_join_room)
@@ -3097,7 +3108,7 @@ func _net_add_room_row(room: Dictionary) -> void:
 	var wait_label := _make_label(wait_txt, 13, TITLE_TEXT_DIM, false)
 	row.add_child(wait_label)
 
-	var join_btn := _make_ghost_button("加入")
+	var join_btn := _make_ghost_button(I18n.t("加入"))
 	join_btn.custom_minimum_size = Vector2(64, 36)
 	join_btn.pressed.connect(_net_join_room.bind(code))
 	row.add_child(join_btn)
@@ -4812,9 +4823,9 @@ func _select(unit_id: int) -> void:
 	# 选中信息写底部提示栏，不写动作记录——否则「造成 3 点伤害」会被立刻覆盖。
 	# 数值细节交给名签（名字 / 血条 / 充能），这里只讲「接下来点哪」。
 	if not (_tut_active and _tut_stage < 2) and not _selection_cache.get("skills", []).is_empty():
-		_hint_label.text = "绿格移动 · 红格攻击 · 或点下方技能（右键 / ESC 取消）"
+		_hint_label.text = I18n.t("绿格移动 · 红格攻击 · 或点下方技能（右键 / ESC 取消）")
 	else:
-		_hint_label.text = "绿格移动 · 红格攻击（右键 / ESC 取消）"
+		_hint_label.text = I18n.t("绿格移动 · 红格攻击（右键 / ESC 取消）")
 
 
 ## 选中光环：套在选中棋子脚下的细环，随棋子移动，轻微脉动。
@@ -5263,7 +5274,7 @@ func _skill_display_name() -> String:
 func _do_pack_attack(target_id: int) -> void:
 	var ids: Array = _game.pack_attack_options().get(target_id, [])
 	if ids.size() < 2:
-		_hint_label.text = "「协同攻击」要点一个至少 2 只狼打得到的敌人（红格）· 右键 / ESC 取消"
+		_hint_label.text = I18n.t("「协同攻击」要点一个至少 2 只狼打得到的敌人（红格）· 右键 / ESC 取消")
 		return
 	_pending_skill = ""
 	_pending_input = ""
@@ -5799,7 +5810,7 @@ func _show_distribute_amount() -> void:
 		b.add_theme_font_size_override("font_size", 14)
 		b.pressed.connect(_do_distribute.bind(n))
 		_skill_panel.add_child(b)
-	var cancel := _make_ghost_button("取消")
+	var cancel := _make_ghost_button(I18n.t("取消"))
 	cancel.custom_minimum_size = Vector2(64, 44)
 	cancel.add_theme_font_size_override("font_size", 14)
 	cancel.pressed.connect(_cancel_distribute)

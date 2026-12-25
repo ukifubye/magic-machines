@@ -279,7 +279,7 @@ static func rapid_entry(game, unit_id: int) -> Dictionary:
 		"cost": 0,
 		"ap_cost": 1,
 		"input": "rapid",
-		"summary": "连续速射：攻击距离 -1、攻击力 +1（共 %d 骰），掷骰前把骰子分配给射程内的不同敌人。" % total,
+		"summary": I18n.t("连续速射：攻击距离 -1、攻击力 +1（共 %d 骰），掷骰前把骰子分配给射程内的不同敌人。") % total,
 		"how": "点敌方单位逐个分配骰数",
 		"footer": "不占★技能名额；魔力激荡不参与",
 	}
@@ -306,7 +306,7 @@ static func pack_entry(game, unit_id: int) -> Dictionary:
 		"cost": 0,
 		"ap_cost": 1,
 		"input": "enemy",
-		"summary": "点一个敌人，所有打得到它且还没攻击的狼灵一起攻击：共用 1 点行动点，每只狼攻击力 +1（狂暴嗜血）。",
+		"summary": I18n.t("点一个敌人，所有打得到它且还没攻击的狼灵一起攻击：共用 1 点行动点，每只狼攻击力 +1（狂暴嗜血）。"),
 		"how": "点一个敌方单位",
 		"footer": "不占★技能名额；本回合已付过「攻击」共享点时不再扣行动点",
 	}

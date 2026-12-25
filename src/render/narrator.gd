@@ -79,7 +79,7 @@ static func describe(events: Array, names: Dictionary, owners: Dictionary = {}, 
 				attacker = _u(names, owners, viewer, ev["unit"])
 				var faces: Array = ev.get("dice", [])
 				if faces.is_empty():
-					parts.append("%s 攻击" % attacker)
+					parts.append(I18n.t("%s 攻击") % attacker)
 				else:
 					parts.append("%s 掷 %s" % [attacker, dice_bbcode(faces)])
 			"damaged":
@@ -92,11 +92,11 @@ static func describe(events: Array, names: Dictionary, owners: Dictionary = {}, 
 					parts.append("%s Miss" % tname)
 				elif reduced > 0:
 					# 有减伤时说明白：攻击伤害 N、抵消（或光环抵消）M、实际扣血 K
-					var reduce_label: String = "光环抵消%d" % aura if aura > 0 else "抵消%d" % reduced
+					var reduce_label: String = I18n.t("光环抵消%d") % aura if aura > 0 else I18n.t("抵消%d") % reduced
 					if actual > 0:
-						parts.append("%s 攻击伤害%d，%s，生命♥-%d" % [tname, amt, reduce_label, actual])
+						parts.append(I18n.t("%s 攻击伤害%d，%s，生命♥-%d") % [tname, amt, reduce_label, actual])
 					else:
-						parts.append("%s 攻击伤害%d，%s，生命不变" % [tname, amt, reduce_label])
+						parts.append(I18n.t("%s 攻击伤害%d，%s，生命不变") % [tname, amt, reduce_label])
 				else:
 					parts.append("%s ♥-%d" % [tname, actual])
 			"charged":
@@ -111,8 +111,8 @@ static func describe(events: Array, names: Dictionary, owners: Dictionary = {}, 
 				parts.append("【回合结束】")
 			"game_over":
 				var w := int(ev.get("winner", -1))
-				parts.append("对局结束，玩家 %d 胜" % (w + 1) if w >= 0 else "对局结束")
-	return "  ·  ".join(parts) if not parts.is_empty() else "已执行"
+				parts.append(I18n.t("对局结束，玩家 %d 胜") % (w + 1) if w >= 0 else I18n.t("对局结束"))
+	return "  ·  ".join(parts) if not parts.is_empty() else I18n.t("已执行")
 
 
 ## 攻击的命中概率（按骰面表口径）：
@@ -161,14 +161,14 @@ static func _choose(n: int, k: int) -> float:
 static func odds_text(odds: Dictionary) -> String:
 	var n: int = int(odds["dice"])
 	if n <= 0:
-		return "攻击力 0：无法造成伤害"
-	var s := "掷 %d 颗骰 · 每颗命中 %s" % [n, _frac(float(odds["p_die"]))]
-	s += "\n期望 %.1f 点 · 至少命中 1 次 %d%%" % [float(odds["expected"]), roundi(float(odds["p_any"]) * 100.0)]
+		return I18n.t("攻击力 0：无法造成伤害")
+	var s := I18n.t("掷 %d 颗骰 · 每颗命中 %s") % [n, _frac(float(odds["p_die"]))]
+	s += "\n" + I18n.t("期望 %.1f 点 · 至少命中 1 次 %d%%") % [float(odds["expected"]), roundi(float(odds["p_any"]) * 100.0)]
 	if int(odds["hp"]) > 0:
 		if int(odds["hp"]) > n:
-			s += "\n生命 %d：这一击无法击杀" % int(odds["hp"])
+			s += "\n" + I18n.t("生命 %d：这一击无法击杀") % int(odds["hp"])
 		else:
-			s += "\n击杀（生命 %d）约 %d%%" % [int(odds["hp"]), roundi(float(odds["p_kill"]) * 100.0)]
+			s += "\n" + I18n.t("击杀（生命 %d）约 %d%%") % [int(odds["hp"]), roundi(float(odds["p_kill"]) * 100.0)]
 	return s
 
 

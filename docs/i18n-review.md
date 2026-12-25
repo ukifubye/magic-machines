@@ -2,7 +2,7 @@
 
 > 左列中文 = 源文（游戏内实际显示）；右列英文 = 我的翻译草稿。
 > 请审阅英文：直接改右列，或按「编号」告诉我哪条要改成什么。
-> 符号约定：`○`=充能点、`★`=主动技能、`△`=被动特性、`%d/%s`=格式占位符（保留原样）。
+> 符号约定：`○`=充能点、`★`=主动技能、`△`=被动特性、`%d/%s/%f`=格式占位符（保留原样）。
 
 
 ## 标题 / 主菜单
@@ -151,21 +151,69 @@
 | 110 | 死灵法师 | Necromancer |
 | 111 | 异族追猎者 | Xenohunter |
 
+## 战斗界面 / 设置 / 联机
+
+| # | 中文（源文） | English（草稿） |
+|---|------|------|
+| 112 | 结束回合 | End Turn |
+| 113 | ⎌ 撤销 | ⎌ Undo |
+| 114 | 投降 | Surrender |
+| 115 | 继续游戏 | Resume |
+| 116 | 重开一局 | Restart |
+| 117 | 保存游戏 | Save Game |
+| 118 | 主菜单 | Main Menu |
+| 119 | 音效 | SFX |
+| 120 | 音效音量 | SFX Volume |
+| 121 | 音乐音量 | Music Volume |
+| 122 | 关闭 | Close |
+| 123 | 确认删除 | Confirm Delete |
+| 124 | 取消 | Cancel |
+| 125 | 联 机 对 战 | Online Battle |
+| 126 | 创建房间 | Create Room |
+| 127 | 快速匹配 | Quick Match |
+| 128 | 加入 | Join |
+| 129 | 载入 | Load |
+| 130 | 删除 | Delete |
+| 131 | 点单位行动 · 空格 结束回合 · Backspace 撤销 · Esc 菜单 · 右键平移 · 滚轮缩放 · Q/E 旋转 | Tap a unit to act · Space End Turn · Backspace Undo · Esc Menu · Right-drag Pan · Scroll Zoom · Q/E Rotate |
+| 132 | 绿格移动 · 红格攻击 · 或点下方技能（右键 / ESC 取消） | Green = move · Red = attack · or tap a skill below (right-click / ESC to cancel) |
+| 133 | 绿格移动 · 红格攻击（右键 / ESC 取消） | Green = move · Red = attack (right-click / ESC to cancel) |
+| 134 | 「协同攻击」要点一个至少 2 只狼打得到的敌人（红格）· 右键 / ESC 取消 | "Coordinated Attack" needs an enemy at least 2 wolves can reach (red tile) · right-click / ESC to cancel |
+
+## 旁白 / 战斗日志
+
+| # | 中文（源文） | English（草稿） |
+|---|------|------|
+| 135 | %s 攻击 | %s attacks |
+| 136 | 光环抵消%d | aura absorbed %d |
+| 137 | 抵消%d | absorbed %d |
+| 138 | %s 攻击伤害%d，%s，生命♥-%d | %s dealt %d damage, %s, HP -%d |
+| 139 | %s 攻击伤害%d，%s，生命不变 | %s dealt %d damage, %s, HP unchanged |
+| 140 | 对局结束，玩家 %d 胜 | Game over, Player %d wins |
+| 141 | 对局结束 | Game over |
+| 142 | 已执行 | Done |
+| 143 | 攻击力 0：无法造成伤害 | Attack 0: cannot deal damage |
+| 144 | 掷 %d 颗骰 · 每颗命中 %s | Rolls %d dice · each hits on %s |
+| 145 | 期望 %.1f 点 · 至少命中 1 次 %d%% | Expected %.1f hits · at least 1 hit %d%% |
+| 146 | 生命 %d：这一击无法击杀 | HP %d: this attack cannot kill |
+| 147 | 击杀（生命 %d）约 %d%% | Kill (HP %d) ≈ %d%% |
+| 148 | 连续速射：攻击距离 -1、攻击力 +1（共 %d 骰），掷骰前把骰子分配给射程内的不同敌人。 | Rapid Fire: range -1, attack +1 (%d dice total); assign dice to different enemies in range before rolling. |
+| 149 | 点一个敌人，所有打得到它且还没攻击的狼灵一起攻击：共用 1 点行动点，每只狼攻击力 +1（狂暴嗜血）。 | Tap an enemy; every Wolf Spirit that can reach it and hasn't attacked strikes together: share 1 AP, each wolf gets +1 attack (Bloodlust). |
+
 ## 技能面板脚注 / 费用 / 锁定原因
 
 | # | 中文（源文） | English（草稿） |
 |---|------|------|
-| 112 | 每个单位每回合只能发动 1 个★技能 | Each unit can use only 1 ★skill per turn |
-| 113 | 消耗 %d○ | Cost %d○ |
-| 114 | 不消耗 ○ | No ○ cost |
-| 115 | 该单位被晕眩，无法行动 | This unit is stunned and cannot act |
-| 116 | 本回合已经发动过 ★技能 | Already used a ★skill this turn |
-| 117 | 充能不足：需要 ○%d，现有 ○%d | Not enough charge: need ○%d, have ○%d |
-| 118 | 现在不能发动 | Cannot use right now |
+| 150 | 每个单位每回合只能发动 1 个★技能 | Each unit can use only 1 ★skill per turn |
+| 151 | 消耗 %d○ | Cost %d○ |
+| 152 | 不消耗 ○ | No ○ cost |
+| 153 | 该单位被晕眩，无法行动 | This unit is stunned and cannot act |
+| 154 | 本回合已经发动过 ★技能 | Already used a ★skill this turn |
+| 155 | 充能不足：需要 ○%d，现有 ○%d | Not enough charge: need ○%d, have ○%d |
+| 156 | 现在不能发动 | Cannot use right now |
 
 ---
 
-共 **118** 条。
+共 **156** 条。
 
 
 ## 玩法说明（How to Play）英文正文
