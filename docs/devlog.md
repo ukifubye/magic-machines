@@ -496,6 +496,7 @@ hover 水晶展开主菜单（新建/载入/设置/退出）：
 - ⚡ 加载优化（`4e6f4a30` + `9f333a94`）：① pck 40.7→26.9MB（-34%）——删 21 张 Tripo 源立绘 jpg（移 art/design/refs/）+ 冗余 UI 立绘 elf_queen/mechanical_dragon_lord、docs/screenshots 与 art/concepts 加 .gdignore 不进 pck、音频 WAV→OGG q=4（bgm_title 287→110KB、bgm_battle 215→124KB）、clean import 清孤儿 ctex；② index.html 加 preload index.pck（as=fetch），pck 与 wasm 并行下载、不等 wasm 编译完
 - 📱 移动端 UI 三项（`f7747557`）：①竖屏遮罩文案改「横屏穿越时空裂隙，启动！」大字金色高亮；②标题/战斗右上角加「全屏切换」按钮（四角箭头图标），一键进入/退出全屏（Web 切浏览器全屏、桌面切 DisplayServer）；③菜单/刷新按钮符号改用受控图标（icon_menu 三横线 / icon_refresh 环形箭头，22×18），expand_icon=false 与文本水平对齐
 - 🌐 中英双语 i18n（`68c403cf`，GameJam 英文版）：新增 `src/i18n.gd`（中文源文 + EN 查表 + `bad_keys()` 防漏翻，class_name 而非 autoload——`--script` 测试模式编译期解析不了 autoload 全局标识符）；标题/战斗右上角加「EN/中文」切换按钮（写「点了会变什么」，切换即时刷新）；标题画面 + 布阵界面 + 卡牌文本（技能名/描述/操作提示、单位名、骰子颜色名）全量接 `I18n.t()`；`docs/i18n-review.md` 118 条中英对照 + 玩法说明英文正文，供用户审阅后定稿
+- 🌐 i18n P1/P2（`662b24fb`）：战斗界面（结束回合/撤销/投降/继续游戏/重开一局/保存/主菜单）+ 设置面板（音效/音量/关闭/确认删除/取消）+ 联机大厅（创建房间/快速匹配/加入/载入/删除）+ 战斗提示 + 旁白事件（攻击/抵消/伤害/对局结束）+ 命中概率提示全接 `I18n.t()`；语言切换刷新战斗期常驻按钮；审阅文档更新到 156 条（特性名只在注释里、不进 UI，无需翻译）
 ## 发布前待办（GameJam 提交清单）
 > 除 3D 建模外，从「能玩」到「可发布」还差这些（按优先级）。
 **P0 上线门槛**
