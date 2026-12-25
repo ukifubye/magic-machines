@@ -1,0 +1,240 @@
+extends RefCounted
+class_name I18n
+## 中英双语 i18n：中文是源文（zh 模式原样返回，零风险），EN 是查表。
+## 渲染点一律 `I18n.t(中文源文)`；数据文本（技能名/描述、单位名）也走这张表。
+## bad_keys() 扫「值为空 / 值里仍含汉字」的键，测试断言为空，防漏翻。
+## 用 class_name（static 类）而非 autoload：--script 测试模式编译期也能解析全局标识符。
+
+static var lang: String = "zh"
+
+static var _listeners: Array = []
+
+const EN := {
+	# ────────────────────────── 标题 / 主菜单 ──────────────────────────
+	"新手教程": "Tutorial",
+	"开始游戏": "Start Game",
+	"载入游戏": "Load Game",
+	"设置": "Settings",
+	"退出游戏": "Quit Game",
+	"人机模式": "Versus AI",
+	"热座模式": "Hot-Seat",
+	"联机模式": "Online",
+	"‹ 返回": "‹ Back",
+	"玩法说明": "How to Play",
+	"返回": "Back",
+	"机械龙族": "Machine Dragons",
+	"魔法精灵族": "Magic Elves",
+	"选择你的阵营": "Choose Your Faction",
+	"玩家 %d · 选择阵营": "Player %d · Choose Faction",
+	"点击水晶开始游戏": "Click the Crystal to Start",
+	"全屏切换": "Fullscreen",
+	"时空裂隙开启，能源枯竭的机械龙族闯入精灵世界，\n争夺那能提供无限能源的魔法晶石。":
+		"A rift in spacetime opens. The energy-starved Machine Dragons\ninvade the elven world, fighting for the magic crystal of infinite energy.",
+
+	# ────────────────────────── 布阵界面 ──────────────────────────
+	"精灵族": "Elves",
+	"准备好了": "Ready",
+	"开始战斗": "Start Battle",
+	"自定义部署": "Custom Deploy",
+	"布阵 · %s%s · 已放置 %d/%d": "Deployment · %s%s · Placed %d/%d",
+	"「%s」待落位：点一个亮的格子。": "\"%s\" is ready to place: tap a lit tile.",
+	"点下方单位 → 点亮的格子落位。": "Tap a unit below → tap a lit tile to place it.",
+	"已用默认布局摆好：点「开始战斗」，或点「自定义部署」重摆。": "Default layout ready: tap \"Start Battle\", or \"Custom Deploy\" to rearrange.",
+
+# ────────────────────────── 骰子颜色 ──────────────────────────
+	"红": "Red",
+	"黄": "Yellow",
+	"蓝": "Blue",
+	"绿": "Green",
+	"黑": "Black",
+	"白": "White",
+
+# ────────────────────────── 技能名 ──────────────────────────
+	"空间跃迁": "Spatial Warp",
+	"能量链接": "Energy Link",
+	"自爆": "Self-Destruct",
+	"叶木降林": "Sap Offering",
+	"震地波": "Seismic Wave",
+	"修修补补": "Patch Up",
+	"圣光疗愈": "Holy Light",
+	"撕咬": "Bite",
+	"践踏": "Trample",
+	"燃烧弹": "Incendiary Rounds",
+	"冰冻弹": "Frost Rounds",
+	"巨龙咆哮": "Dragon's Roar",
+	"双管齐下": "Double Barrage",
+	"生产": "Produce",
+	"野兽召唤": "Summon Beasts",
+	"野蛮生长": "Wild Growth",
+	"玄武力场": "Aegis Field",
+	"守御之歌": "Song of Warding",
+	"鼓舞之歌": "Song of Inspiration",
+	"隐匿": "Stealth",
+	"荒野形态": "Wild Shape",
+	"幻象分身": "Mirror Image",
+	"引导激光": "Guiding Laser",
+
+	# ────────────────────────── 技能描述 ──────────────────────────
+	"锁定视线内 3 格内的一个敌人，本回合所有打得到它且还没攻击过的己方单位，共用这 1 点行动点同时开火，各自独立掷骰。":
+		"Lock onto an enemy within 3 tiles in line of sight. This turn, every allied unit that can reach it and hasn't attacked yet spends this 1 AP to fire together, each rolling separately.",
+	"朝一个方向喷出锥形咆哮，范围内的敌方单位震慑 1 回合（无法行动）。":
+		"Breathe a cone of roaring force in one direction. Enemy units in the area are staggered for 1 turn (cannot act).",
+	"同时朝两个不同的直线方向发动贯穿攻击，每个方向各掷一次骰。":
+		"Launch piercing attacks along two different straight lines at once, rolling once per direction.",
+	"张开力场：相邻的友方单位在下回合开始前，每次受到的伤害 -1。":
+		"Raise a field: until the start of your next turn, adjacent allied units take 1 less damage each time.",
+	"和场上任意一个友方单位互换位置，对方获得 1 个○。":
+		"Swap places with any allied unit on the field; that unit gains 1 ○.",
+	"3 格内，把一个友方单位身上任意数量的○转移给另一个友方单位。":
+		"Within 3 tiles, move any number of ○ from one allied unit to another.",
+	"消耗 X 个○，在相邻空位生产 X 只自爆迅龙（场上最多 3 只）。":
+		"Spend X ○ to produce X Self-Destruct Raptors in adjacent empty tiles (max 3 on field).",
+	"主动引爆，消灭自身；引燃会对相邻的所有单位各造成 1 点伤害。":
+		"Detonate yourself, destroying this unit; the blast deals 1 damage to every adjacent unit.",
+	"对相邻的敌人发动一次攻击；若命中，目标进入流血状态。":
+		"Attack an adjacent enemy; if it hits, the target starts bleeding.",
+	"沿直线冲锋并穿过其他单位，被穿过的每个单位受到 1 点伤害。":
+		"Charge in a straight line through other units, dealing 1 damage to each unit passed through.",
+	"本回合攻击命中的目标及其相邻单位，额外受到 1 点火焰伤害。":
+		"This turn, targets you hit with attacks, plus their adjacent units, take 1 extra fire damage.",
+	"本回合攻击命中的目标及其相邻单位，失去移动力 1 回合。":
+		"This turn, targets you hit with attacks, plus their adjacent units, lose movement for 1 turn.",
+	"3 格内的敌方单位下回合移速 -1、攻击力 -1、远程距离 -1。":
+		"Enemy units within 3 tiles get -1 move, -1 attack, -1 range next turn.",
+	"3 格内的友方单位在己方下回合之前获得强化：移速 +1、攻击力 +1、远程距离 +1。":
+		"Allied units within 3 tiles gain +1 move, +1 attack, +1 range until your next turn.",
+	"进入隐匿：不会被敌人选为目标，也不挡视线，直到下次攻击；隐匿时的攻击掷两次骰取较好的一组。":
+		"Enter stealth: enemies cannot target you and you don't block line of sight until your next attack. While stealthed, attacks are rolled twice and the better set is used.",
+	"消耗 1 点生命，获得 1 个○（不能消耗最后 1 点生命）。":
+		"Lose 1 HP to gain 1 ○ (cannot spend your last HP).",
+	"消耗 X 个○，自身回复 X 点生命。":
+		"Spend X ○ to heal yourself for X HP.",
+	"相邻的所有单位受到 1 点伤害、被击退 1 格并晕眩 1 回合；每影响 1 个敌人，自己获得 1 个○。":
+		"All adjacent units take 1 damage, are pushed back 1 tile, and are stunned for 1 turn; you gain 1 ○ per enemy affected.",
+	"在相邻空位造一个移速、攻击力相同、生命 1 的幻象分身（最多 1 个），与本体共用行动点。":
+		"Create a mirror image with the same move and attack but 1 HP, in an adjacent empty tile (max 1); it shares AP with you.",
+	"变成熊：移速 3、近战攻击 4，并立刻获得 2 个○；每个○可抵消 1 点伤害，○耗尽自动变回人形。":
+		"Transform into a bear: move 3, melee attack 4, and immediately gain 2 ○. Each ○ absorbs 1 damage; when ○ run out you revert to human form.",
+	"消耗 X 个○，在相邻空位召唤 X 只狼灵（场上最多 3 只）。":
+		"Spend X ○ to summon X Wolf Spirits in adjacent empty tiles (max 3 on field).",
+	"视线内 2 格内的一名友方单位（含自己）回复 1 点生命，同时清除流血 / 中毒。":
+		"Heal an allied unit (including yourself) within 2 tiles in line of sight for 1 HP, and remove bleeding / poison.",
+	"相邻的一名友方单位回复 1 点生命，同时清除流血 / 中毒。":
+		"Heal an adjacent allied unit for 1 HP and remove bleeding / poison.",
+
+	# ────────────────────────── 操作提示 ──────────────────────────
+	"点一个敌方单位": "Tap an enemy unit",
+	"点一个相邻格决定方向": "Tap an adjacent tile to choose direction",
+	"依次点两个不同的相邻格": "Tap two different adjacent tiles in order",
+	"直接发动": "Activate",
+	"点一个友方单位": "Tap an allied unit",
+	"依次点来源与目标，再选数量": "Tap source then target, then choose amount",
+	"选择数量": "Choose amount",
+	"点一个相邻的敌方单位": "Tap an adjacent enemy unit",
+	"点终点格（须在一条直线上、不超过移速）": "Tap destination tile (straight line, within move range)",
+	"直接发动，再去攻击": "Activate, then attack",
+	"点一个相邻的友方单位": "Tap an adjacent allied unit",
+
+	# ────────────────────────── 单位名 ──────────────────────────
+	"机械龙王": "Mechanical Dragon Lord",
+	"风神翼龙": "Wind Pterosaur",
+	"剑甲龙": "Sword-Armor Dragon",
+	"空间传送门": "Space Portal",
+	"热能工厂": "Heat Factory",
+	"自爆迅龙": "Self-Destruct Raptor",
+	"振金霸王龙": "Vibranium T-Rex",
+	"机炮雷龙": "Gatling Thunder Dragon",
+	"无畏蛮龙": "Fearless Brute Dragon",
+	"超时空机龙": "Chrono Dragon",
+	"拾荒小龙": "Scavenger Wyrm",
+	"精灵女王": "Elf Queen",
+	"木精灵游侠": "Wood Elf Ranger",
+	"高等精灵法师": "High Elf Mage",
+	"黄金树人": "Golden Treant",
+	"精灵王子": "Elf Prince",
+	"德鲁伊": "Druid",
+	"暗精灵圣武士": "Dark Elf Paladin",
+	"狼灵召唤兽": "Wolf Spirit",
+	"精灵吟游诗人": "Elf Bard",
+	"死灵法师": "Necromancer",
+	"异族追猎者": "Xenohunter",
+
+	# ────────────────────────── 技能面板脚注 / 费用 / 锁定原因 ──────────────────────────
+	"每个单位每回合只能发动 1 个★技能": "Each unit can use only 1 ★skill per turn",
+	"消耗 %d○": "Cost %d○",
+	"不消耗 ○": "No ○ cost",
+	"该单位被晕眩，无法行动": "This unit is stunned and cannot act",
+	"本回合已经发动过 ★技能": "Already used a ★skill this turn",
+	"充能不足：需要 ○%d，现有 ○%d": "Not enough charge: need ○%d, have ○%d",
+	"现在不能发动": "Cannot use right now",
+
+}
+
+
+## 主入口：zh 原样返回，en 查表，查不到返回源文。
+static func t(s: String) -> String:
+	if lang == "en":
+		return EN.get(s, s)
+	return s
+
+
+## 注册语言切换回调（static 类没有信号，用回调列表替代）。
+static func on_lang_changed(cb: Callable) -> void:
+	if not _listeners.has(cb):
+		_listeners.append(cb)
+
+
+static func _notify() -> void:
+	for cb in _listeners:
+		cb.call()
+
+
+## 切换语言并广播。
+static func toggle_lang() -> void:
+	lang = "en" if lang == "zh" else "zh"
+	_notify()
+
+
+static func set_lang(l: String) -> void:
+	if l != lang:
+		lang = l
+		_notify()
+
+
+static func is_en() -> bool:
+	return lang == "en"
+
+
+## 漏翻检查：返回「值为空」或「值里仍含汉字」的键。
+static func bad_keys() -> Array:
+	var out: Array = []
+	for k in EN:
+		var v: String = EN[k]
+		if v.strip_edges() == "":
+			out.append(k)
+			continue
+		for ch in v:
+			var c := ch.unicode_at(0)
+			if c >= 0x4E00 and c <= 0x9FFF:
+				out.append(k)
+				break
+	return out
+
+
+## 玩法说明英文正文（独立 const；中文正文保留在 title_screen.gd 的 _rules_text()）。
+const RULES_EN := """[Goal] Defeat the enemy leader (Mechanical Dragon Lord / Elf Queen) to win.
+
+[Deployment] Before battle, place 6 units onto your glowing deployment tiles; your leader enters automatically.
+
+[Actions] Each turn you have 3 Action Points (AP):
+· Move: select your unit → tap a green highlighted tile
+· Attack: select your unit → tap a red highlighted enemy
+· Skill: select your unit → tap the skill bar below (★ active / △ passive)
+
+[Charge] Destroy an enemy unit → your leader +1○; ending your turn on the central magic crystal tile → +1○. Most skills cost ○.
+
+[Turns] Tap "End Turn" in the top-right to hand over (the opponent is AI-controlled).
+
+[Camera] Scroll to zoom · right/middle-drag or WASD to pan · left-drag to rotate/pitch (drag up/down for pitch) · Q/E rotate · Z/X pitch · F focus selection · R reset · M mute.
+
+[Win/Loss] If your leader falls you lose; defeat the enemy leader to win."""

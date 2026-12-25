@@ -62,7 +62,7 @@ static func _u(names: Dictionary, owners: Dictionary, viewer: int, id) -> String
 
 
 static func skill_name(skill_id: String) -> String:
-	return str(Skills.SKILLS.get(skill_id, {}).get("name", skill_id))
+	return I18n.t(str(Skills.SKILLS.get(skill_id, {}).get("name", skill_id)))
 
 
 ## events → 一句话（精简符号版）。每条事件一个短语，用「 · 」连接；没有可说的就返回「已执行」。

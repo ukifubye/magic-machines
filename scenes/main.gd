@@ -254,6 +254,7 @@ var _confirm_msg: Label = null
 var _confirm_pending_path := ""  # 待删除的存档路径
 var _menu_panel: PanelContainer = null  # Esc 弹出菜单（重开/保存/返回/音效）
 var _menu_btn: Button = null            # 触屏设备右上角「菜单」按钮（没有 Esc 键，点它打开 Esc 菜单）
+var _lang_btn: Button = null            # 右上角「EN/中文」语言切换按钮
 var _save_slot := ""                    # 当前对局绑定的存档文件（空 = 还没手动存过；存过后再存覆盖同一档）
 var _sfx_slider: HSlider = null
 var _music_slider: HSlider = null
@@ -637,7 +638,7 @@ func _unit_at_slot(cell: Vector2i) -> String:
 
 
 func _unit_name(unit_id: String) -> String:
-	return str(UnitData.get_unit(unit_id).get("name", unit_id))
+	return I18n.t(str(UnitData.get_unit(unit_id).get("name", unit_id)))
 
 
 ## 摆好一个后自动接着选下一个没摆的，连点格子就能摆满。
@@ -691,12 +692,12 @@ func _highlight_deploy_slots() -> void:
 ## 骰子颜色 → 中文单字。快速模式「6 选 4」要一色挑一个，板凳按钮得标出来。
 func _die_color_name(color: int) -> String:
 	match color:
-		UnitData.DieColor.RED: return "红"
-		UnitData.DieColor.YELLOW: return "黄"
-		UnitData.DieColor.BLUE: return "蓝"
-		UnitData.DieColor.GREEN: return "绿"
-		UnitData.DieColor.BLACK: return "黑"
-		UnitData.DieColor.WHITE: return "白"
+		UnitData.DieColor.RED: return I18n.t("红")
+		UnitData.DieColor.YELLOW: return I18n.t("黄")
+		UnitData.DieColor.BLUE: return I18n.t("蓝")
+		UnitData.DieColor.GREEN: return I18n.t("绿")
+		UnitData.DieColor.BLACK: return I18n.t("黑")
+		UnitData.DieColor.WHITE: return I18n.t("白")
 	return "?"
 
 
@@ -763,25 +764,26 @@ func _refresh_deploy_ui() -> void:
 		var who := ""
 		if _game_mode == "hotseat":
 			who = "玩家 %d · " % (_deploy_seat + 1)
-		_hud_label.text = "布阵 · %s%s · 已放置 %d/%d" % [who, _race_name(_current_deploy_race()), _deploy_assign.size(), total]
+		_hud_label.text = I18n.t("布阵 · %s%s · 已放置 %d/%d") % [who, _race_name(_current_deploy_race()), _deploy_assign.size(), total]
 	_hint_label.visible = true       # 从标题返回后曾被隐藏，这里必须设回
 	_ap_row.visible = false          # 布阵期没有行动点
 	_quick_toggle.visible = false   # 快速模式入口暂时隐藏（顶中央与「开始战斗」按钮重叠，待重排后再开放）
 	_custom_deploy_btn.visible = not _custom_deploy   # 默认布局态显示「自定义部署」；点进去后隐藏
+	_custom_deploy_btn.text = I18n.t("自定义部署")
 	_sel_card.visible = false
 	_turn_button.visible = false
 	_start_button.visible = true
-	_start_button.text = "准备好了" if (_game_mode == "online" or _game_mode == "hotseat") else "开始战斗"
+	_start_button.text = I18n.t("准备好了") if (_game_mode == "online" or _game_mode == "hotseat") else I18n.t("开始战斗")
 	_undo_button.visible = false
 	_start_button.disabled = _deploy_assign.size() < Deployment.deploy_count(2, _quick_mode)
 	_skill_panel.visible = false
 	_bench_panel.visible = true
 	if _deploy_selected != "":
-		_hint_label.text = "「%s」待落位：点一个亮的格子。" % _unit_name(_deploy_selected)
+		_hint_label.text = I18n.t("「%s」待落位：点一个亮的格子。") % _unit_name(_deploy_selected)
 	elif _custom_deploy:
-		_hint_label.text = "点下方单位 → 点亮的格子落位。"
+		_hint_label.text = I18n.t("点下方单位 → 点亮的格子落位。")
 	else:
-		_hint_label.text = "已用默认布局摆好：点「开始战斗」，或点「自定义部署」重摆。"
+		_hint_label.text = I18n.t("已用默认布局摆好：点「开始战斗」，或点「自定义部署」重摆。")
 	_refresh_accent()
 	_refresh_unit_card()
 
@@ -1356,7 +1358,7 @@ func _build_ui() -> void:
 
 	# 布阵阶段：默认布局旁边放「自定义部署」——点它清空默认布局，进入手动摆位流程。
 	# 「自定义部署」是布阵期重要次级操作，不能像普通 ghost 那么暗：半实心底 + 亮字 + 阵营色描边。
-	_custom_deploy_btn = _make_ghost_button("自定义部署")
+	_custom_deploy_btn = _make_ghost_button(I18n.t("自定义部署"))
 	_custom_deploy_btn.custom_minimum_size = Vector2(120, 44)
 	_custom_deploy_btn.add_theme_font_size_override("font_size", 15)
 	_custom_deploy_btn.add_theme_color_override("font_color", Color(0.95, 0.97, 0.99))
@@ -1422,6 +1424,19 @@ func _build_ui() -> void:
 		_open_settings())
 	menu_v.add_child(settings_button)
 
+	# ── 右上角「EN/中文」语言切换按钮（点了会变成什么：中文界面显示 EN，英文界面显示 中文）
+	_lang_btn = _make_ghost_button(_lang_label())
+	_lang_btn.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	_lang_btn.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	_lang_btn.offset_left = -232.0
+	_lang_btn.offset_right = -184.0
+	_lang_btn.offset_top = 10.0
+	_lang_btn.offset_bottom = 62.0
+	_lang_btn.custom_minimum_size = Vector2(48, 52)
+	_lang_btn.add_theme_font_size_override("font_size", 17)
+	_lang_btn.pressed.connect(_on_lang_toggle)
+	layer.add_child(_lang_btn)
+
 	# ── 右上角「全屏切换」按钮（一键进入/退出全屏）
 	var _fullscreen_btn := _make_ghost_button("")
 	_fullscreen_btn.icon = load("res://assets/ui/icon_fullscreen.png")
@@ -1438,7 +1453,7 @@ func _build_ui() -> void:
 	layer.add_child(_fullscreen_btn)
 
 	# ── 右上角「菜单」按钮（触屏设备专用：没有 Esc 键，点它打开 Esc 菜单）
-	_menu_btn = _make_ghost_button("菜单")
+	_menu_btn = _make_ghost_button(I18n.t("菜单"))
 	_menu_btn.icon = load("res://assets/ui/icon_menu.png")   # ☰ 字形度量异常（全角+偏高），改用受控的三横线图标
 	_menu_btn.expand_icon = false   # 原始尺寸 22×18，和 18px 文本高度对齐
 	_menu_btn.set_anchors_preset(Control.PRESET_TOP_RIGHT)
@@ -1824,6 +1839,24 @@ func _is_fullscreen() -> bool:
 
 func _apply_fullscreen(fs: bool) -> void:
 	DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN if fs else DisplayServer.WINDOW_MODE_WINDOWED)
+
+
+## 语言按钮文字：显示「点了会变成什么」（中文界面显示 EN，英文界面显示 中文）。
+func _lang_label() -> String:
+	return "中文" if I18n.is_en() else "EN"
+
+
+func _on_lang_toggle() -> void:
+	I18n.toggle_lang()
+	# 战斗界面即时刷新
+	if _menu_btn != null:
+		_menu_btn.text = I18n.t("菜单")
+	if _lang_btn != null:
+		_lang_btn.text = _lang_label()
+	# 布阵界面刷新（标题/按钮/提示/单位列表）
+	if _phase == PHASE_DEPLOY:
+		_refresh_deploy_ui()
+		_refresh_bench()
 
 
 ## 一键切换全屏：桌面切 DisplayServer 全屏，Web 切浏览器全屏（requestFullscreen/exitFullscreen）。
@@ -3775,7 +3808,7 @@ func _enemy_race() -> String:
 ## 阵营显示名。布阵栏原先硬编码「机械龙族」，选精灵开局时文案是错的。
 func _race_name(race: String = "") -> String:
 	var r := race if race != "" else _my_race
-	return "机械龙族" if r == UnitData.RACE_DRAGON else "精灵族"
+	return I18n.t("机械龙族") if r == UnitData.RACE_DRAGON else I18n.t("精灵族")
 
 
 ## 本局随机种子。种子只影响骰子序列，不影响任何规则判定。

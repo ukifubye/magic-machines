@@ -83,7 +83,7 @@ static func piece_of(unit: UnitInstance) -> Dictionary:
 	return {
 		"id": unit.id,
 		"unit_id": unit.unit_id,
-		"name": str(data.get("name", unit.unit_id)),
+		"name": I18n.t(str(data.get("name", unit.unit_id))),
 		"pos": [unit.position.x, unit.position.y],
 		"owner": unit.owner,
 		"color": owner_color(unit.owner),
@@ -119,7 +119,7 @@ static func deploy_piece(unit_id: String, pos: Vector2i, owner: int = 0) -> Dict
 	return {
 		"id": unit_id,
 		"unit_id": unit_id,
-		"name": str(data.get("name", unit_id)),
+		"name": I18n.t(str(data.get("name", unit_id))),
 		"pos": [pos.x, pos.y],
 		"owner": owner,
 		"color": owner_color(owner),
@@ -208,12 +208,12 @@ static func selection(game, unit_id: int) -> Dictionary:
 	for sid in avail["skill"]:
 		skills.append({
 			"id": sid,
-			"name": str(Skills.skill_meta(sid).get("name", sid)),
+			"name": I18n.t(str(Skills.skill_meta(sid).get("name", sid))),
 			"cost": int(Skills.skill_meta(sid).get("charge_cost", 0)),
 			"ap_cost": int(Skills.skill_meta(sid).get("ap_cost", 1)),
 			"input": str(SKILL_INPUT.get(sid, "none")),
-			"summary": SkillText.summary(sid),
-			"how": SkillText.how(sid),
+			"summary": I18n.t(SkillText.summary(sid)),
+			"how": I18n.t(SkillText.how(sid)),
 		})
 
 	# 暂时用不了的技能也列出来（灰显 + 原因），玩家才知道这个单位到底有哪些技能、差什么条件。
@@ -225,12 +225,12 @@ static func selection(game, unit_id: int) -> Dictionary:
 				continue
 			locked.append({
 				"id": sid,
-				"name": str(Skills.skill_meta(sid).get("name", sid)),
+				"name": I18n.t(str(Skills.skill_meta(sid).get("name", sid))),
 				"cost": int(Skills.skill_meta(sid).get("charge_cost", 0)),
 				"ap_cost": int(Skills.skill_meta(sid).get("ap_cost", 1)),
-				"summary": SkillText.summary(sid),
-				"how": SkillText.how(sid),
-				"reason": SkillText.locked_reason(u, sid),
+				"summary": I18n.t(SkillText.summary(sid)),
+				"how": I18n.t(SkillText.how(sid)),
+				"reason": I18n.t(SkillText.locked_reason(u, sid)),
 			})
 
 	# 群狼共舞 + 狂暴嗜血：「协同攻击」入口。不是 ★ 技能（不占技能名额），而是一次多狼同时宣告的攻击。

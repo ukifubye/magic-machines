@@ -26,6 +26,11 @@ var _menu: PanelContainer = null    # hover 水晶展开的菜单
 var _menu_box: VBoxContainer = null # 菜单按钮列表
 var _crystal_hit: Control = null    # 水晶 hover 命中区
 var _hint: Label = null             # 水晶下方常驻的「点击水晶开始游戏」提示
+var _tagline: Label = null          # 世界观 tagline
+var _rules_title: Label = null      # 玩法说明标题
+var _rules_body: Label = null       # 玩法说明正文
+var _lang_btn: Button = null        # 语言切换按钮
+var _rules_btn: Button = null       # 玩法说明按钮
 var _close_tween: Tween = null
 var _menu_level := "main"           # main / mode / race
 var _pending_mode := ""             # ai / hotseat / online
@@ -81,9 +86,10 @@ func build(ghost_factory: Callable) -> void:
 	panel.add_child(_make_cn_title_text())
 	# 世界观一句话：作为标题组的「副标 tagline」紧贴在标题下方（自上而下读：名字 → 讲什么 → 晶石 → 选边）
 	panel.add_child(UiKit.vspace(8))
-	panel.add_child(UiKit.label(
-		"时空裂隙开启，能源枯竭的机械龙族闯入精灵世界，\n争夺那能提供无限能源的魔法晶石。",
-		14, UiKit.TITLE_TEXT_DIM))
+	_tagline = UiKit.label(
+		I18n.t("时空裂隙开启，能源枯竭的机械龙族闯入精灵世界，\n争夺那能提供无限能源的魔法晶石。"),
+		14, UiKit.TITLE_TEXT_DIM)
+	panel.add_child(_tagline)
 
 	# 晶石：即梦魔法水晶 + hover 展开菜单（水晶是「镇场」焦点，菜单从水晶下方展开）
 	panel.add_child(UiKit.vspace(44))
@@ -130,7 +136,7 @@ func build(ghost_factory: Callable) -> void:
 	gem_wrap.add_child(_crystal_hit)
 
 	# 常驻开始提示：菜单收起时一直可见（静态画面里看不出「悬停水晶才有菜单」），菜单展开后隐藏。
-	_hint = UiKit.label("点击水晶开始游戏", 15, UiKit.TITLE_TEXT)
+	_hint = UiKit.label(I18n.t("点击水晶开始游戏"), 15, UiKit.TITLE_TEXT)
 	_hint.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
 	_hint.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	_hint.offset_top = 6.0
@@ -178,7 +184,7 @@ func build(ghost_factory: Callable) -> void:
 	var util := HBoxContainer.new()
 	util.set_anchors_preset(Control.PRESET_TOP_RIGHT)
 	util.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-	util.offset_left = -140.0
+	util.offset_left = -180.0
 	util.offset_right = -16.0
 	util.offset_top = 12.0
 	util.offset_bottom = 44.0
@@ -194,9 +200,16 @@ func build(ghost_factory: Callable) -> void:
 	fullscreen.pressed.connect(fullscreen_toggled.emit)
 	util.add_child(fullscreen)
 
-	var rules: Button = _ghost_factory.call("玩法说明")
-	rules.pressed.connect(rules_toggled.emit)
-	util.add_child(rules)
+	_rules_btn = _ghost_factory.call(I18n.t("玩法说明"))
+	_rules_btn.pressed.connect(rules_toggled.emit)
+	util.add_child(_rules_btn)
+
+	var lang_btn: Button = _ghost_factory.call(_lang_label())
+	lang_btn.custom_minimum_size = Vector2(44, 32)
+	lang_btn.pressed.connect(_on_lang_toggle)
+	util.add_child(lang_btn)
+	_lang_btn = lang_btn
+	I18n.on_lang_changed(_refresh_texts)
 
 	# ⑥ 玩法说明面板（浮在标题之上）：深色底 + 细描边，压住背后的立绘保证正文可读
 	rules_panel = PanelContainer.new()
@@ -220,21 +233,49 @@ func build(ghost_factory: Callable) -> void:
 	rv.add_theme_constant_override("separation", 10)
 	rules_panel.add_child(rv)
 
-	var rt := UiKit.label("玩法说明", 24, UiKit.TITLE_TEXT)
-	rv.add_child(rt)
+	_rules_title = UiKit.label(I18n.t("玩法说明"), 24, UiKit.TITLE_TEXT)
+	rv.add_child(_rules_title)
 
-	var rb := Label.new()
-	rb.text = _rules_text()
-	rb.add_theme_font_size_override("font_size", 14)
-	rb.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	rb.custom_minimum_size = Vector2(560, 0)
-	rv.add_child(rb)
+	_rules_body = Label.new()
+	_rules_body.text = _rules_text()
+	_rules_body.add_theme_font_size_override("font_size", 14)
+	_rules_body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_rules_body.custom_minimum_size = Vector2(560, 0)
+	rv.add_child(_rules_body)
 
-	var close: Button = _ghost_factory.call("返回")
+	var close: Button = _ghost_factory.call(I18n.t("返回"))
 	close.custom_minimum_size = Vector2(120, 44)
 	close.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	close.pressed.connect(rules_toggled.emit)
 	rv.add_child(close)
+
+
+## ── 语言切换 ────────────────────────────────────────────────
+
+## 语言按钮文字：显示「点了会变成什么」（中文界面显示 EN，英文界面显示 中文）。
+func _lang_label() -> String:
+	return "中文" if I18n.is_en() else "EN"
+
+
+func _on_lang_toggle() -> void:
+	I18n.toggle_lang()
+
+
+## 语言切换后刷新静态文本（菜单/种族是动态重建的，调 _refresh_menu()）。
+func _refresh_texts() -> void:
+	if _tagline != null:
+		_tagline.text = I18n.t("时空裂隙开启，能源枯竭的机械龙族闯入精灵世界，\n争夺那能提供无限能源的魔法晶石。")
+	if _hint != null:
+		_hint.text = I18n.t("点击水晶开始游戏")
+	if _rules_title != null:
+		_rules_title.text = I18n.t("玩法说明")
+	if _rules_body != null:
+		_rules_body.text = _rules_text()
+	if _rules_btn != null:
+		_rules_btn.text = I18n.t("玩法说明")
+	if _lang_btn != null:
+		_lang_btn.text = _lang_label()
+	_refresh_menu()
 
 
 ## ── 标题菜单：hover 水晶展开，层级 main → mode → race ─────────────────────────
@@ -246,19 +287,19 @@ func _refresh_menu() -> void:
 		c.queue_free()
 	match _menu_level:
 		"main":
-			_menu_box.add_child(_menu_button("新手教程", "", true, _on_tutorial))
-			_menu_box.add_child(_menu_button("开始游戏", "", true, _on_menu_new))
-			_menu_box.add_child(_menu_button("载入游戏", "", true, _on_menu_load))
-			_menu_box.add_child(_menu_button("设置", "", true, _on_menu_settings))
-			_menu_box.add_child(_menu_button("退出游戏", "", true, _on_menu_quit))
+			_menu_box.add_child(_menu_button(I18n.t("新手教程"), "", true, _on_tutorial))
+			_menu_box.add_child(_menu_button(I18n.t("开始游戏"), "", true, _on_menu_new))
+			_menu_box.add_child(_menu_button(I18n.t("载入游戏"), "", true, _on_menu_load))
+			_menu_box.add_child(_menu_button(I18n.t("设置"), "", true, _on_menu_settings))
+			_menu_box.add_child(_menu_button(I18n.t("退出游戏"), "", true, _on_menu_quit))
 		"mode":
-			_menu_box.add_child(_menu_button("人机模式", "", true, _on_mode_pick.bind("ai"), "res://assets/ui/icon_ai.png"))
-			_menu_box.add_child(_menu_button("热座模式", "", true, _on_mode_pick.bind("hotseat"), "res://assets/ui/icon_hotseat.png"))
-			_menu_box.add_child(_menu_button("联机模式", "", true, _on_mode_pick.bind("online"), "res://assets/ui/icon_online.png"))
-			_menu_box.add_child(_menu_button("‹ 返回", "", true, _on_menu_back))
+			_menu_box.add_child(_menu_button(I18n.t("人机模式"), "", true, _on_mode_pick.bind("ai"), "res://assets/ui/icon_ai.png"))
+			_menu_box.add_child(_menu_button(I18n.t("热座模式"), "", true, _on_mode_pick.bind("hotseat"), "res://assets/ui/icon_hotseat.png"))
+			_menu_box.add_child(_menu_button(I18n.t("联机模式"), "", true, _on_mode_pick.bind("online"), "res://assets/ui/icon_online.png"))
+			_menu_box.add_child(_menu_button(I18n.t("‹ 返回"), "", true, _on_menu_back))
 		"race":
 			_menu_box.add_child(_race_row())
-			_menu_box.add_child(_menu_button("‹ 返回", "", true, _on_menu_back))
+			_menu_box.add_child(_menu_button(I18n.t("‹ 返回"), "", true, _on_menu_back))
 
 
 func _on_menu_new() -> void:
@@ -424,16 +465,16 @@ func _race_row() -> VBoxContainer:
 	var vb := VBoxContainer.new()
 	vb.add_theme_constant_override("separation", 10)
 	# 选择者标题：热座两轮分别提示玩家 1 / 玩家 2
-	var title := "选择你的阵营"
+	var title := I18n.t("选择你的阵营")
 	if _pending_mode == "hotseat":
-		title = "玩家 %d · 选择阵营" % (_race_step + 1)
+		title = I18n.t("玩家 %d · 选择阵营") % (_race_step + 1)
 	vb.add_child(UiKit.label(title, 14, UiKit.TITLE_TEXT_DIM))
 
 	var hb := HBoxContainer.new()
 	hb.alignment = BoxContainer.ALIGNMENT_CENTER
 	hb.add_theme_constant_override("separation", 16)
 
-	var dragon := _make_faction_button("机械龙族", Vector2(170, 64),
+	var dragon := _make_faction_button(I18n.t("机械龙族"), Vector2(170, 64),
 		Color(0.87, 0.96, 0.98))
 	dragon.add_theme_stylebox_override("normal", _btn_tex("res://assets/ui/btn_dragon.png"))
 	dragon.add_theme_stylebox_override("hover", _btn_tex("res://assets/ui/btn_dragon_hover.png"))
@@ -442,7 +483,7 @@ func _race_row() -> VBoxContainer:
 	dragon.pressed.connect(_on_race_pick.bind(UnitData.RACE_DRAGON))
 	hb.add_child(dragon)
 
-	var elf := _make_faction_button("魔法精灵族", Vector2(170, 64),
+	var elf := _make_faction_button(I18n.t("魔法精灵族"), Vector2(170, 64),
 		Color(0.97, 0.92, 0.81))
 	var esb := StyleBoxFlat.new()
 	esb.bg_color = Color(0.12, 0.16, 0.10, 0.96)
@@ -671,6 +712,8 @@ func _make_char(tex_path: String, left: bool, tint: Color = Color.WHITE) -> Text
 
 
 func _rules_text() -> String:
+	if I18n.is_en():
+		return I18n.RULES_EN
 	return """【目标】消灭对方主将（机械龙王 / 精灵女王）即可获胜。
 
 【布阵】开始战斗前，把 6 个单位摆到己方亮起的部署格上，主将自动上场。
