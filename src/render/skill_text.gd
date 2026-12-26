@@ -66,19 +66,21 @@ static func has_text(skill_id: String) -> bool:
 	return TEXT.has(skill_id)
 
 
+## 文案一律经 I18n.t（中文是源文，英文查表；新的中文文案必须同步补 EN 表，
+## 否则 test_i18n 会报「未翻译」）。
 static func summary(skill_id: String) -> String:
-	return str(TEXT.get(skill_id, ["", ""])[0])
+	return I18n.t(str(TEXT.get(skill_id, ["", ""])[0]))
 
 
 static func how(skill_id: String) -> String:
-	return str(TEXT.get(skill_id, ["", ""])[1])
+	return I18n.t(str(TEXT.get(skill_id, ["", ""])[1]))
 
 
 ## 费用行：只显示「消耗 X○」（每次主动技能消耗 1 行动点是默认规则，不再标注）。
 static func cost_text(ap_cost: int, charge_cost: int) -> String:
 	if charge_cost > 0:
-		return "消耗 %d○" % charge_cost
-	return "不消耗 ○"
+		return I18n.t("消耗 %d○") % charge_cost
+	return I18n.t("不消耗 ○")
 
 
 ## 解释「这个技能现在为什么点不了」。只描述单位自身状态，不裁决规则——
@@ -87,10 +89,10 @@ static func cost_text(ap_cost: int, charge_cost: int) -> String:
 static func locked_reason(unit: UnitInstance, skill_id: String) -> String:
 	var meta: Dictionary = Skills.skill_meta(skill_id)
 	if unit.has_status(UnitInstance.STATUS_STUN):
-		return "该单位被晕眩，无法行动"
+		return I18n.t("该单位被晕眩，无法行动")
 	if unit.has_used_skill:
-		return "本回合已经发动过 ★技能"
+		return I18n.t("本回合已经发动过 ★技能")
 	var need: int = int(meta.get("charge_cost", 0))
 	if unit.charges < need:
-		return "充能不足：需要 ○%d，现有 ○%d" % [need, unit.charges]
-	return "现在不能发动"
+		return I18n.t("充能不足：需要 ○%d，现有 ○%d") % [need, unit.charges]
+	return I18n.t("现在不能发动")

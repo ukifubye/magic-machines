@@ -236,7 +236,7 @@ var _pending_from := -1
 var _pending_dir1 := Vector2i.ZERO
 
 # 状态栏动作记录（保留最近 LOG_HISTORY_MAX 条）
-var _log_history: Array[String] = []
+var _log_history: Array = []        # 每条 = [中文, 英文]；切语言时整段重渲染
 
 # ── 动画 / 音效 / 叙述
 var _fx: BattleFx                          # 棋子动画 + 合成音效
@@ -290,6 +290,8 @@ var _net_deploys: Array = [null, null]   # 两端部署申报（按座位索引�
 var _net_ready := false
 var _net_panel: PanelContainer = null    # 联机大厅（创建/加入房间）
 var _net_status: Label = null            # 联机大厅内的状态提示
+var _net_status_key := ""                # 状态提示的源文 key（切语言时重算）
+var _net_status_args: Array = []
 var _net_banner: Label = null            # 部署/战斗阶段的联机状态横幅（房间码/等待对方）
 var _net_code_input: LineEdit = null
 var _net_reconnecting := false           # 断线后是否正在自动重连
@@ -479,7 +481,7 @@ func _begin_battle() -> void:
 		return
 	var count: int = Deployment.deploy_count(2, _quick_mode)
 	if _deploy_assign.size() != count:
-		_log("还有 %d 个单位没摆。" % (count - _deploy_assign.size()))
+		_log("还有 %d 个单位没摆。", [count - _deploy_assign.size()])
 		return
 
 	# 联机：部署完点「开始战斗」→ 发 ready（附部署），等对方也准备好再开局
@@ -512,7 +514,7 @@ func _begin_battle() -> void:
 	]
 	var r: Dictionary = Game.start(_seed, sides, _quick_mode)
 	if not r["ok"]:
-		_log("开局失败：%s" % r["error"])
+		_log("开局失败：%s", [r["error"]])
 		return
 
 	_game = r["game"]
@@ -523,7 +525,7 @@ func _begin_battle() -> void:
 	_refresh_battle_ui()
 	_fx.play_music("battle")
 	_log_history.clear()     # 布阵阶段的操作提示到此为止，战斗日志从「战斗开始」写起
-	_log("战斗开始（种子 %06d）。" % _seed)
+	_log("战斗开始（种子 %06d）。", [_seed])
 	_orient_camera_for_seat(0)   # 每次进入战斗：镜头回到初始位（己方主将身后正对敌方主将）
 	if _backdrop != null:
 		_backdrop.set_matchup(_my_race, _enemy_race())   # 背景按对阵种族换图
@@ -542,7 +544,7 @@ func _start_deploy_seat(seat: int) -> void:
 	_rebuild_deploy_pieces()
 	_auto_pick_next()
 	_refresh_deploy_ui()
-	_log("玩家 %d 布阵：已用默认布局摆好，点「开始战斗」或点「自定义部署」重摆。" % (seat + 1))
+	_log("玩家 %d 布阵：已用默认布局摆好，点「开始战斗」或点「自定义部署」重摆。", [seat + 1])
 
 
 func _current_deploy_race() -> String:
@@ -593,11 +595,11 @@ func _on_deploy_cell(cell: Vector2i) -> void:
 		if occupant == _deploy_selected:
 			_deploy_assign.erase(occupant)
 			_deploy_selected = ""
-			_log("已取回 %s。" % _unit_name(occupant))
+			_log("已取回 %s。", [_unit_name(occupant)])
 			_auto_pick_next()
 		else:
 			_deploy_selected = occupant
-			_log("拿起 %s：点空格子放下，或再点它一次取回。" % _unit_name(occupant))
+			_log("拿起 %s：点空格子放下，或再点它一次取回。", [_unit_name(occupant)])
 		_rebuild_deploy_pieces()
 		_refresh_deploy_ui()
 		return
@@ -610,7 +612,7 @@ func _on_deploy_cell(cell: Vector2i) -> void:
 	var uid := _deploy_selected
 	_deploy_assign[uid] = cell
 	_deploy_selected = ""
-	_log("%s → (%d, %d)。" % [_unit_name(uid), cell.x, cell.y])
+	_log("%s → (%d, %d)。", [_unit_name(uid), cell.x, cell.y])
 	_fx.play("click")
 	_auto_pick_next()
 	_rebuild_deploy_pieces()
@@ -624,7 +626,7 @@ func _on_bench_unit(unit_id: String) -> void:
 	_fx.play("select")
 	if _deploy_assign.has(unit_id):
 		_deploy_assign.erase(unit_id)
-		_log("%s 已取回。" % _unit_name(unit_id))
+		_log("%s 已取回。", [_unit_name(unit_id)])
 	_rebuild_deploy_pieces()
 	_deploy_selected = unit_id
 	_refresh_deploy_ui()
@@ -763,8 +765,8 @@ func _refresh_deploy_ui() -> void:
 	if _hud_label != null:
 		var who := ""
 		if _game_mode == "hotseat":
-			who = "玩家 %d · " % (_deploy_seat + 1)
-		_hud_label.text = I18n.t("布阵 · %s%s · 已放置 %d/%d") % [who, _race_name(_current_deploy_race()), _deploy_assign.size(), total]
+			who = I18n.t("玩家 %d · ") % (_deploy_seat + 1)
+		_set_hud_title(I18n.t("布阵 · %s%s · 已放置 %d/%d") % [who, _race_name(_current_deploy_race()), _deploy_assign.size(), total])
 	_hint_label.visible = true       # 从标题返回后曾被隐藏，这里必须设回
 	_ap_row.visible = false          # 布阵期没有行动点
 	_quick_toggle.visible = false   # 快速模式入口暂时隐藏（顶中央与「开始战斗」按钮重叠，待重排后再开放）
@@ -779,11 +781,11 @@ func _refresh_deploy_ui() -> void:
 	_skill_panel.visible = false
 	_bench_panel.visible = true
 	if _deploy_selected != "":
-		_hint_label.text = I18n.t("「%s」待落位：点一个亮的格子。") % _unit_name(_deploy_selected)
+		_set_hint("「%s」待落位：点一个亮的格子。", [_unit_name(_deploy_selected)])
 	elif _custom_deploy:
-		_hint_label.text = I18n.t("点下方单位 → 点亮的格子落位。")
+		_set_hint("点下方单位 → 点亮的格子落位。")
 	else:
-		_hint_label.text = I18n.t("已用默认布局摆好：点「开始战斗」，或点「自定义部署」重摆。")
+		_set_hint("已用默认布局摆好：点「开始战斗」，或点「自定义部署」重摆。")
 	_refresh_accent()
 	_refresh_unit_card()
 
@@ -808,7 +810,7 @@ func _on_quick_mode_toggled(on: bool) -> void:
 	_rebuild_deploy_pieces()
 	_auto_pick_next()
 	_refresh_deploy_ui()
-	_log("快速模式已%s：本局摆 %d 个单位。" % ["开启" if on else "关闭", keep])
+	_log(("快速模式已开启：本局摆 %d 个单位。" if on else "快速模式已关闭：本局摆 %d 个单位。"), [keep])
 
 
 ## 「自定义部署」：清空默认布局，进入手动摆位（复用现有板凳 + 落位流程）。
@@ -840,7 +842,7 @@ func _refresh_battle_ui() -> void:
 	_refresh_sel_card()
 	_refresh_accent()
 	_refresh_hud()
-	_hint_label.text = I18n.t("点单位行动 · 空格 结束回合 · Backspace 撤销 · Esc 菜单 · 右键平移 · 滚轮缩放 · Q/E 旋转")
+	_set_hint("点单位行动 · 空格 结束回合 · Backspace 撤销 · Esc 菜单 · 右键平移 · 滚轮缩放 · Q/E 旋转")
 
 
 # ---------------------------------------------------------------- 棋盘
@@ -1056,14 +1058,14 @@ func _build_landscape_guard() -> void:
 	icon.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(icon)
 	_landscape_label = Label.new()
-	_landscape_label.text = "横屏穿越时空裂隙，启动！"
+	_register_i18n_text(_landscape_label, "横屏穿越时空裂隙，启动！")
 	_landscape_label.add_theme_font_size_override("font_size", 44)
 	_landscape_label.add_theme_color_override("font_color", Color(1.0, 0.82, 0.30))
 	_landscape_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(_landscape_label)
 	# 第一次点击任意位置会触发全屏横屏（见 _input），这里只做竖屏提示，不再放按钮
 	var hint := Label.new()
-	hint.text = "点屏幕任意位置进入横屏全屏"
+	_register_i18n_text(hint, "点屏幕任意位置进入横屏全屏")
 	hint.add_theme_font_size_override("font_size", 16)
 	hint.add_theme_color_override("font_color", Color(0.62, 0.70, 0.78))
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -1097,13 +1099,13 @@ func _build_wechat_guard() -> void:
 	icon.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(icon)
 	var title := Label.new()
-	title.text = "请在浏览器中打开"
+	_register_i18n_text(title, "请在浏览器中打开")
 	title.add_theme_font_size_override("font_size", 34)
 	title.add_theme_color_override("font_color", Color(0.96, 0.98, 0.99))
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(title)
 	var body := Label.new()
-	body.text = "微信内置浏览器无法横屏游玩\n点右上角「···」→ 选择「在浏览器打开」"
+	_register_i18n_text(body, "微信内置浏览器无法横屏游玩\n点右上角「···」→ 选择「在浏览器打开」")
 	body.add_theme_font_size_override("font_size", 18)
 	body.add_theme_color_override("font_color", Color(0.80, 0.86, 0.92))
 	body.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -1255,7 +1257,7 @@ func _build_ui() -> void:
 	_ap_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hud_v.add_child(_ap_row)
 	var ap_lbl := Label.new()
-	ap_lbl.text = "行动点"
+	_register_i18n_text(ap_lbl, "行动点")
 	ap_lbl.add_theme_font_size_override("font_size", 13)
 	ap_lbl.add_theme_color_override("font_color", TITLE_TEXT_DIM)
 	ap_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -1281,7 +1283,7 @@ func _build_ui() -> void:
 	log_head.add_theme_constant_override("separation", 6)
 	log_v.add_child(log_head)
 	var log_title := Label.new()
-	log_title.text = "战斗日志"
+	_register_i18n_text(log_title, "战斗日志")
 	log_title.add_theme_font_size_override("font_size", 13)
 	log_title.add_theme_color_override("font_color", Color(0.86, 0.90, 0.94))
 	log_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -1441,7 +1443,8 @@ func _build_ui() -> void:
 	var _fullscreen_btn := _make_ghost_button("")
 	_fullscreen_btn.icon = load("res://assets/ui/icon_fullscreen.png")
 	_fullscreen_btn.expand_icon = false
-	_fullscreen_btn.tooltip_text = "全屏切换"
+	_fullscreen_btn.tooltip_text = I18n.t("全屏切换")
+	_fullscreen_btn.set_meta("i18n_tip", "全屏切换")
 	_fullscreen_btn.set_anchors_preset(Control.PRESET_TOP_RIGHT)
 	_fullscreen_btn.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	_fullscreen_btn.offset_left = -176.0
@@ -1595,7 +1598,7 @@ func _build_ui() -> void:
 
 	# ── 布阵期：快速模式开关（顶部居中，只在 PHASE_DEPLOY 显示）
 	_quick_toggle = CheckButton.new()
-	_quick_toggle.text = "快速模式：只摆 4 个单位（6 选 4）"
+	_register_i18n_text(_quick_toggle, "快速模式：只摆 4 个单位（6 选 4）")
 	_quick_toggle.focus_mode = Control.FOCUS_NONE
 	_quick_toggle.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	_quick_toggle.set_anchors_preset(Control.PRESET_CENTER_TOP)
@@ -1649,7 +1652,7 @@ func _build_ui() -> void:
 	_card_race.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	card_head_h.add_child(_card_race)
 	_card_boss = Label.new()
-	_card_boss.text = "主 将"
+	_register_i18n_text(_card_boss, "主 将")
 	_card_boss.add_theme_font_size_override("font_size", 13)
 	_card_boss.add_theme_color_override("font_color", TITLE_GOLD)
 	card_head_h.add_child(_card_boss)
@@ -1715,7 +1718,7 @@ func _build_ui() -> void:
 	set_v.add_child(UiKit.label("设 置", 22, TITLE_TEXT))
 	# 全屏显示放最上面并高亮（手机横屏是首要操作）
 	_fullscreen_toggle = CheckButton.new()
-	_fullscreen_toggle.text = "全屏显示"
+	_register_i18n_text(_fullscreen_toggle, "全屏显示")
 	_fullscreen_toggle.focus_mode = Control.FOCUS_NONE
 	_fullscreen_toggle.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	_fullscreen_toggle.add_theme_font_size_override("font_size", 18)
@@ -1849,26 +1852,7 @@ func _lang_label() -> String:
 
 func _on_lang_toggle() -> void:
 	I18n.toggle_lang()
-	# 战斗界面即时刷新
-	if _menu_btn != null:
-		_menu_btn.text = I18n.t("菜单")
-	if _lang_btn != null:
-		_lang_btn.text = _lang_label()
-	# 布阵界面刷新（标题/按钮/提示/单位列表）
-	if _phase == PHASE_DEPLOY:
-		_refresh_deploy_ui()
-		_refresh_bench()
-	# 战斗期常驻按钮刷新（Esc 菜单/设置面板是开关面板，重开时用当前语言重建即可）
-	if _turn_button != null:
-		_turn_button.text = I18n.t("结束回合")
-	if _undo_button != null:
-		_undo_button.text = I18n.t("⎌ 撤销")
-	if _save_button != null:
-		_save_button.text = I18n.t("保存游戏")
-	if _to_title_button != null:
-		_to_title_button.text = I18n.t("主菜单")
-	if _restart_button != null:
-		_restart_button.text = I18n.t("重开一局")
+	_apply_language()
 
 
 ## 一键切换全屏：桌面切 DisplayServer 全屏，Web 切浏览器全屏（requestFullscreen/exitFullscreen）。
@@ -2043,13 +2027,13 @@ func _manual_save() -> void:
 			n += 1
 		_save_slot = path
 	if _save_game(_save_slot):
-		_log("已保存游戏（回合 %d）。" % _game.state.turn_number)
-		_save_button.text = "已保存"
+		_log("已保存游戏（回合 %d）。", [_game.state.turn_number])
+		_register_i18n_text(_save_button, "已保存")
 		get_tree().create_timer(1.2).timeout.connect(func():
 			if is_instance_valid(_save_button):
-				_save_button.text = "保存游戏")
+				_register_i18n_text(_save_button, "保存游戏"))
 	else:
-		_log("保存失败：无法写入 %s。" % _save_slot)
+		_log("保存失败：无法写入 %s。", [_save_slot])
 		_save_slot = ""
 
 
@@ -2095,10 +2079,10 @@ func _save_title(m: Dictionary) -> String:
 			if rid != str(m["my_race"]):
 				enemy = rid
 				break
-	var mode := {"ai": "人机", "hotseat": "热座"}.get(str(m["mode"]), "对战") as String
+	var mode: String = I18n.t({"ai": "人机", "hotseat": "热座"}.get(str(m["mode"]), "对战") as String)
 	var when := Time.get_datetime_string_from_unix_time(int(m["saved_at"]) + int(Time.get_time_zone_from_system()["bias"]) * 60, true)
-	var head := "自动存档 · " if m["auto"] else ""
-	return "%s%s vs %s · %s · 第 %d 回合\n%s" % [head, _race_name(str(m["my_race"])), _race_name(enemy), mode, int(m["turn"]), when.substr(0, 16)]
+	var head: String = I18n.t("自动存档 · ") if m["auto"] else ""
+	return I18n.t("%s%s vs %s · %s · 第 %d 回合\n%s") % [head, _race_name(str(m["my_race"])), _race_name(enemy), mode, int(m["turn"]), when.substr(0, 16)]
 
 
 ## 标题「载入游戏」：打开存档列表。没有任何存档时给出提示而不是静默无反应。
@@ -2132,7 +2116,7 @@ func _load_from_panel(path: String) -> void:
 
 func _delete_save(path: String) -> void:
 	_confirm_pending_path = path
-	_confirm_msg.text = "确定要删除这个存档吗？删除后无法恢复。"
+	_register_i18n_text(_confirm_msg, "确定要删除这个存档吗？删除后无法恢复。")
 	_confirm_panel.visible = true
 
 
@@ -2185,7 +2169,7 @@ func _load_game(path: String = SAVE_PATH) -> void:
 	_rebuild_pieces()
 	_refresh_battle_ui()
 	_fx.play_music("battle")
-	_log("已载入存档（种子 %06d）。" % _seed)
+	_log("已载入存档（种子 %06d）。", [_seed])
 
 
 ## 是否为触屏设备。DisplayServer.is_touchscreen_available() 在 Web 端依赖 'ontouchstart'，
@@ -2349,9 +2333,122 @@ func _sb_card(accent: Color, bg_alpha: float = 0.92, border_alpha: float = 0.38,
 
 
 ## accent 实心主按钮（结束回合 / 开始战斗）：全屏最醒目的可点元素。
+## 左上角状态标题可用宽度：卡片 360 − 左右内边距 14×2 − 余量 2 = 330。
+## 英文文案比中文长，宁可收字号也不让整列变宽（日志卡与状态卡等宽，一宽全宽）。
+const HUD_TITLE_MAX_W := 330.0
+const HUD_TITLE_SIZE := 20
+
+
+## 设置左上角状态标题：中文固定 20px；英文按实测像素宽逐级收字号（最小 12px）。
+func _set_hud_title(text: String) -> void:
+	_hud_label.text = text
+	var size := HUD_TITLE_SIZE
+	if I18n.is_en() and _ui_font != null:
+		while size > 12 and _ui_font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x > HUD_TITLE_MAX_W:
+			size -= 1
+	_hud_label.add_theme_font_size_override("font_size", size)
+
+
+# ---------------------------------------------------------------- i18n 文案登记
+## 界面上所有「会变的文字」都走这三条路：
+##   · 工厂函数（_make_*_button / UiKit.label）→ _register_i18n_text：源文在 EN 表就记 meta 并翻译
+##   · 带格式参数的动态文案（回合标题 / 提示栏目 / 结算统计）→ _tr(node, key, args)
+##   · 语言切换：_apply_language() 先按 meta 把整棵控件树重刷一遍，再重算状态相关文案
+## 新增界面文案时必须把它登记进 I18n.EN，否则切到英文会原样显示中文（test_i18n 会报出来）。
+
+var _hint_computed := false   ## 提示栏当前是不是「临时计算文案」（技能输入提示等），切语言时先重建
+
+
+## 登记一条静态文案：source 是中文源文；EN 表里没有的（数字、"×3"、已经翻过的英文）原样使用。
+func _register_i18n_text(node, source: String) -> void:
+	node.set("text", I18n.t(source))
+	if I18n.has_en(source):
+		node.set_meta("i18n_key", source)
+
+
+## 登记一条带格式参数的文案（参数随对局状态变；切语言时按同一组参数重算）。
+func _tr(node, key: String, args: Array = []) -> void:
+	node.set_meta("i18n_key", key)
+	if args.is_empty():
+		node.set("text", I18n.t(key))
+	else:
+		node.set_meta("i18n_args", args)
+		node.set("text", I18n.t(key) % args)
+
+
+## 把一棵子树里登记过的控件按当前语言重刷（语言切换入口）。
+func _apply_language_tree(n: Node = null) -> void:
+	if n == null:
+		n = self
+	if n.has_meta("i18n_tip"):
+		n.set("tooltip_text", I18n.t(str(n.get_meta("i18n_tip"))))
+	if n.has_meta("i18n_key"):
+		var k := str(n.get_meta("i18n_key"))
+		var args = n.get_meta("i18n_args", [])
+		if args is Array and not args.is_empty():
+			n.set("text", I18n.t(k) % args)
+		else:
+			n.set("text", I18n.t(k))
+	for c in n.get_children():
+		_apply_language_tree(c)
+
+
+## 设置底部提示栏（源文 + 参数）：切语言时按新语言重算同一条提示。
+func _set_hint(key: String, args: Array = []) -> void:
+	_hint_computed = false
+	if _hint_label == null:
+		return
+	_hint_label.set_meta("i18n_key", key)
+	if args.is_empty():
+		_hint_label.remove_meta("i18n_args")
+		_hint_label.text = I18n.t(key)
+	else:
+		_hint_label.set_meta("i18n_args", args)
+		_hint_label.text = I18n.t(key) % args
+
+
+## 设置底部提示栏（已经在别处算好的句子，如技能输入提示）：切语言时由 _select() 重建，不登记。
+func _set_hint_raw(text: String) -> void:
+	_hint_computed = true
+	if _hint_label == null:
+		return
+	_hint_label.remove_meta("i18n_key")
+	_hint_label.remove_meta("i18n_args")
+	_hint_label.text = text
+
+
+## 语言切换总入口：重刷整棵树 + 重算状态相关文案（HUD / 名签 / 技能栏 / 卡牌 / 日志 / 联机横幅）。
+func _apply_language() -> void:
+	_apply_language_tree(self)
+	if _lang_btn != null:
+		_lang_btn.text = _lang_label()
+	_apply_log_text()             # 日志双语存档：整段按新语言重渲染
+	_set_status_tip("", -1, Vector2.ZERO)
+	_hide_skill_tip()
+	if _tut_rule_panel != null and _tut_rule_panel.visible:
+		pass                      # 教程说明面板是当前动作的说明：下一次触发时按新语言重建
+	if _phase == PHASE_DEPLOY:
+		_refresh_deploy_ui()
+	elif _phase == PHASE_BATTLE and _game != null:
+		if _pending_skill != "" or _pending_distribute or _pending_input != "":
+			_cancel_pending()     # 技能输入中途切语言：取消待输入，回到选中态（提示与高亮重建）
+		elif _selected >= 0:
+			_select(_selected)
+		else:
+			_clear_skill_buttons()
+			_refresh_hud()
+			_refresh_sel_card()
+	_refresh_unit_card()
+	_net_update_banner()
+	if _net_status != null and _net_status_key != "":
+		_net_set_status(_net_status_key, _net_status_args)
+	if _result_layer != null and _result_layer.visible:
+		_show_result()           # 结算画面整块按新语言重算
+
+
 func _make_accent_button(text: String) -> Button:
 	var b := Button.new()
-	b.text = text
+	_register_i18n_text(b, text)
 	_style_accent_button(b)
 	return b
 
@@ -2395,7 +2492,7 @@ func _style_accent_button(b: Button) -> void:
 ## 小图标按钮（日志展开 ▼ / 折叠 ▲）：紧凑方形，悬停阵营色高亮。
 func _make_icon_button(text: String) -> Button:
 	var b := Button.new()
-	b.text = text
+	_register_i18n_text(b, text)
 	b.focus_mode = Control.FOCUS_NONE
 	b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	b.custom_minimum_size = Vector2(44, 30)    # 宽度拉到 44：日志 ▼▲ 是常点的按钮，高度再大会把日志卡撑高、重新压住棋盘
@@ -2419,7 +2516,7 @@ func _make_icon_button(text: String) -> Button:
 ## 次级「幽灵」按钮（重开 / 返回标题 / 玩法说明 / 取消）：透明底 + 细描边 + 小字。
 func _make_ghost_button(text: String) -> Button:
 	var b := Button.new()
-	b.text = text
+	_register_i18n_text(b, text)
 	_style_ghost_button(b)
 	_ghost_buttons.append(b)
 	return b
@@ -2459,7 +2556,7 @@ func _style_ghost_button(b: Button) -> void:
 ## primary=false 用于「取消」这类次要按钮（灰描边、稍暗字）。
 func _make_amount_button(text: String, primary: bool = true) -> Button:
 	var b := Button.new()
-	b.text = text
+	_register_i18n_text(b, text)
 	b.focus_mode = Control.FOCUS_NONE
 	b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	b.custom_minimum_size = Vector2(64, 44)
@@ -2718,8 +2815,8 @@ func _set_status_tip(key: String, unit_db_id: int, at: Vector2) -> void:
 		return
 	_tip_key = key
 	var info: Array = STATUS_INFO[key]
-	_tip_title.text = str(info[0])
-	_tip_desc.text = str(info[1])
+	_tr(_tip_title, str(info[0]))
+	_tr(_tip_desc, str(info[1]))
 	# 还原状态浮窗的默认排版（技能浮窗改了亮色 / 小字号，这里复位）
 	_tip_desc.add_theme_color_override("font_color", TITLE_TEXT_DIM)
 	_tip_desc.add_theme_font_size_override("font_size", 13)
@@ -2729,9 +2826,11 @@ func _set_status_tip(key: String, unit_db_id: int, at: Vector2) -> void:
 	if _game != null and unit_db_id >= 0 and _game.state.units.has(unit_db_id):
 		var dur: int = int(_game.state.units[unit_db_id].statuses.get(key, 0))
 		if dur < 0:
-			turns_text = "持续：直到被消除"
+			turns_text = I18n.t("持续：直到被消除")
 		elif dur > 0:
-			turns_text = "剩余 %d 回合" % dur
+			turns_text = I18n.t("剩余 %d 回合") % dur
+	_tip_turns.remove_meta("i18n_key")
+	_tip_turns.remove_meta("i18n_args")
 	_tip_turns.text = turns_text
 	_tip_turns.visible = turns_text != ""
 	_tip_panel.visible = true
@@ -2893,10 +2992,10 @@ func _net_show_lobby() -> void:
 	_net_my_name = ""
 	if _net_panel == null:
 		_build_net_panel()
-	_net_status.text = ""
+	_net_set_status("")
 	_net_code_input.text = ""
 	if _net_match_btn != null:
-		_net_match_btn.text = "快速匹配"
+		_register_i18n_text(_net_match_btn, "快速匹配")
 	_net_panel.visible = true
 	if _net_banner != null:
 		_net_banner.visible = false
@@ -2929,7 +3028,7 @@ func _build_net_panel() -> void:
 	# ── 昵称输入（placeholder 已说明用途，不再另加「昵称」标题）
 	_net_name_input = LineEdit.new()
 	_net_name_input.custom_minimum_size = Vector2(0, 52)
-	_net_name_input.placeholder_text = "输入昵称（限英文字母）" if OS.has_feature("web") else "输入昵称（会作为房间名）"
+	_net_name_input.placeholder_text = I18n.t("输入昵称（限英文字母）") if OS.has_feature("web") else I18n.t("输入昵称（会作为房间名）")
 	_net_name_input.max_length = 20
 	_style_line_edit(_net_name_input)
 	_bind_native_input(_net_name_input)
@@ -2962,7 +3061,7 @@ func _build_net_panel() -> void:
 	_net_code_input = LineEdit.new()
 	_net_code_input.custom_minimum_size = Vector2(0, 52)
 	_net_code_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_net_code_input.placeholder_text = "6 位数字房间码"
+	_net_code_input.placeholder_text = I18n.t("6 位数字房间码")
 	_net_code_input.max_length = 6
 	_style_line_edit(_net_code_input)
 	_bind_native_input(_net_code_input)
@@ -3015,6 +3114,18 @@ func _build_net_panel() -> void:
 	v.add_child(back_btn)
 
 
+## 大厅状态提示：登记源文 + 参数，语言切换时按新语言重算同一句。
+func _net_set_status(key: String, args: Array = []) -> void:
+	_net_status_key = key
+	_net_status_args = args
+	if _net_status == null:
+		return
+	if key == "":
+		_net_status.text = ""
+		return
+	_net_status.text = I18n.t(key) if args.is_empty() else (I18n.t(key) % args)
+
+
 ## 取大厅输入的昵称（空则返回兜底名）。记住本次非空昵称，重连时复用（输入框可能已销毁/清空）。
 func _net_nickname() -> String:
 	if _net_name_input != null:
@@ -3022,16 +3133,16 @@ func _net_nickname() -> String:
 		if t != "":
 			_net_my_name = t
 	if _net_my_name == "":
-		_net_my_name = "玩家" + str(_net_my_seat + 1)
+		_net_my_name = I18n.t("玩家") + str(_net_my_seat + 1)
 	return _net_my_name
 
 
 ## 创建房间：连服务器 → send_create(昵称作房间名)。
 func _net_create_room() -> void:
 	if _net_name_input != null and _net_name_input.text.strip_edges() == "":
-		_net_status.text = "请先输入昵称（会作为房间名）。"
+		_net_set_status("请先输入昵称（会作为房间名）。")
 		return
-	_net_status.text = "正在连接服务器…"
+	_net_set_status("正在连接服务器…")
 	if _net != null:
 		_net.close()   # 关闭大厅 list 用的旧连接，避免泄漏
 	_net = _make_net_client()
@@ -3045,10 +3156,10 @@ func _net_join_room(code: String = "") -> void:
 	if code == "":
 		code = _net_code_input.text.strip_edges()
 	if code.length() != 6 or not code.is_valid_int():
-		_net_status.text = "请输入 6 位数字房间码。"
+		_net_set_status("请输入 6 位数字房间码。")
 		return
 	_net_room_code = code
-	_net_status.text = "正在连接服务器…"
+	_net_set_status("正在连接服务器…")
 	if _net != null:
 		_net.close()   # 关闭大厅 list 用的旧连接，避免泄漏
 	_net = _make_net_client()
@@ -3072,7 +3183,7 @@ func _net_ensure_lobby_connected() -> NetClient:
 ## 刷新公开房间列表：连服务器（若未连）→ send_list。
 func _net_refresh_rooms() -> void:
 	_net = _net_ensure_lobby_connected()
-	_net_status.text = "正在刷新房间列表…"
+	_net_set_status("正在刷新房间列表…")
 	_net.send_list()
 
 
@@ -3083,9 +3194,9 @@ func _on_net_rooms(rooms: Array) -> void:
 		c.queue_free()
 	if rooms.is_empty():
 		_net_room_list.add_child(_make_label("暂无公开房间，点「创建房间」开一局。", 13, TITLE_TEXT_DIM, false))
-		_net_status.text = "暂无公开房间。"
+		_net_set_status("暂无公开房间。")
 	else:
-		_net_status.text = "共 %d 个公开房间，点「加入」进入。" % rooms.size()
+		_net_set_status("共 %d 个公开房间，点「加入」进入。", [rooms.size()])
 		for room in rooms:
 			_net_add_room_row(room)
 
@@ -3095,17 +3206,17 @@ func _net_add_room_row(room: Dictionary) -> void:
 	var code := str(room.get("code", ""))
 	var name := str(room.get("name", code))
 	var wait := int(room.get("waiting_for", 0))
-	var wait_txt := "刚刚"
+	var wait_txt := I18n.t("刚刚")
 	if wait >= 60:
-		wait_txt = "%d 分钟" % (wait / 60)
+		wait_txt = I18n.t("%d 分钟") % (wait / 60)
 	elif wait > 0:
-		wait_txt = "%d 秒" % wait
+		wait_txt = I18n.t("%d 秒") % wait
 
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 8)
 	_net_room_list.add_child(row)
 
-	var name_label := _make_label("%s · 房间 %s" % [name, code], 14, TITLE_TEXT, false)
+	var name_label := _make_label(I18n.t("%s · 房间 %s") % [name, code], 14, TITLE_TEXT, false)
 	name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(name_label)
 
@@ -3124,10 +3235,10 @@ func _net_match() -> void:
 		_net_match_cancel()
 		return
 	if _net_name_input != null and _net_name_input.text.strip_edges() == "":
-		_net_status.text = "请先输入昵称。"
+		_net_set_status("请先输入昵称。")
 		return
 	_net = _net_ensure_lobby_connected()
-	_net_status.text = "正在匹配…"
+	_net_set_status("正在匹配…")
 	_net.send_match(_net_nickname())
 
 
@@ -3137,29 +3248,29 @@ func _net_match_cancel() -> void:
 		_net.send_match_cancel()
 	_net_matching = false
 	if _net_match_btn != null:
-		_net_match_btn.text = "快速匹配"
-	_net_status.text = "已取消匹配。"
+		_register_i18n_text(_net_match_btn, "快速匹配")
+	_net_set_status("已取消匹配。")
 
 
 func _on_net_matching() -> void:
 	_net_matching = true
 	if _net_match_btn != null:
-		_net_match_btn.text = "取消匹配"
-	_net_status.text = "已进入匹配队列，正在寻找对手…"
+		_register_i18n_text(_net_match_btn, "取消匹配")
+	_net_set_status("已进入匹配队列，正在寻找对手…")
 
 
 func _on_net_match_cancelled() -> void:
 	_net_matching = false
 	if _net_match_btn != null:
-		_net_match_btn.text = "快速匹配"
-	_net_status.text = "已取消匹配。"
+		_register_i18n_text(_net_match_btn, "快速匹配")
+	_net_set_status("已取消匹配。")
 
 
 ## 匹配成功：记录房间/座位/种子/对手，进入部署（与 join 成功同路径）。
 func _on_net_matched(info: Dictionary) -> void:
 	_net_matching = false
 	if _net_match_btn != null:
-		_net_match_btn.text = "快速匹配"
+		_register_i18n_text(_net_match_btn, "快速匹配")
 	_net_room_code = str(info.get("room", ""))
 	_net_seed = int(info.get("seed", 0))
 	_net_my_seat = int(info.get("seat", 0))
@@ -3241,7 +3352,7 @@ func _net_replay_log(log: Array, notice: String = "已重连，对局恢复。")
 	]
 	var r: Dictionary = Game.start(_net_seed, sides, false)
 	if not r["ok"]:
-		_log("重连开局失败：%s" % r["error"])
+		_log("重连开局失败：%s", [r["error"]])
 		return
 	_game = r["game"]
 	_net_state = "battle"
@@ -3320,7 +3431,7 @@ func _on_net_peer_left(_id: int) -> void:
 	_net_peer_present = false
 	if _net_banner != null:
 		_net_banner.visible = true
-		_net_banner.text = "对方已离开，对局暂停。"
+		_net_banner.text = I18n.t("对方已离开，对局暂停。")
 
 
 func _on_net_peer_joined(_id: int) -> void:
@@ -3337,14 +3448,14 @@ func _on_net_error(reason: String) -> void:
 		_net_schedule_retry("重连失败：%s" % reason)
 		return
 	if _net_status != null:
-		_net_status.text = "连接失败：%s" % reason
+		_net_set_status("连接失败：%s", [reason])
 
 
 func _on_net_closed() -> void:
 	if _net_state == "" or _net_state == "room":
 		# 大厅 / 未联机：断线只提示，不自动重连
 		if _net_status != null:
-			_net_status.text = "连接已断开。"
+			_net_set_status("连接已断开。")
 		return
 	# 部署 / 战斗阶段：自动重连（重放 log 追回局面）
 	if _net_reconnecting:
@@ -3354,7 +3465,7 @@ func _on_net_closed() -> void:
 	_net_retry_count = 0
 	if _net_banner != null:
 		_net_banner.visible = true
-		_net_banner.text = "连接断开，正在重连…"
+		_net_banner.text = I18n.t("连接断开，正在重连…")
 	_net_retry_connect()
 
 
@@ -3366,14 +3477,14 @@ func _net_schedule_retry(reason: String) -> void:
 		_net_reconnecting = false
 		if _net_banner != null:
 			_net_banner.visible = true
-			_net_banner.text = "%s。重连失败，请返回标题后重新加入。" % reason
+			_net_banner.text = I18n.t("%s。重连失败，请返回标题后重新加入。") % reason
 		return
 	_net_retry_pending = true
 	_net_retry_count += 1
 	var delay: float = NET_RETRY_BASE_DELAY * pow(2.0, _net_retry_count - 1)
 	if _net_banner != null:
 		_net_banner.visible = true
-		_net_banner.text = "%s，%d 秒后重试（第 %d/%d 次）…" % [reason, int(delay), _net_retry_count, NET_RETRY_MAX]
+		_net_banner.text = I18n.t("%s，%d 秒后重试（第 %d/%d 次）…") % [reason, int(delay), _net_retry_count, NET_RETRY_MAX]
 	await get_tree().create_timer(delay).timeout
 	_net_retry_pending = false
 	if not _net_reconnecting:
@@ -3412,7 +3523,7 @@ func _net_try_begin() -> void:
 	]
 	var r: Dictionary = Game.start(_net_seed, sides, false)
 	if not r["ok"]:
-		_log("开局失败：%s" % r["error"])
+		_log("开局失败：%s", [r["error"]])
 		return
 	_game = r["game"]
 	_net_state = "battle"
@@ -3423,7 +3534,7 @@ func _net_try_begin() -> void:
 	_refresh_battle_ui()
 	_fx.play_music("battle")
 	_log_history.clear()
-	_log("战斗开始（种子 %06d）。" % _net_seed)
+	_log("战斗开始（种子 %06d）。", [_net_seed])
 	_net_update_banner()
 
 
@@ -3487,21 +3598,21 @@ func _net_update_banner() -> void:
 	var peer_ready := _net_deploys[1 - _net_my_seat] != null
 	var msg := ""
 	if _net_room_name != "":
-		msg = "房间 %s（%s）· " % [_net_room_code, _net_room_name]
+		msg = I18n.t("房间 %s（%s）· ") % [_net_room_code, _net_room_name]
 	else:
-		msg = "房间 %s · " % _net_room_code
+		msg = I18n.t("房间 %s · ") % _net_room_code
 	if _net_state == "battle":
-		msg += "对局中"
+		msg += I18n.t("对局中")
 	elif not _net_peer_present:
-		msg += "等待匹配中…"
+		msg += I18n.t("等待匹配中…")
 	elif me_ready and not peer_ready:
-		msg += "等待对方准备…"
+		msg += I18n.t("等待对方准备…")
 	elif peer_ready and not me_ready:
-		msg += "对方已准备好，请你部署并点「准备好了」"
+		msg += I18n.t("对方已准备好，请你部署并点「准备好了」")
 	elif not me_ready:
-		msg += "请部署，点「准备好了」提交"
+		msg += I18n.t("请部署，点「准备好了」提交")
 	else:
-		msg += "双方已准备"
+		msg += I18n.t("双方已准备")
 	_net_banner.text = msg
 
 
@@ -3570,7 +3681,7 @@ func _tut_start_battle() -> void:
 	_clear_pieces()
 	_rebuild_pieces()
 	_refresh_battle_ui()
-	_log("战斗开始（教程 · 种子 %06d）。" % _seed)
+	_log("战斗开始（教程 · 种子 %06d）。", [_seed])
 
 
 ## 第一关胜利 → 第二关：相同布局，解锁技能，重开对局。
@@ -3701,8 +3812,8 @@ func _tut_explain(action_type: String) -> void:
 func _show_tut_rule(action_type: String) -> void:
 	if _tut_rule_panel == null:
 		return
-	_tut_rule_title.text = str(TUT_RULES[action_type]["title"])
-	_tut_rule_text.text = str(TUT_RULES[action_type]["text"])
+	_tr(_tut_rule_title, str(TUT_RULES[action_type]["title"]))
+	_tr(_tut_rule_text, str(TUT_RULES[action_type]["text"]))
 	_tut_rule_panel.visible = true
 	# 单位卡牌也停在画面右侧（垂直居中），与说明浮窗重叠 → 浮窗优先，临时收起卡牌
 	if _card_panel != null:
@@ -3864,7 +3975,7 @@ func _on_quit() -> void:
 	if _game != null and not _game.state.game_over:
 		_save_game()
 	if OS.has_feature("web"):
-		OS.alert("Web 版请直接关闭浏览器标签页", "退出游戏")
+		OS.alert(I18n.t("Web 版请直接关闭浏览器标签页"), I18n.t("退出游戏"))
 	else:
 		get_tree().quit()
 
@@ -3879,8 +3990,8 @@ func _player_display_name(seat: int) -> String:
 	if _game_mode == "online":
 		if seat == _net_my_seat:
 			return _net_nickname()
-		return _net_room_name if _net_room_name != "" else "对手"
-	return "玩家%d" % (seat + 1)
+		return _net_room_name if _net_room_name != "" else I18n.t("对手")
+	return I18n.t("玩家%d") % (seat + 1)
 
 
 func _refresh_hud() -> void:
@@ -3893,7 +4004,7 @@ func _refresh_hud() -> void:
 	else:
 		var cur: int = int(h["current_player"])
 		var name: String = _player_display_name(cur)
-		_hud_label.text = "【%s】的回合 · 第 %d 回合" % [name, int(h["turn"])]
+		_set_hud_title(I18n.t("【%s】的回合 · 第 %d 回合") % [name, int(h["turn"])])
 		var mine: bool = (cur == _log_viewer())
 		_hud_label.add_theme_color_override("font_color", Color(0.45, 0.70, 1.0) if mine else Color(1.0, 0.50, 0.45))
 	# 联机：不是自己的回合时「结束回合」必须禁用（否则可点但 _submit 静默返回，像是卡住）
@@ -3918,15 +4029,58 @@ func _log_viewer() -> int:
 	return 0
 
 
-func _log(msg: String) -> void:
+func _log(key: String, args: Array = []) -> void:
 	if _log_label == null:
 		return
-	_log_history.append(msg)
+	_log_push([_fmt_lang(key, args, "zh"), _fmt_lang(key, args, "en")])
+
+
+## 中英两版都算好的日志（旁白 events / 带已翻译参数的句子）。
+func _log_bi(zh: String, en: String) -> void:
+	if _log_label == null:
+		return
+	_log_push([zh, en])
+
+
+## 占位符文案：参数本身也是可翻译文案时，中文参数与英文参数分开给。
+func _log_args_bi(key: String, zh_args: Array, en_args: Array) -> void:
+	_log_bi(_fmt_lang(key, zh_args, "zh"), _fmt_lang(key, en_args, "en"))
+
+
+## 源文 key 按指定语言格式化（中文原样、英文查表；查不到就用源文）。
+func _fmt_lang(key: String, args: Array, lang: String) -> String:
+	var t: String = I18n.t_lang(key, lang)
+	return t if args.is_empty() else (t % args)
+
+
+## 旁白事件 → 双语日志（同一组 events 各描述一次，语言切换时历史记录也跟着切）。
+func _log_events(events: Array) -> void:
+	var names := _names
+	var owners := _names_owner
+	var viewer := _log_viewer()
+	_log_bi(Narrator.describe(events, names, owners, viewer, "zh"),
+		Narrator.describe(events, names, owners, viewer, "en"))
+
+
+func _log_push(entry: Array) -> void:
+	_log_history.append(entry)
 	while _log_history.size() > LOG_HISTORY_MAX:
 		_log_history.pop_front()
-	_log_label.text = "\n".join(_log_history)
-	# 滚动到底部（最新日志）。文本刚改完，布局还没重排，此刻的 max_value 是旧的——
-	# 折叠只有两行高时最后一行会被切成半截，所以延迟到布局之后再滚。
+	_apply_log_text()
+
+
+## 按当前语言重渲染整段日志（滚动到底部：文本改完布局还没重排，延迟到下一帧）。
+func _apply_log_text() -> void:
+	if _log_label == null:
+		return
+	var en := I18n.is_en()
+	var lines: Array = []
+	for e in _log_history:
+		if e is Array and (e as Array).size() >= 2:
+			lines.append(str(e[1]) if en else str(e[0]))
+		else:
+			lines.append(str(e))
+	_log_label.text = "\n".join(lines)
 	call_deferred("_scroll_log_to_end")
 
 
@@ -3945,7 +4099,7 @@ func _rebuild_pieces() -> void:
 	if _game == null:
 		return
 	for p in ViewModel.pieces(_game):
-		_names[p["id"]] = str(p["name"])
+		_names[p["id"]] = str(UnitData.get_unit(str(p["unit_id"])).get("name", p["name"]))
 		_names_owner[p["id"]] = int(p["owner"])
 		_pieces[p["id"]] = _make_piece(p)
 
@@ -3971,7 +4125,7 @@ func _sync_pieces() -> void:
 	var alive := {}
 	for p in ViewModel.pieces(_game):
 		alive[p["id"]] = true
-		_names[p["id"]] = str(p["name"])
+		_names[p["id"]] = str(UnitData.get_unit(str(p["unit_id"])).get("name", p["name"]))
 		_names_owner[p["id"]] = int(p["owner"])
 		var node: Node3D = _pieces.get(p["id"])
 		if node == null:
@@ -4875,9 +5029,9 @@ func _select(unit_id: int) -> void:
 	# 选中信息写底部提示栏，不写动作记录——否则「造成 3 点伤害」会被立刻覆盖。
 	# 数值细节交给名签（名字 / 血条 / 充能），这里只讲「接下来点哪」。
 	if not (_tut_active and _tut_stage < 2) and not _selection_cache.get("skills", []).is_empty():
-		_hint_label.text = I18n.t("绿格移动 · 红格攻击 · 或点下方技能（右键 / ESC 取消）")
+		_set_hint("绿格移动 · 红格攻击 · 或点下方技能（右键 / ESC 取消）")
 	else:
-		_hint_label.text = I18n.t("绿格移动 · 红格攻击（右键 / ESC 取消）")
+		_set_hint("绿格移动 · 红格攻击（右键 / ESC 取消）")
 
 
 ## 选中光环：套在选中棋子脚下的细环，随棋子移动，轻微脉动。
@@ -4970,7 +5124,8 @@ func _make_skill_button(s: Dictionary, is_locked: bool) -> Button:
 	b.add_child(vb)
 	vb.add_child(_make_label(str(s["name"]), 15, Color(0.99, 1.0, 1.0), true))
 	var charge_cost: int = int(s["cost"])
-	vb.add_child(_make_label(("消耗 %d○" % charge_cost) if charge_cost > 0 else "不消耗 ○", 13, Color(0.82, 0.87, 0.93), false))
+	var cost_txt: String = I18n.t("消耗 %d○") % charge_cost if charge_cost > 0 else I18n.t("不消耗 ○")
+	vb.add_child(_make_label(cost_txt, 13, Color(0.82, 0.87, 0.93), false))
 	if is_locked:
 		b.disabled = true
 		b.modulate = Color(1.0, 1.0, 1.0, 0.7)
@@ -4993,7 +5148,7 @@ func _show_skill_tip(s: Dictionary, button: Control) -> void:
 	# 技能描述（主内容）用亮色，触发条件/操作行用更小字号 + 更暗，视觉分层
 	_tip_desc.add_theme_color_override("font_color", TITLE_TEXT)
 	_tip_desc.add_theme_font_size_override("font_size", 13)
-	var foot := "操作：%s" % str(s.get("how", ""))
+	var foot := I18n.t("操作：%s") % str(s.get("how", ""))
 	if s.has("reason"):
 		foot = "× %s" % str(s["reason"])
 	var ft: String = str(s.get("footer", ""))
@@ -5092,7 +5247,7 @@ func _on_skill_chosen(s: Dictionary) -> void:
 		for tid in s.get("targets", []):
 			if _game.state.units.has(tid):
 				_set_tile(_game.state.units[tid].position, _mat_attack)
-	_hint_label.text = _input_hint(input, str(s["name"]))
+	_set_hint_raw(_input_hint(input, str(s["name"])))
 	_hint_label.visible = true
 	if input == "amount":
 		_show_amount_buttons(s)
@@ -5105,15 +5260,15 @@ func _on_skill_chosen(s: Dictionary) -> void:
 
 func _input_hint(input: String, name: String) -> String:
 	match input:
-		"enemy": return "「%s」：点一个敌方单位" % name
-		"ally": return "「%s」：点一个己方单位" % name
-		"dest": return "「%s」：点一个落点格" % name
-		"dir": return "「%s」：点一个相邻格决定方向" % name
-		"dir2": return "「%s」：依次点两个相邻格" % name
-		"from_to": return "「%s」：先后点两个己方单位" % name
-		"amount": return "「%s」：选数量" % name
-		"positions": return "「%s」：选数量后点落点格" % name
-		"rapid": return "「%s」：点敌方单位分配骰数（剩余 %d 骰）" % [name, _rapid_remaining]
+		"enemy": return I18n.t("「%s」：点一个敌方单位") % name
+		"ally": return I18n.t("「%s」：点一个己方单位") % name
+		"dest": return I18n.t("「%s」：点一个落点格") % name
+		"dir": return I18n.t("「%s」：点一个相邻格决定方向") % name
+		"dir2": return I18n.t("「%s」：依次点两个相邻格") % name
+		"from_to": return I18n.t("「%s」：先后点两个己方单位") % name
+		"amount": return I18n.t("「%s」：选数量") % name
+		"positions": return I18n.t("「%s」：选数量后点落点格") % name
+		"rapid": return I18n.t("「%s」：点敌方单位分配骰数（剩余 %d 骰）") % [name, _rapid_remaining]
 	return ""
 
 
@@ -5146,7 +5301,7 @@ func _show_amount_buttons(s: Dictionary) -> void:
 func _start_positions(n: int) -> void:
 	_pending_amount = n
 	_pending_positions = []
-	_hint_label.text = "「%s」：点 %d 个相邻空位落点（右键/ESC 取消）" % [_skill_display_name(), n]
+	_set_hint("「%s」：点 %d 个相邻空位落点（右键/ESC 取消）", [_skill_display_name(), n])
 	_hint_label.visible = true
 	var u = _game.state.units[_selected]
 	for pos in _game.state.empty_neighbours(u.position):
@@ -5176,7 +5331,7 @@ func _show_surge_buttons() -> void:
 	var cancel := _make_amount_button("取消", false)
 	cancel.pressed.connect(_cancel_surge)
 	_skill_panel.add_child(cancel)
-	_hint_label.text = "「魔力激荡」：命中！消耗几个○追加伤害（+1 行动点）？"
+	_set_hint("「魔力激荡」：命中！消耗几个○追加伤害（+1 行动点）？")
 	_hint_label.visible = true
 
 
@@ -5265,23 +5420,23 @@ func _resolve_skill_input(cell: Vector2i) -> void:
 		"dir":
 			var d := _adjacent_dir(from_pos, cell)
 			if d == Vector2i.ZERO:
-				_hint_label.text = "「%s」需要一个相邻格作为方向（再点一次可取消）" % _skill_display_name()
+				_set_hint("「%s」需要一个相邻格作为方向（再点一次可取消）", [_skill_display_name()])
 				return
 			_do_skill({"dir": [d.x, d.y]})
 			return
 		"dir2":
 			var d2 := _adjacent_dir(from_pos, cell)
 			if d2 == Vector2i.ZERO:
-				_hint_label.text = "「%s」需要相邻格作为方向（再点一次可取消）" % _skill_display_name()
+				_set_hint("「%s」需要相邻格作为方向（再点一次可取消）", [_skill_display_name()])
 				return
 			if _pending_dir1 == Vector2i.ZERO:
 				_pending_dir1 = d2
-				_hint_label.text = "已选第一个方向，再点另一个相邻格（不能同向）"
+				_set_hint("已选第一个方向，再点另一个相邻格（不能同向）")
 				_clear_highlights_preserve_select()
 				_set_tile(from_pos + d2, _mat_dir)
 				return
 			if d2 == _pending_dir1:
-				_hint_label.text = "两个方向必须不同，请点另一个相邻格"
+				_set_hint("两个方向必须不同，请点另一个相邻格")
 				return
 			_do_skill({"dir1": [_pending_dir1.x, _pending_dir1.y], "dir2": [d2.x, d2.y]})
 			return
@@ -5289,7 +5444,7 @@ func _resolve_skill_input(cell: Vector2i) -> void:
 			if uid >= 0 and _game.state.units[uid].owner == _game.state.current_player:
 				if _pending_from < 0:
 					_pending_from = uid
-					_hint_label.text = "再点第二个己方单位（充能转移的接收方）"
+					_set_hint("再点第二个己方单位（充能转移的接收方）")
 				else:
 					_do_skill({"from": _pending_from, "to": uid, "amount": 1})
 			else:
@@ -5298,27 +5453,27 @@ func _resolve_skill_input(cell: Vector2i) -> void:
 		"positions":
 			var u = _game.state.units[_selected]
 			if HexGrid.distance(u.position, cell) != 1 or not HexGrid.is_in_radius(cell) or _piece_at(cell) >= 0:
-				_hint_label.text = "落点必须是相邻空位（右键/ESC 取消）"
+				_set_hint("落点必须是相邻空位（右键/ESC 取消）")
 				return
 			var key := [cell.x, cell.y]
 			if _pending_positions.has(key):
-				_hint_label.text = "这个落点已选过，换一个"
+				_set_hint("这个落点已选过，换一个")
 				return
 			_pending_positions.append(key)
 			_set_tile(cell, _mat_select)
 			if _pending_positions.size() >= _pending_amount:
 				_do_skill({"amount": _pending_amount, "positions": _pending_positions})
 			else:
-				_hint_label.text = "已选 %d/%d 个落点" % [_pending_positions.size(), _pending_amount]
+				_set_hint("已选 %d/%d 个落点", [_pending_positions.size(), _pending_amount])
 			return
 
 
 ## 当前待输入技能的中文名，给提示语用。
 func _skill_display_name() -> String:
 	if _pending_skill == ViewModel.PACK_ID:
-		return "协同攻击"
+		return I18n.t("协同攻击")
 	var meta: Dictionary = Skills.skill_meta(_pending_skill)
-	return str(meta.get("name", _pending_skill))
+	return I18n.t(str(meta.get("name", _pending_skill)))
 
 
 ## 协同攻击：把所有打得到该目标的狼编成一组，一次攻击动作（共 1 AP，每只 +1 攻击）。
@@ -5326,7 +5481,7 @@ func _skill_display_name() -> String:
 func _do_pack_attack(target_id: int) -> void:
 	var ids: Array = _game.pack_attack_options().get(target_id, [])
 	if ids.size() < 2:
-		_hint_label.text = I18n.t("「协同攻击」要点一个至少 2 只狼打得到的敌人（红格）· 右键 / ESC 取消")
+		_set_hint("「协同攻击」要点一个至少 2 只狼打得到的敌人（红格）· 右键 / ESC 取消")
 		return
 	_pending_skill = ""
 	_pending_input = ""
@@ -5342,11 +5497,11 @@ func _do_rapid_target(target_id: int) -> void:
 		return
 	var t = _game.state.units[target_id]
 	if t.owner == _game.state.current_player:
-		_hint_label.text = "「速射」要点敌方单位 · 右键 / ESC 取消"
+		_set_hint("「速射」要点敌方单位 · 右键 / ESC 取消")
 		return
 	for item in _rapid_split:
 		if int(item["target"]) == target_id:
-			_hint_label.text = "这个目标已分配过，点另一个敌人"
+			_set_hint("这个目标已分配过，点另一个敌人")
 			return
 	_show_rapid_dice(target_id)
 
@@ -5362,7 +5517,7 @@ func _show_rapid_dice(target_id: int) -> void:
 	var cancel := _make_amount_button("取消", false)
 	cancel.pressed.connect(_cancel_pending)
 	_skill_panel.add_child(cancel)
-	_hint_label.text = "「速射」：给这个目标几颗骰？（剩余 %d）" % n
+	_set_hint("「速射」：给这个目标几颗骰？（剩余 %d）", [n])
 	_hint_label.visible = true
 
 
@@ -5395,7 +5550,7 @@ func _do_rapid_dice(target_id: int, n: int) -> void:
 				break
 		if not done:
 			_set_tile(t.position, _mat_attack)
-	_hint_label.text = "「速射」：剩余 %d 骰，点下一个敌方单位（右键 / ESC 取消）" % _rapid_remaining
+	_set_hint("「速射」：剩余 %d 骰，点下一个敌方单位（右键 / ESC 取消）", [_rapid_remaining])
 
 
 func _do_skill(args: Dictionary) -> void:
@@ -5427,7 +5582,7 @@ func _submit(partial: Dictionary) -> void:
 		var probe: Game = Game.from_snapshot(_game.snapshot())
 		var chk: Dictionary = probe.apply(action)
 		if not chk["ok"]:
-			_log("× %s" % _error_text(chk["error"]))
+			_log_args_bi("× %s", [_error_text(str(chk["error"]), "zh")], [_error_text(str(chk["error"]), "en")])
 			_fx.play("error")
 			_select(_selected)
 			return
@@ -5469,35 +5624,41 @@ func _apply_action_local(action: Dictionary) -> bool:
 	var undo_log: Array = _log_history.duplicate()
 	var r: Dictionary = _game.apply(action)
 	if not r["ok"]:
-		_log("× %s" % _error_text(r["error"]))
+		_log_args_bi("× %s", [_error_text(str(r["error"]), "zh")], [_error_text(str(r["error"]), "en")])
 		_fx.play("error")
 		_select(_selected)   # 刷新一次高亮（比如 AP 用完）
 		return false
 	_undo_stack.append({"snapshot": undo_snap, "log": undo_log})
-	_log(Narrator.describe(r["events"], _names, _names_owner, _log_viewer()))
+	_log_events(r["events"])
 	_play_events(r["events"])
 	_after_action()
 	_tut_explain(str(action.get("type", "")))   # 教程：首次执行某类操作时弹出右侧规则说明
 	return true
 
 
-func _error_text(code: String) -> String:
-	match code:
-		"seq_out_of_order": return "动作序号错位"
-		"not_action_phase": return "现在不是行动阶段"
-		"not_your_turn": return "还没轮到你"
-		"no_action_points": return "行动点已用完"
-		"already_moved": return "这个单位本回合已经移动过"
-		"already_attacked": return "这个单位本回合已经攻击过"
-		"already_used_skill": return "这个单位本回合已经用过技能"
-		"unreachable": return "那个格子走不到"
-		"invalid_target": return "目标不合法"
-		"invalid_skill": return "这个单位没有该技能"
-		"cannot_use_skill": return "充能不足或状态不允许"
-		"skill_failed": return "技能未生效（目标或条件不满足）"
-		"bad_args": return "参数不合法"
-		"unit_stunned": return "该单位被晕眩"
-		_: return code
+const ERROR_TEXT := {
+	"seq_out_of_order": "动作序号错位",
+	"not_action_phase": "现在不是行动阶段",
+	"not_your_turn": "还没轮到你",
+	"no_action_points": "行动点已用完",
+	"already_moved": "这个单位本回合已经移动过",
+	"already_attacked": "这个单位本回合已经攻击过",
+	"already_used_skill": "这个单位本回合已经用过技能",
+	"unreachable": "那个格子走不到",
+	"invalid_target": "目标不合法",
+	"invalid_skill": "这个单位没有该技能",
+	"cannot_use_skill": "充能不足或状态不允许",
+	"skill_failed": "技能未生效（目标或条件不满足）",
+	"bad_args": "参数不合法",
+	"unit_stunned": "该单位被晕眩",
+}
+
+
+## 动作层错误码 → 人话。lang 缺省跟随界面语言；日志双语存档时显式传 "zh"/"en"。
+func _error_text(code: String, lang: String = "") -> String:
+	if not ERROR_TEXT.has(code):
+		return code
+	return I18n.t_lang(str(ERROR_TEXT[code]), lang if lang != "" else I18n.lang)
 
 
 ## 技能 → 音效家族（按效果类型分类，详见 docs/audio-vfx-plan.md）。
@@ -5593,7 +5754,7 @@ func _play_events(events: Array) -> void:
 						_stats["damage"][st.units[attacker].owner] += amt
 				elif amt == 0:
 					_fx.play("miss")
-					_fx.float_text(self, rest, "未命中", Color(0.75, 0.80, 0.86), _ui_font, k)
+					_fx.float_text(self, rest, I18n.t("未命中"), Color(0.75, 0.80, 0.86), _ui_font, k)
 			"charged":
 				_fx.play("charge")
 				var cnode: Node3D = _pieces.get(int(ev["unit"]))
@@ -5779,7 +5940,7 @@ func _show_block_buttons(uid: int) -> void:
 		b.add_theme_font_size_override("font_size", 14)
 		b.pressed.connect(_do_block.bind(n))
 		_skill_panel.add_child(b)
-	_hint_label.text = "「魔力法球」：受到 %d 点伤害，消耗几个○抵消？" % damage
+	_set_hint("「魔力法球」：受到 %d 点伤害，消耗几个○抵消？", [damage])
 	_hint_label.visible = true
 
 
@@ -5819,7 +5980,7 @@ func _ai_auto_surge() -> void:
 ## 女王之怒：技能栏末尾加「分配○」按钮。
 func _add_distribute_button() -> void:
 	var b := Button.new()
-	b.text = "分配○"
+	_register_i18n_text(b, "分配○")
 	b.custom_minimum_size = Vector2(128, 52)
 	_style_skill_button(b)
 	b.pressed.connect(_start_distribute)
@@ -5830,7 +5991,7 @@ func _add_distribute_button() -> void:
 func _start_distribute() -> void:
 	_pending_distribute = true
 	_pending_distribute_target = -1
-	_hint_label.text = "「女王之怒」：点一个 3 格内己方单位分配○（右键/ESC 取消）"
+	_set_hint("「女王之怒」：点一个 3 格内己方单位分配○（右键/ESC 取消）")
 	_hint_label.visible = true
 	_clear_highlights_preserve_select()
 	var u = _game.state.units[_selected]
@@ -5867,7 +6028,7 @@ func _show_distribute_amount() -> void:
 	cancel.add_theme_font_size_override("font_size", 14)
 	cancel.pressed.connect(_cancel_distribute)
 	_skill_panel.add_child(cancel)
-	_hint_label.text = "选分配几个○给目标"
+	_set_hint("选分配几个○给目标")
 	_hint_label.visible = true
 
 
@@ -5897,8 +6058,7 @@ func _on_undo() -> void:
 	var frame: Dictionary = _undo_stack.pop_back()
 	_game = Game.from_snapshot(frame["snapshot"])
 	_log_history = (frame["log"] as Array).duplicate()
-	if _log_label != null:
-		_log_label.text = "\n".join(_log_history)
+	_apply_log_text()
 	# 重置选中与输入状态
 	_reset_input_state()
 	_clear_highlights()
@@ -5979,7 +6139,7 @@ func _run_ai_turn() -> void:
 					"seq": _game.state.next_seq, "player": AI_PLAYER}
 				var sr: Dictionary = _game.apply(sa)
 				if sr["ok"]:
-					_log(Narrator.describe(sr["events"], _names, _names_owner, _log_viewer()))
+					_log_events(sr["events"])
 					_play_events(sr["events"])
 				else:
 					var sk := {"type": "skip_surge", "actor": uid, "seq": _game.state.next_seq, "player": AI_PLAYER}
@@ -6001,14 +6161,14 @@ func _run_ai_turn() -> void:
 		var r: Dictionary = _game.apply(a)
 		if not r["ok"]:
 			# AI 与动作层口径不一致是缺陷，不重试，直接把回合交还
-			_log("AI 动作被拒：%s" % _error_text(str(r["error"])))
+			_log_args_bi("AI 动作被拒：%s", [_error_text(str(r["error"]), "zh")], [_error_text(str(r["error"]), "en")])
 			# 兜底：改发 end_turn，否则 current_player 仍是 AI，对局永久卡死
 			var fb: Dictionary = {"type": "end_turn", "seq": _game.state.next_seq, "player": AI_PLAYER}
 			var fr: Dictionary = _game.apply(fb)
 			if fr["ok"]:
 				_play_events(fr["events"])
 			break
-		_log(Narrator.describe(r["events"], _names, _names_owner, _log_viewer()))
+		_log_events(r["events"])
 		_play_events(r["events"])
 		_after_action()
 		var done: bool = str(a["type"]) == "end_turn" or _game.state.game_over
@@ -6185,35 +6345,35 @@ func _show_result() -> void:
 	_style_accent_button_all_result()
 	_result_title.remove_theme_color_override("font_color")   # 跨局不残留上一局的胜负配色
 	if winner < 0:
-		_result_title.text = "平局"
-		_result_sub.text = "双方主将同时倒下"
+		_tr(_result_title, "平局")
+		_tr(_result_sub, "双方主将同时倒下")
 	elif st.surrendered >= 0:
 		# 投降导致的对局结束：投降方看「你已投降」，对手看「对方已投降」
 		var i_surrendered: bool = (st.surrendered == _net_my_seat) if _game_mode == "online" else (st.surrendered == 0)
-		_result_title.text = "你已投降" if i_surrendered else "对方已投降"
+		_tr(_result_title, "你已投降" if i_surrendered else "对方已投降")
 		_result_title.add_theme_color_override("font_color", Color(0.90, 0.42, 0.38) if i_surrendered else TITLE_GOLD)
 		_result_sub.text = ""
 	elif _game_mode == "online":
-		_result_title.text = "胜利" if human_win else "失败"
+		_tr(_result_title, "胜利" if human_win else "失败")
 		_result_title.add_theme_color_override("font_color", TITLE_GOLD if human_win else Color(0.90, 0.42, 0.38))
-		_result_sub.text = ""
+		_tr(_result_sub, "")
 	elif _ai_enabled:
-		_result_title.text = "胜利" if human_win else "失败"
+		_tr(_result_title, "胜利" if human_win else "失败")
 		_result_title.add_theme_color_override("font_color", TITLE_GOLD if human_win else Color(0.90, 0.42, 0.38))
 		var wr: String = _race_name(_my_race) if human_win else _race_name(_enemy_race())
-		_result_sub.text = "%s获胜 · 敌方主将已阵亡" % wr if human_win else "%s获胜 · 己方主将已阵亡" % wr
+		_tr(_result_sub, "%s获胜 · 敌方主将已阵亡" if human_win else "%s获胜 · 己方主将已阵亡", [wr])
 	else:
-		_result_title.text = "玩家 %d 获胜" % (winner + 1)
-		_result_sub.text = ""
+		_tr(_result_title, "玩家 %d 获胜", [winner + 1])
+		_tr(_result_sub, "")
 	var alive := [0, 0]
 	for id in st.units.keys():
 		var o: int = st.units[id].owner
 		if o >= 0 and o < 2:
 			alive[o] += 1
-	_result_stats.text = "共 %d 回合 · 种子 %06d\n己方  造成伤害 %d · 击杀 %d · 发动攻击 %d 次 · 存活 %d\n敌方  造成伤害 %d · 击杀 %d · 发动攻击 %d 次 · 存活 %d" % [
+	_tr(_result_stats, "共 %d 回合 · 种子 %06d\n己方  造成伤害 %d · 击杀 %d · 发动攻击 %d 次 · 存活 %d\n敌方  造成伤害 %d · 击杀 %d · 发动攻击 %d 次 · 存活 %d", [
 		st.turn_number, _seed,
 		_stats["damage"][0], _stats["kills"][0], _stats["attacks"][0], alive[0],
-		_stats["damage"][1], _stats["kills"][1], _stats["attacks"][1], alive[1]]
+		_stats["damage"][1], _stats["kills"][1], _stats["attacks"][1], alive[1]])
 	_result_layer.visible = true
 	_fx.stop_music(1.0)
 	_fx.play("win" if (human_win or winner < 0) else "lose")
@@ -6242,7 +6402,7 @@ func _update_odds(cell: Vector2i, screen_pos: Vector2) -> void:
 	if not _game.state.units.has(tid):
 		return
 	var odds: Dictionary = Narrator.attack_odds(_game.state.units[_selected], _game.state.units[tid])
-	_odds_label.text = "攻击 %s\n%s" % [str(_names.get(tid, "单位")), Narrator.odds_text(odds)]
+	_odds_label.text = I18n.t("攻击 %s\n%s") % [I18n.t(str(_names.get(tid, "单位"))), Narrator.odds_text(odds)]
 	_odds_panel.visible = true
 	var vp := get_viewport().get_visible_rect().size
 	_odds_panel.reset_size()

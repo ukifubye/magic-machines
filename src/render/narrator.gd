@@ -53,71 +53,77 @@ const COLOR_ENEMY := "#ff7b72"
 
 ## 单位显示名（带敌我配色）。names 是 unit_id(int)->名字 的快照（阵亡单位已不在 state 里，所以要提前存）；
 ## owners 是 unit_id(int)->owner；viewer 是观察者玩家（-1 = 不染色，纯文本）。
-static func _u(names: Dictionary, owners: Dictionary, viewer: int, id) -> String:
-	var name := str(names.get(int(id), "单位"))
+static func _u(names: Dictionary, owners: Dictionary, viewer: int, id, lang: String = "") -> String:
+	var name := I18n.t_lang(str(names.get(int(id), "单位")), _lang(lang))
 	if viewer < 0 or not owners.has(int(id)):
 		return name
 	var color: String = COLOR_ALLY if int(owners[int(id)]) == viewer else COLOR_ENEMY
 	return "[color=%s]%s[/color]" % [color, name]
 
 
-static func skill_name(skill_id: String) -> String:
-	return I18n.t(str(Skills.SKILLS.get(skill_id, {}).get("name", skill_id)))
+## lang 参数缺省（""）= 跟随当前界面语言；显式传 "zh"/"en" 用于双语文案日志。
+static func _lang(lang: String) -> String:
+	return lang if lang != "" else I18n.lang
+
+
+static func skill_name(skill_id: String, lang: String = "") -> String:
+	return I18n.t_lang(str(Skills.SKILLS.get(skill_id, {}).get("name", skill_id)), _lang(lang))
 
 
 ## events → 一句话（精简符号版）。每条事件一个短语，用「 · 」连接；没有可说的就返回「已执行」。
 ## 贯穿攻击的 dice 事件 hits = -1（每个目标各自算命中），不当作「-1 点伤害」。
 ## owners / viewer 用于敌我配色：我方蓝、对方红；传 viewer=-1 或空 owners 时退回纯文本（无头测试用）。
-static func describe(events: Array, names: Dictionary, owners: Dictionary = {}, viewer: int = -1) -> String:
+static func describe(events: Array, names: Dictionary, owners: Dictionary = {}, viewer: int = -1, lang: String = "") -> String:
+	var lang2: String = _lang(lang)
 	var parts: Array = []
 	var attacker := ""
 	for ev in events:
 		match str(ev["type"]):
 			"moved":
-				parts.append("%s →" % _u(names, owners, viewer, ev["actor"]))
+				parts.append("%s →" % _u(names, owners, viewer, ev["actor"], lang2))
 			"dice":
-				attacker = _u(names, owners, viewer, ev["unit"])
+				attacker = _u(names, owners, viewer, ev["unit"], lang2)
 				var faces: Array = ev.get("dice", [])
 				if faces.is_empty():
-					parts.append(I18n.t("%s 攻击") % attacker)
+					parts.append(I18n.t_lang("%s 攻击", lang2) % attacker)
 				elif ev.get("advantage", false):
 					var first: Array = ev.get("first", [])
 					var second: Array = ev.get("second", [])
 					var dropped: Array = second if first == faces else first
-					parts.append(I18n.t("%s 优势掷骰 %s（弃 %s）") % [attacker, dice_bbcode(faces), dice_bbcode(dropped)])
+					parts.append(I18n.t_lang("%s 优势掷骰 %s（弃 %s）", lang2) % [attacker, dice_bbcode(faces), dice_bbcode(dropped)])
 				else:
-					parts.append("%s 掷 %s" % [attacker, dice_bbcode(faces)])
+					parts.append(I18n.t_lang("%s 掷 %s", lang2) % [attacker, dice_bbcode(faces)])
 			"damaged":
 				var amt := int(ev["amount"])   # 原始命中数
 				var actual := int(ev.get("actual", amt))
 				var reduced := int(ev.get("reduced", 0))
 				var aura := int(ev.get("aura", 0))
-				var tname: String = _u(names, owners, viewer, ev["target"])
+				var tname: String = _u(names, owners, viewer, ev["target"], lang2)
 				if amt == 0:
 					parts.append("%s Miss" % tname)
 				elif reduced > 0:
 					# 有减伤时说明白：攻击伤害 N、抵消（或光环抵消）M、实际扣血 K
-					var reduce_label: String = I18n.t("光环抵消%d") % aura if aura > 0 else I18n.t("抵消%d") % reduced
+					var reduce_label: String = I18n.t_lang("光环抵消%d", lang2) % aura if aura > 0 else I18n.t_lang("抵消%d", lang2) % reduced
 					if actual > 0:
-						parts.append(I18n.t("%s 攻击伤害%d，%s，生命♥-%d") % [tname, amt, reduce_label, actual])
+						parts.append(I18n.t_lang("%s 攻击伤害%d，%s，生命♥-%d", lang2) % [tname, amt, reduce_label, actual])
 					else:
-						parts.append(I18n.t("%s 攻击伤害%d，%s，生命不变") % [tname, amt, reduce_label])
+						parts.append(I18n.t_lang("%s 攻击伤害%d，%s，生命不变", lang2) % [tname, amt, reduce_label])
 				else:
 					parts.append("%s ♥-%d" % [tname, actual])
 			"charged":
-				parts.append("%s ○+%d" % [_u(names, owners, viewer, ev["unit"]), int(ev["amount"])])
+				parts.append("%s ○+%d" % [_u(names, owners, viewer, ev["unit"], lang2), int(ev["amount"])])
 			"pushed":
-				parts.append("%s ←" % _u(names, owners, viewer, ev["unit"]))
+				parts.append("%s ←" % _u(names, owners, viewer, ev["unit"], lang2))
 			"skill":
-				parts.append("%s 【%s】" % [_u(names, owners, viewer, ev["unit"]), skill_name(str(ev["skill"]))])
+				parts.append("%s 【%s】" % [_u(names, owners, viewer, ev["unit"], lang2), skill_name(str(ev["skill"]), lang2)])
 			"died":
-				parts.append("%s ×" % _u(names, owners, viewer, ev["target"]))
+				parts.append("%s ×" % _u(names, owners, viewer, ev["target"], lang2))
 			"turn_end":
-				parts.append("【回合结束】")
+				parts.append(I18n.t_lang("【回合结束】", lang2))
 			"game_over":
 				var w := int(ev.get("winner", -1))
-				parts.append(I18n.t("对局结束，玩家 %d 胜") % (w + 1) if w >= 0 else I18n.t("对局结束"))
-	return "  ·  ".join(parts) if not parts.is_empty() else I18n.t("已执行")
+				parts.append(I18n.t_lang("对局结束，玩家 %d 胜", lang2) % (w + 1) if w >= 0 else I18n.t_lang("对局结束", lang2))
+	return "  ·  ".join(parts) if not parts.is_empty() else I18n.t_lang("已执行", lang2)
 
 
 ## 攻击的命中概率（按骰面表口径）：
