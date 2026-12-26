@@ -4049,6 +4049,51 @@ const UNIT_MODELS := {
 	"druid": "res://assets/units/druid.glb",
 	"dark_elf_paladin": "res://assets/units/dark_elf_paladin.glb",
 	"wolf_spirit": "res://assets/units/wolf_spirit.glb",
+	# —— 扩展单位（assets/dlc/ 私有子模块，Web 基础版导出排除）——
+	# 龙族扩展
+	"scavenger_wyrm": "res://assets/dlc/models/dragon_ext/scavenger_wyrm.glb",
+	"fearless_brute_dragon": "res://assets/dlc/models/dragon_ext/fearless_brute_dragon.glb",
+	"chrono_dragon": "res://assets/dlc/models/dragon_ext/chrono_dragon.glb",
+	# 精灵扩展
+	"elf_bard": "res://assets/dlc/models/elf_ext/elf_bard.glb",
+	"necromancer": "res://assets/dlc/models/elf_ext/necromancer.glb",
+	"xenohunter": "res://assets/dlc/models/elf_ext/xenohunter.glb",
+	# 矮人族
+	"dwarf_king": "res://assets/dlc/models/dwarf/dwarf_king.glb",
+	"flame_mage": "res://assets/dlc/models/dwarf/flame_mage.glb",
+	"dwarf_musketeer": "res://assets/dlc/models/dwarf/dwarf_musketeer.glb",
+	"dwarf_tank": "res://assets/dlc/models/dwarf/dwarf_tank.glb",
+	"dwarf_berserker": "res://assets/dlc/models/dwarf/dwarf_berserker.glb",
+	"dwarf_artisan": "res://assets/dlc/models/dwarf/dwarf_artisan.glb",
+	"ornithopter": "res://assets/dlc/models/dwarf/ornithopter.glb",
+	"dwarf_monk": "res://assets/dlc/models/dwarf/dwarf_monk.glb",
+	"dwarf_mech": "res://assets/dlc/models/dwarf/dwarf_mech.glb",
+	"dwarf_medic": "res://assets/dlc/models/dwarf/dwarf_medic.glb",
+	"dwarf_scholar": "res://assets/dlc/models/dwarf/dwarf_scholar.glb",
+	# 虫族
+	"zerg_queen": "res://assets/dlc/models/zerg/zerg_queen.glb",
+	"giant_tarantula": "res://assets/dlc/models/zerg/giant_tarantula.glb",
+	"soldier_ant": "res://assets/dlc/models/zerg/soldier_ant.glb",
+	"mud_fly": "res://assets/dlc/models/zerg/mud_fly.glb",
+	"venom_spitter": "res://assets/dlc/models/zerg/venom_spitter.glb",
+	"mutant_beast": "res://assets/dlc/models/zerg/mutant_beast.glb",
+	"slime": "res://assets/dlc/models/zerg/slime.glb",
+	"brood_nest": "res://assets/dlc/models/zerg/brood_nest.glb",
+	"shield_beetle": "res://assets/dlc/models/zerg/shield_beetle.glb",
+	"red_dragonfly": "res://assets/dlc/models/zerg/red_dragonfly.glb",
+	"berserk_ant": "res://assets/dlc/models/zerg/berserk_ant.glb",
+	# 兽人族
+	"orc_chieftain": "res://assets/dlc/models/orc/orc_chieftain.glb",
+	"griffin": "res://assets/dlc/models/orc/griffin.glb",
+	"orc_war_wagon": "res://assets/dlc/models/orc/orc_war_wagon.glb",
+	"orc_weaver": "res://assets/dlc/models/orc/orc_weaver.glb",
+	"orc_beastmaster": "res://assets/dlc/models/orc/orc_beastmaster.glb",
+	"orc_commander": "res://assets/dlc/models/orc/orc_commander.glb",
+	"orc_warrior": "res://assets/dlc/models/orc/orc_warrior.glb",
+	"orc_arbalest": "res://assets/dlc/models/orc/orc_arbalest.glb",
+	"orc_spellblade": "res://assets/dlc/models/orc/orc_spellblade.glb",
+	"orc_warlock": "res://assets/dlc/models/orc/orc_warlock.glb",
+	"orc_war_priest": "res://assets/dlc/models/orc/orc_war_priest.glb",
 }
 
 
