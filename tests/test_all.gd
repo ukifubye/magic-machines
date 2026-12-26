@@ -128,7 +128,7 @@ func _test_unit_data() -> void:
 
 	# 每族：1 主将 + 6 可部署 + 若干召唤物。
 	# 6 个扩展包单位已移出当前范围，"9 选 6" 退化为固定阵容。
-	_eq(UnitData.EXPANSION_UNITS.size(), 6, "应有 6 个扩展包单位")
+	_eq(UnitData.DLC_UNITS.size(), 6, "应有 6 个扩展包单位")
 	for race in [UnitData.RACE_DRAGON, UnitData.RACE_ELF]:
 		var deployable: Array = UnitData.deployable(race)
 		_eq(deployable.size(), 6, "%s 可部署单位应为6个" % race)
