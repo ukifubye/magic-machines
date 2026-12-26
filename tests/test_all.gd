@@ -116,10 +116,10 @@ func _test_hex_grid() -> void:
 func _test_unit_data() -> void:
 	_section = "units"
 
-	_eq(UnitData.UNITS.size(), 22, "全卡池应为22个单位")
+	_eq(UnitData.UNITS.size(), 55, "全卡池应为55个单位（基础22 + 扩展33）")
 
 	var bosses: Array = UnitData.bosses()
-	_eq(bosses.size(), 2, "应有2个主将")
+	_eq(bosses.size(), 5, "应有5个主将")
 	var all_black := true
 	for id in bosses:
 		if UnitData.UNITS[id]["color"] != UnitData.DieColor.BLACK:
@@ -127,20 +127,22 @@ func _test_unit_data() -> void:
 	_ok(all_black, "主将必须都是黑色")
 
 	# 每族：1 主将 + 6 可部署 + 若干召唤物。
-	# 6 个扩展包单位已移出当前范围，"9 选 6" 退化为固定阵容。
-	_eq(UnitData.DLC_UNITS.size(), 6, "应有 6 个扩展包单位")
-	for race in [UnitData.RACE_DRAGON, UnitData.RACE_ELF]:
+	# dlc=expansion 的「附加单位」不参与基础部署；dlc 种族基础单位可部署。
+	_eq(UnitData.DLC_UNITS.size(), 39, "应有 39 个单位带 dlc 归属")
+	for race in [UnitData.RACE_DRAGON, UnitData.RACE_ELF, UnitData.RACE_DWARF, UnitData.RACE_ZERG]:
 		var deployable: Array = UnitData.deployable(race)
 		_eq(deployable.size(), 6, "%s 可部署单位应为6个" % race)
 		var colors := {}
 		for id in deployable:
 			var c = UnitData.UNITS[id]["color"]
 			colors[c] = colors.get(c, 0) + 1
-			_ok(not UnitData.is_expansion(id), "%s 不该混入扩展包单位：%s" % [race, id])
+			_ok(UnitData.dlc_of(id) != "expansion", "%s 不该混入扩展附加单位：%s" % [race, id])
 		# 固定阵容必须自带红黄蓝绿四色（否则默认开局就非法）
 		for needed in [UnitData.DieColor.RED, UnitData.DieColor.YELLOW,
 				UnitData.DieColor.BLUE, UnitData.DieColor.GREEN]:
 			_ok(colors.has(needed), "%s 可部署单位含 %s" % [race, Deployment._color_name(needed)])
+	# 兽人族无「扩展」区分，11 - 主将 - 召唤(狮鹫) = 9 个可部署（9 选 6，由部署界面处理）
+	_eq(UnitData.deployable(UnitData.RACE_ORC).size(), 9, "orc 可部署单位应为9个")
 
 	# 具体数值抽查（以卡面为准）
 	var lord: Dictionary = UnitData.UNITS["mechanical_dragon_lord"]
