@@ -503,6 +503,7 @@ hover 水晶展开主菜单（新建/载入/设置/退出）：
 - 🏷️ dlc 标记（阶段 1）：把「扩展单位」从硬编码列表 `EXPANSION_UNITS` 泛化成 `DLC_UNITS` 映射（单位→dlc id，新增 `dlc_of(id)`，`is_expansion` 改读 dlc 字段）；`race_data.gd` 预注册 dwarf/zerg/orc 三个扩展种族（占位表现属性 + dlc 归属各自）；i18n 加 矮人族 Dwarves / 虫族 Zerg / 兽人族 Orcs。为付费解锁 + 跨端权益同步铺路（阶段 2 = Entitlements 接口）
 - 🔑 Entitlements 权益接口（阶段 2）+ 数据落地：新增 `src/core/entitlements.gd`（`owns_dlc`/`has_race`/`has_unit`，本地占位全解锁，发行期只改这一个文件接真后端权益表——退款收回、登录同步）；`docs/races-data.md` 记录 5 种族全量单位数据（属性/△特性/★技能/dlc 归属，从桌面 ppt `M & M v010.pptx` + `M & M DLC 兽人.pptx` 提取，阶段 2+ 做扩展内容直接导入）；虫族英文按用户要求改 Zerg
 - 🔒 开源架构（3.0）：扩展包内容拆到 private 子模块。新建 private 仓库 `magic-machines-dlc`（39 个 GLB + 立绘，商业资产）；public 仓库 `assets/dlc/` 变 git submodule 指向 private 仓库；Web 导出 preset 已排除 `assets/dlc/*`（基础版不打包 dlc）。`docs/phase3-plan.md` 记录阶段 3 规划（模型导入→单位数据→技能实现→AI 泛化→选择界面→测试导出）
+- 🗿 模型导入（3.1）：39 个扩展单位 GLB 入库。模型文件从中文名重命名为 unit_id（英文 snake_case，78 文件）；`main.gd` 的 `UNIT_MODELS` 扩展 39 个单位（龙扩展 3 + 精灵扩展 3 + 矮人 11 + 虫族 11 + 兽人 11），路径指向 `assets/dlc/models/<race>/`（私有子模块，Web 基础版排除）；验证 8/8 挂真模型非占位圆柱
 - 👁️ 隐匿优势可视化 + 卡面资源瘦身（A+C 方案）：`roll_attack` 用 out 参数暴露「掷两组」信息，`dice` 事件带 `advantage`/`first`/`second` 字段；战斗日志显示「优势掷骰 X（弃 Y）」（`narrator.describe`），命中率浮窗加「隐匿优势：掷两组取较好」（`attack_odds`）；删除 Slide25–47 卡面图（22 张 4.4MB）+ 2 张卡背（580KB）——右侧卡牌早已用 art 插画 + 动态文字（中英文共用），`UNIT_CARDS` 字典移除改 `UnitData.UNITS` 判断，`export_probe` / `assets.md` 同步更新
 ## 发布前待办（GameJam 提交清单）
 > 除 3D 建模外，从「能玩」到「可发布」还差这些（按优先级）。
