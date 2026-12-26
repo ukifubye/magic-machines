@@ -17,6 +17,9 @@ enum DieColor { WHITE, BLACK, RED, YELLOW, BLUE, GREEN }
 
 const RACE_DRAGON := "dragon"
 const RACE_ELF := "elf"
+const RACE_DWARF := "dwarf"
+const RACE_ZERG := "zerg"
+const RACE_ORC := "orc"
 
 const MOVE_GROUND := "ground"
 const MOVE_FLYING := "flying"
@@ -220,6 +223,210 @@ const UNITS := {
 		"move_type": MOVE_GROUND, "attack_type": ATTACK_MELEE,
 		"is_boss": false, "is_summon": false,
 	},
+
+	# ---------------------------------------------------------- 矮人族（dlc=dwarf）
+	"dwarf_king": {
+		"name": "矮人国王", "race": RACE_DWARF, "color": DieColor.BLACK,
+		"hp": 4, "move": 2, "attack": 3,
+		"move_type": MOVE_GROUND, "attack_type": ATTACK_MELEE,
+		"is_boss": true, "is_summon": false,
+	},
+	"dwarf_monk": {
+		"name": "矮人武僧", "race": RACE_DWARF, "color": DieColor.BLUE,
+		"hp": 4, "move": 2, "attack": 2,
+		"move_type": MOVE_GROUND, "attack_type": ATTACK_MELEE,
+		"is_boss": false, "is_summon": false,
+	},
+	"flame_mage": {
+		"name": "火焰术士", "race": RACE_DWARF, "color": DieColor.RED,
+		"hp": 3, "move": 1, "attack": 2,
+		"move_type": MOVE_GROUND, "attack_type": ATTACK_RANGED,
+		"is_boss": false, "is_summon": false,
+	},
+	"dwarf_musketeer": {
+		"name": "矮人火枪手", "race": RACE_DWARF, "color": DieColor.YELLOW,
+		"hp": 4, "move": 2, "attack": 2,
+		"move_type": MOVE_GROUND, "attack_type": ATTACK_RANGED,
+		"is_boss": false, "is_summon": false,
+	},
+	"dwarf_tank": {
+		"name": "矮人坦克", "race": RACE_DWARF, "color": DieColor.GREEN,
+		"hp": 4, "move": 2, "attack": 2,
+		"move_type": MOVE_GROUND, "attack_type": ATTACK_RANGED,
+		"is_boss": false, "is_summon": false,
+	},
+	"dwarf_berserker": {
+		"name": "矮人狂战士", "race": RACE_DWARF, "color": DieColor.RED,
+		"hp": 4, "move": 3, "attack": 3,
+		"move_type": MOVE_GROUND, "attack_type": ATTACK_MELEE,
+		"is_boss": false, "is_summon": false,
+	},
+	"dwarf_artisan": {
+		"name": "矮人工匠", "race": RACE_DWARF, "color": DieColor.YELLOW,
+		"hp": 3, "move": 2, "attack": 1,
+		"move_type": MOVE_GROUND, "attack_type": ATTACK_MELEE,
+		"is_boss": false, "is_summon": false,
+	},
+	"ornithopter": {
+		"name": "大型扑翼机", "race": RACE_DWARF, "color": DieColor.BLUE,
+		"hp": 3, "move": 3, "attack": 0,
+		"move_type": MOVE_FLYING, "attack_type": ATTACK_MELEE,
+		"is_boss": false, "is_summon": true,
+	},
+	"dwarf_mech": {
+		"name": "矮人战斗机甲", "race": RACE_DWARF, "color": DieColor.GREEN,
+		"hp": 4, "move": 2, "attack": 2,
+		"move_type": MOVE_GROUND, "attack_type": ATTACK_RANGED,
+		"is_boss": false, "is_summon": false,
+	},
+	"dwarf_medic": {
+		"name": "矮人医生", "race": RACE_DWARF, "color": DieColor.BLUE,
+		"hp": 3, "move": 2, "attack": 1,
+		"move_type": MOVE_GROUND, "attack_type": ATTACK_MELEE,
+		"is_boss": false, "is_summon": false,
+	},
+	"dwarf_scholar": {
+		"name": "矮人学者", "race": RACE_DWARF, "color": DieColor.RED,
+		"hp": 3, "move": 2, "attack": 2,
+		"move_type": MOVE_GROUND, "attack_type": ATTACK_RANGED,
+		"is_boss": false, "is_summon": false,
+	},
+
+	# ---------------------------------------------------------- 虫族（dlc=zerg）
+	"zerg_queen": {
+		"name": "虫族女王", "race": RACE_ZERG, "color": DieColor.BLACK,
+		"hp": 4, "move": 2, "attack": 4,
+		"move_type": MOVE_GROUND, "attack_type": ATTACK_MELEE,
+		"is_boss": true, "is_summon": false,
+	},
+	"giant_tarantula": {
+		"name": "巨型狼蛛", "race": RACE_ZERG, "color": DieColor.GREEN,
+		"hp": 4, "move": 2, "attack": 2,
+		"move_type": MOVE_GROUND, "attack_type": ATTACK_MELEE,
+		"is_boss": false, "is_summon": false,
+	},
+	"slime": {
+		"name": "史莱姆", "race": RACE_ZERG, "color": DieColor.BLUE,
+		"hp": 4, "move": 4, "attack": 4,
+		"move_type": MOVE_GROUND, "attack_type": ATTACK_MELEE,
+		"is_boss": false, "is_summon": false,
+	},
+	"soldier_ant": {
+		"name": "兵王蚁", "race": RACE_ZERG, "color": DieColor.RED,
+		"hp": 4, "move": 3, "attack": 3,
+		"move_type": MOVE_GROUND, "attack_type": ATTACK_MELEE,
+		"is_boss": false, "is_summon": false,
+	},
+	"venom_spitter": {
+		"name": "毒液怪", "race": RACE_ZERG, "color": DieColor.GREEN,
+		"hp": 3, "move": 2, "attack": 2,
+		"move_type": MOVE_GROUND, "attack_type": ATTACK_MELEE,
+		"is_boss": false, "is_summon": false,
+	},
+	"brood_nest": {
+		"name": "诞育之巢", "race": RACE_ZERG, "color": DieColor.YELLOW,
+		"hp": 6, "move": 0, "attack": 0,
+		"move_type": MOVE_GROUND, "attack_type": ATTACK_MELEE,
+		"is_boss": false, "is_summon": false,
+	},
+	"mud_fly": {
+		"name": "泥浆蝇", "race": RACE_ZERG, "color": DieColor.YELLOW,
+		"hp": 3, "move": 2, "attack": 2,
+		"move_type": MOVE_GROUND, "attack_type": ATTACK_RANGED,
+		"is_boss": false, "is_summon": false,
+	},
+	"mutant_beast": {
+		"name": "异变兽", "race": RACE_ZERG, "color": DieColor.RED,
+		"hp": 1, "move": 2, "attack": 1,
+		"move_type": MOVE_GROUND, "attack_type": ATTACK_MELEE,
+		"is_boss": false, "is_summon": true,
+	},
+	"shield_beetle": {
+		"name": "盾甲虫", "race": RACE_ZERG, "color": DieColor.BLUE,
+		"hp": 5, "move": 2, "attack": 3,
+		"move_type": MOVE_GROUND, "attack_type": ATTACK_MELEE,
+		"is_boss": false, "is_summon": false,
+	},
+	"red_dragonfly": {
+		"name": "红蜻蜓", "race": RACE_ZERG, "color": DieColor.RED,
+		"hp": 4, "move": 2, "attack": 2,
+		"move_type": MOVE_FLYING, "attack_type": ATTACK_MELEE,
+		"is_boss": false, "is_summon": false,
+	},
+	"berserk_ant": {
+		"name": "狂暴兵蚁", "race": RACE_ZERG, "color": DieColor.RED,
+		"hp": 4, "move": 2, "attack": 3,
+		"move_type": MOVE_GROUND, "attack_type": ATTACK_MELEE,
+		"is_boss": false, "is_summon": false,
+	},
+
+	# ---------------------------------------------------------- 兽人族（dlc=orc）
+	"orc_chieftain": {
+		"name": "兽人族长", "race": RACE_ORC, "color": DieColor.BLACK,
+		"hp": 5, "move": 2, "attack": 5,
+		"move_type": MOVE_GROUND, "attack_type": ATTACK_MELEE,
+		"is_boss": true, "is_summon": false,
+	},
+	"griffin": {
+		"name": "狮鹫", "race": RACE_ORC, "color": DieColor.YELLOW,
+		"hp": 6, "move": 3, "attack": 4,
+		"move_type": MOVE_FLYING, "attack_type": ATTACK_MELEE,
+		"is_boss": false, "is_summon": true,
+	},
+	"orc_war_wagon": {
+		"name": "兽人战车", "race": RACE_ORC, "color": DieColor.BLUE,
+		"hp": 4, "move": 3, "attack": 0,
+		"move_type": MOVE_GROUND, "attack_type": ATTACK_MELEE,
+		"is_boss": false, "is_summon": false,
+	},
+	"orc_weaver": {
+		"name": "兽人织法者", "race": RACE_ORC, "color": DieColor.BLUE,
+		"hp": 5, "move": 2, "attack": 3,
+		"move_type": MOVE_GROUND, "attack_type": ATTACK_RANGED,
+		"is_boss": false, "is_summon": false,
+	},
+	"orc_beastmaster": {
+		"name": "兽人驯兽师", "race": RACE_ORC, "color": DieColor.GREEN,
+		"hp": 5, "move": 2, "attack": 2,
+		"move_type": MOVE_GROUND, "attack_type": ATTACK_MELEE,
+		"is_boss": false, "is_summon": false,
+	},
+	"orc_commander": {
+		"name": "兽人指挥官", "race": RACE_ORC, "color": DieColor.RED,
+		"hp": 4, "move": 2, "attack": 4,
+		"move_type": MOVE_GROUND, "attack_type": ATTACK_MELEE,
+		"is_boss": false, "is_summon": false,
+	},
+	"orc_warrior": {
+		"name": "兽人战士", "race": RACE_ORC, "color": DieColor.RED,
+		"hp": 4, "move": 2, "attack": 4,
+		"move_type": MOVE_GROUND, "attack_type": ATTACK_MELEE,
+		"is_boss": false, "is_summon": false,
+	},
+	"orc_arbalest": {
+		"name": "兽人重弩手", "race": RACE_ORC, "color": DieColor.YELLOW,
+		"hp": 5, "move": 2, "attack": 4,
+		"move_type": MOVE_GROUND, "attack_type": ATTACK_RANGED,
+		"is_boss": false, "is_summon": false,
+	},
+	"orc_spellblade": {
+		"name": "兽人魔剑士", "race": RACE_ORC, "color": DieColor.GREEN,
+		"hp": 4, "move": 2, "attack": 4,
+		"move_type": MOVE_GROUND, "attack_type": ATTACK_MELEE,
+		"is_boss": false, "is_summon": false,
+	},
+	"orc_warlock": {
+		"name": "兽人契术师", "race": RACE_ORC, "color": DieColor.YELLOW,
+		"hp": 5, "move": 2, "attack": 3,
+		"move_type": MOVE_GROUND, "attack_type": ATTACK_MELEE,
+		"is_boss": false, "is_summon": false,
+	},
+	"orc_war_priest": {
+		"name": "兽人战争牧师", "race": RACE_ORC, "color": DieColor.BLUE,
+		"hp": 5, "move": 2, "attack": 3,
+		"move_type": MOVE_GROUND, "attack_type": ATTACK_MELEE,
+		"is_boss": false, "is_summon": false,
+	},
 }
 
 
@@ -253,12 +460,47 @@ static func bosses() -> Array:
 ## 由设计者确认（2026-12-09）：现阶段这 6 个单位暂不启用（基础版每族 6 个可部署单位已排满标准局）。
 ## 将来细分：龙族扩展 / 精灵扩展 / dwarf / zerg / orc 各自成 dlc。
 const DLC_UNITS := {
+	# —— 扩展包附加单位（dlc=expansion，龙/精灵/矮人/虫族各 3 个）——
 	"fearless_brute_dragon": "expansion",   # 无畏蛮龙
 	"chrono_dragon": "expansion",           # 超时空机龙
 	"scavenger_wyrm": "expansion",          # 拾荒小龙
 	"elf_bard": "expansion",                # 精灵吟游诗人
 	"necromancer": "expansion",             # 死灵法师
 	"xenohunter": "expansion",              # 异族追猎者
+	"dwarf_mech": "expansion",              # 矮人战斗机甲
+	"dwarf_medic": "expansion",             # 矮人医生
+	"dwarf_scholar": "expansion",           # 矮人学者
+	"shield_beetle": "expansion",           # 盾甲虫
+	"red_dragonfly": "expansion",           # 红蜻蜓
+	"berserk_ant": "expansion",             # 狂暴兵蚁
+	# —— dlc 种族基础单位（dlc=各自种族 id）——
+	"dwarf_king": "dwarf",
+	"dwarf_monk": "dwarf",
+	"flame_mage": "dwarf",
+	"dwarf_musketeer": "dwarf",
+	"dwarf_tank": "dwarf",
+	"dwarf_berserker": "dwarf",
+	"dwarf_artisan": "dwarf",
+	"ornithopter": "dwarf",
+	"zerg_queen": "zerg",
+	"giant_tarantula": "zerg",
+	"slime": "zerg",
+	"soldier_ant": "zerg",
+	"venom_spitter": "zerg",
+	"brood_nest": "zerg",
+	"mud_fly": "zerg",
+	"mutant_beast": "zerg",
+	"orc_chieftain": "orc",
+	"griffin": "orc",
+	"orc_war_wagon": "orc",
+	"orc_weaver": "orc",
+	"orc_beastmaster": "orc",
+	"orc_commander": "orc",
+	"orc_warrior": "orc",
+	"orc_arbalest": "orc",
+	"orc_spellblade": "orc",
+	"orc_warlock": "orc",
+	"orc_war_priest": "orc",
 }
 
 
@@ -271,13 +513,15 @@ static func is_expansion(id: String) -> bool:
 	return dlc_of(id) != ""
 
 
-## 可部署单位：非主将、非召唤物、且不是扩展包单位。
-## 每族恰好 6 个，正好凑满标准局。
+## 可部署单位：非主将、非召唤物、且不是「扩展包附加」单位（dlc=expansion）。
+## 基础种族（dragon/elf）与 dlc 种族（dwarf/zerg/orc）的基础单位各 6 个，正好凑满标准局。
 static func deployable(race: String) -> Array:
 	var out: Array = []
 	for id in UNITS:
 		var u: Dictionary = UNITS[id]
-		if u["race"] != race or u["is_boss"] or u["is_summon"] or is_expansion(id):
+		if u["race"] != race or u["is_boss"] or u["is_summon"]:
+			continue
+		if dlc_of(id) == "expansion":
 			continue
 		out.append(id)
 	return out
