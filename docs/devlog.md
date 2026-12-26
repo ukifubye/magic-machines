@@ -507,6 +507,8 @@ hover 水晶展开主菜单（新建/载入/设置/退出）：
 - 📋 单位数据导入（3.2）：33 个新单位写入 `UnitData`（矮人 11 + 虫族 11 + 兽人 11），属性/颜色/移动攻击类型/主将/召唤物标记；新增 `RACE_DWARF`/`RACE_ZERG`/`RACE_ORC` 常量；`DLC_UNITS` 扩展到 39 个（expansion 12 + dwarf 8 + zerg 8 + orc 11）；`deployable()` 改排除 `dlc=expansion`（dlc 种族基础单位可部署，兽人 9 可部署留待 3.5 的「9 选 6」）
 - 🚀 基础版重新发布：`build/web`（12-26 导出，含模拟卡牌 + i18n 审阅 + 卡面瘦身）打包 `web.tar.gz`（34.5MB，较 12-24 旧版省 1.6MB）覆盖 release `v1.0.0` asset
 - 👁️ 隐匿优势可视化 + 卡面资源瘦身（A+C 方案）：`roll_attack` 用 out 参数暴露「掷两组」信息，`dice` 事件带 `advantage`/`first`/`second` 字段；战斗日志显示「优势掷骰 X（弃 Y）」（`narrator.describe`），命中率浮窗加「隐匿优势：掷两组取较好」（`attack_odds`）；删除 Slide25–47 卡面图（22 张 4.4MB）+ 2 张卡背（580KB）——右侧卡牌早已用 art 插画 + 动态文字（中英文共用），`UNIT_CARDS` 字典移除改 `UnitData.UNITS` 判断，`export_probe` / `assets.md` 同步更新
+- 🩹 main 分支修复 + 四平台重新导出：发现 main 分支缺 `scenes/arena_backdrop.gd` + 3 张棋盘背景图（`a2270ee` 提交 main.gd 引用时遗漏，dev `69c2b0b` 才补）→ main.gd Parse Error；补回 8 个文件（main `01dc9f8d`）；从修复后 main 重新导出 macOS/Windows/Linux/Web 四平台到 `~/Desktop/itchio-上传/` + 覆盖 release `v1.0.0` web.tar.gz（含卡面瘦身，pck 28.2→25.5MB）
+- 🖼️ 卡牌回退到完整卡面图（用户反馈模拟卡牌排版糟）：从「模拟卡牌」动态排版回退到完整卡面图——恢复 `Slide25–47` 卡面图（22 张）+ 2 张卡背（从 `cc5004d~1`），`main.gd` 恢复 `UNIT_CARDS` 字典 + 显示卡面图（删 `_mock_*` 动态排版，`_card_img` 恢复 252×353 等比）；中英文版当前都显示中文卡面，卡牌英文翻译记入 `docs/todo.md`「待解决」；`assets/cards/art/` 16 张插画保留备用
 ## 发布前待办（GameJam 提交清单）
 > 除 3D 建模外，从「能玩」到「可发布」还差这些（按优先级）。
 **P0 上线门槛**
