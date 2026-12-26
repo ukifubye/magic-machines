@@ -10,6 +10,8 @@ run() { perl -e 'alarm shift; exec @ARGV' "$@"; }
 
 fail=0
 bad_pattern='SCRIPT ERROR|Parse Error|Failed to load script|AI 动作被拒'
+# 汇总行两种写法都要接住：「失败 3」「失败：3」和「2 通过 / 8 失败」「通过 2 / 失败 8」
+fail_summary_pattern='失败[:：]?[[:space:]]*[1-9]|[1-9][0-9]*[[:space:]]*失败'
 
 for f in tests/test_*.gd; do
   t=$(basename "$f" .gd)
@@ -17,7 +19,7 @@ for f in tests/test_*.gd; do
   summary=$(printf '%s\n' "$out" | grep -E "通过|失败" | tail -1)
   errs=$(printf '%s\n' "$out" | grep -E "$bad_pattern" | head -3)
   printf "%-22s %s\n" "$t" "${summary:-（没有汇总行）}"
-  if [ -z "$summary" ] || printf '%s' "$summary" | grep -qE "失败 [1-9]|失败：[1-9]" || [ -n "$errs" ]; then
+  if [ -z "$summary" ] || printf '%s' "$summary" | grep -qE "$fail_summary_pattern" || [ -n "$errs" ]; then
     fail=1
     [ -n "$errs" ] && printf '    %s\n' "$errs"
   fi
