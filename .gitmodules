@@ -1,0 +1,3 @@
+[submodule "assets/dlc"]
+	path = assets/dlc
+	url = https://github.com/ukifubye/magic-machines-dlc

@@ -21,3 +21,6 @@ art/design/
 art/concepts/
 !art/design/.gdignore
 !art/concepts/.gdignore
+
+# Godot 运行时的临时显示覆盖（截图测试产生）
+override.cfg
