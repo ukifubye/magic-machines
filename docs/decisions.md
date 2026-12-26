@@ -39,6 +39,7 @@
 - 基础版公开开源（`magic-machines`）。
 - 扩展/DLC 内容放私有仓库 `magic-machines-dlc` + `git submodule`。
 - Web 预设 `exclude_filter="assets/dlc/*"` 双保险。
+- 付费发行计划（售卖渠道/节奏/定价/跨端权益）见 `docs/monetization-plan.md`。
 
 ## 6. 命名 / 术语
 
