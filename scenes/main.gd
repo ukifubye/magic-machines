@@ -2125,7 +2125,10 @@ func _list_saves() -> Array:
 func _save_title(m: Dictionary) -> String:
 	var enemy: String = str(m["enemy"])
 	if enemy == "":
-		enemy = UnitData.RACE_ELF if str(m["my_race"]) == UnitData.RACE_DRAGON else UnitData.RACE_DRAGON
+		for rid in RaceData.all():
+			if rid != str(m["my_race"]):
+				enemy = rid
+				break
 	var mode := {"ai": "人机", "hotseat": "热座"}.get(str(m["mode"]), "对战") as String
 	var when := Time.get_datetime_string_from_unix_time(int(m["saved_at"]) + int(Time.get_time_zone_from_system()["bias"]) * 60, true)
 	var head := "自动存档 · " if m["auto"] else ""
@@ -2359,7 +2362,7 @@ func _poll_native_input() -> void:
 
 ## 当前阵营的强调色（龙族冷青 / 精灵暖金）。整套 HUD 的强调色只从这里取。
 func _accent() -> Color:
-	return TITLE_CYAN if _my_race == UnitData.RACE_DRAGON else TITLE_GOLD
+	return RaceData.theme(_my_race)
 
 
 ## 统一 HUD 卡片底座：深色半透明 + 1px 细边（带一点强调色）+ 8px 圆角 + 柔阴影。
@@ -2699,13 +2702,13 @@ func _refresh_unit_card() -> void:
 		_card_panel.visible = false
 		return
 	var data: Dictionary = UnitData.get_unit(uid)
-	var is_elf: bool = str(data.get("race", "")) == UnitData.RACE_ELF
-	var a: Color = TITLE_GOLD if is_elf else TITLE_CYAN
+	var race_id: String = str(data.get("race", ""))
+	var a: Color = RaceData.theme(race_id)
 	_card_panel.add_theme_stylebox_override("panel", _sb_card(a, 0.94, 0.5, 10.0))
 	# 模拟卡牌：裁出的干净插画 + 动态文字（全走 I18n，英文不受长度限制）
 	_card_img.texture = load("res://assets/cards/art/%s.png" % uid)
 	_mock_name.text = I18n.t(str(data.get("name", uid)))
-	_card_race.text = I18n.t("魔法精灵族") if is_elf else I18n.t("机械龙族")
+	_card_race.text = RaceData.name(race_id)
 	_card_race.add_theme_color_override("font_color", a)
 	_card_boss.visible = bool(data.get("is_boss", false))
 	# 属性行（❤👟⚔ 符号通用，不翻译）
@@ -3845,13 +3848,16 @@ func _show_title() -> void:
 func _enemy_race() -> String:
 	if _enemy_race_override != "":
 		return _enemy_race_override
-	return UnitData.RACE_ELF if _my_race == UnitData.RACE_DRAGON else UnitData.RACE_DRAGON
+	for rid in RaceData.all():
+		if rid != _my_race:
+			return str(rid)
+	return UnitData.RACE_ELF  # 兜底（RACES 表至少两个种族）
 
 
 ## 阵营显示名。布阵栏原先硬编码「机械龙族」，选精灵开局时文案是错的。
 func _race_name(race: String = "") -> String:
 	var r := race if race != "" else _my_race
-	return I18n.t("机械龙族") if r == UnitData.RACE_DRAGON else I18n.t("精灵族")
+	return RaceData.name(r)
 
 
 ## 本局随机种子。种子只影响骰子序列，不影响任何规则判定。
@@ -4093,8 +4099,8 @@ func _add_unit_base(root: Node3D, p: Dictionary) -> void:
 	if _game_mode == "hotseat":
 		body_mat = _mat_base_black if owner_id == 0 else _mat_base_white
 	else:
-		body_mat = _mat_base_black if race == UnitData.RACE_DRAGON else _mat_base_white
-	if race == UnitData.RACE_ELF:
+		body_mat = _mat_base_black if RaceData.base_mat(race) == "black" else _mat_base_white
+	if RaceData.base_shape(race) == "circle":
 		# 圆形底座（精灵）+ 外圈暖金细环
 		var rim := _make_cyl_base(0.74 if is_boss else 0.66, 0.056, y0 - 0.045, _mat_base_rim_gold)
 		rim.name = "Rim"
@@ -4263,10 +4269,11 @@ func _make_piece(p: Dictionary) -> Node3D:
 	else:
 		# 机械龙族模型放大（压迫感），精灵族保持原比例
 		var race := str(UnitData.get_unit(str(p.get("unit_id", ""))).get("race", UnitData.RACE_DRAGON))
-		if race == UnitData.RACE_DRAGON:
+		var mscale := RaceData.model_scale(race)
+		if mscale != 1.0:
 			var model := root.get_node_or_null("Model")
 			if model != null:
-				model.scale = Vector3.ONE * DRAGON_MODEL_SCALE
+				model.scale = Vector3.ONE * mscale
 	root.set_meta("model_path", model_path)   # 记录当前模型，_sync_pieces 据此判断是否要切换
 	_add_unit_base(root, p)
 	_apply_spent(root, bool(p.get("spent", false)))
@@ -4277,8 +4284,7 @@ func _make_piece(p: Dictionary) -> Node3D:
 	# 龙族模型放大后，信息牌高度同步抬高（×DRAGON_MODEL_SCALE），避免被模型头部挡住。
 	var plate_y := PLATE_Y_BOSS if p["is_boss"] else PLATE_Y
 	var plate_race := str(UnitData.get_unit(str(p.get("unit_id", ""))).get("race", UnitData.RACE_DRAGON))
-	if plate_race == UnitData.RACE_DRAGON:
-		plate_y *= DRAGON_MODEL_SCALE
+	plate_y *= RaceData.model_scale(plate_race)
 	var plate := Node3D.new()
 	plate.name = "Plate"
 	plate.position = Vector3(0.0, plate_y, 0.0)
