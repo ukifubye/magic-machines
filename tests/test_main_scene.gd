@@ -244,7 +244,7 @@ func _run() -> void:
 	_ok(not main._card_panel.visible, "布阵默认选中 → 不再常驻卡牌（仅悬停显示）")
 	main._set_hover_unit("vibranium_t_rex")
 	_ok(main._card_panel.visible and main._card_race.text == "机械龙族", "悬停龙族单位 → 卡面 + 机械龙族标签")
-	_ok(main._card_img.texture.resource_path.ends_with("vibranium_t_rex.png"), "卡面插画对应振金霸王龙（裁自 Slide 的干净插画）")
+	_ok(main._card_img.texture.resource_path.ends_with("Slide31.png"), "卡面图对应振金霸王龙（完整卡面 Slide31）")
 	main._set_hover_unit("elf_queen")
 	_ok(main._card_race.text == "魔法精灵族", "悬停精灵单位 → 标签改为魔法精灵族")
 	main._set_hover_unit("")
