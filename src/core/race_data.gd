@@ -31,6 +31,34 @@ const RACES := {
 		"model_scale": 1.0,
 		"dlc": "",
 	},
+	# —— 扩展种族（阶段 2 做单位数据；表现属性为占位，待设计确认后填）——
+	"dwarf": {
+		"name": "矮人族",
+		"theme": Color(0.85, 0.55, 0.30),   # 占位（陶土橙）
+		"base_shape": "hex",
+		"base_mat": "black",
+		"rim_mat": "cyan",
+		"model_scale": 0.9,
+		"dlc": "dwarf",
+	},
+	"zerg": {
+		"name": "虫族",
+		"theme": Color(0.55, 0.80, 0.35),   # 占位（毒绿）
+		"base_shape": "hex",
+		"base_mat": "black",
+		"rim_mat": "cyan",
+		"model_scale": 1.0,
+		"dlc": "zerg",
+	},
+	"orc": {
+		"name": "兽人族",
+		"theme": Color(0.80, 0.35, 0.30),   # 占位（兽血红）
+		"base_shape": "hex",
+		"base_mat": "black",
+		"rim_mat": "cyan",
+		"model_scale": 1.05,
+		"dlc": "orc",
+	},
 }
 
 

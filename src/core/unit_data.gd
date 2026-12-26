@@ -249,19 +249,26 @@ static func bosses() -> Array:
 
 ## 扩展包单位：卡池里有数据（卡面已提取），但**当前阶段不参与对局**。
 ## 移出范围后每族可部署单位正好 6 个，「9 选 6」退化为固定阵容。
-## 由设计者确认（2026-12-09）：现阶段不考虑这 6 个单位。
-const EXPANSION_UNITS := [
-	"fearless_brute_dragon",   # 无畏蛮龙
-	"chrono_dragon",           # 超时空机龙
-	"scavenger_wyrm",          # 拾荒小龙
-	"elf_bard",                # 精灵吟游诗人
-	"necromancer",             # 死灵法师
-	"xenohunter",              # 异族追猎者
-]
+## 扩展单位 → 归属 dlc 的映射（空串 = 基础免费内容）。
+## 由设计者确认（2026-12-09）：现阶段这 6 个单位暂不启用（基础版每族 6 个可部署单位已排满标准局）。
+## 将来细分：龙族扩展 / 精灵扩展 / dwarf / zerg / orc 各自成 dlc。
+const DLC_UNITS := {
+	"fearless_brute_dragon": "expansion",   # 无畏蛮龙
+	"chrono_dragon": "expansion",           # 超时空机龙
+	"scavenger_wyrm": "expansion",          # 拾荒小龙
+	"elf_bard": "expansion",                # 精灵吟游诗人
+	"necromancer": "expansion",             # 死灵法师
+	"xenohunter": "expansion",              # 异族追猎者
+}
+
+
+## 单位归属的 dlc id（空串 = 基础免费）。
+static func dlc_of(id: String) -> String:
+	return str(DLC_UNITS.get(id, ""))
 
 
 static func is_expansion(id: String) -> bool:
-	return EXPANSION_UNITS.has(id)
+	return dlc_of(id) != ""
 
 
 ## 可部署单位：非主将、非召唤物、且不是扩展包单位。
