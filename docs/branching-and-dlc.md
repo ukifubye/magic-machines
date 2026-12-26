@@ -11,7 +11,9 @@
 
 1. **扩展内容只在 `dev` 分支开发**，不要 merge 回 `main`（除非决定发布完整版）。
 2. `main` 的 Web 导出预设 `exclude_filter="assets/dlc/*"` —— 即使 dlc 资源误入 main，也**不会**打进网页版 `.pck`（双保险）。
-3. 基础版 bug 修复在 `main` 修，再 `cherry-pick` 到 `dev`（或用 `git rebase main`）。
+3. **影响基础版行为的改动**（bug 修复 / 体验回退 / 资源替换）先落 `main`，再同步到 `dev`
+   （`cherry-pick` 或 `git rebase main`）。「内容归属」判断优先于「在哪支顺手改」——
+   卡牌回退（体验回退）曾做在 `dev` 导致 `main` 长期停留在模拟卡牌，是反例。
 4. 切分支后若资源结构变化大（dev 加了 `assets/dlc/`），跑 `rm -rf .godot && godot --headless --path . --import` 干净重导。
 
 ## 本地导出 / 测试（dev 分支）
