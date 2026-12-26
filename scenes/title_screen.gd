@@ -195,7 +195,7 @@ func build(ghost_factory: Callable) -> void:
 	var fullscreen: Button = _ghost_factory.call("")
 	fullscreen.icon = load("res://assets/ui/icon_fullscreen.png")
 	fullscreen.expand_icon = false
-	fullscreen.tooltip_text = "全屏切换"
+	fullscreen.tooltip_text = I18n.t("全屏切换")
 	fullscreen.custom_minimum_size = Vector2(44, 32)
 	fullscreen.pressed.connect(fullscreen_toggled.emit)
 	util.add_child(fullscreen)

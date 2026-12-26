@@ -20,9 +20,13 @@ static func bold_font() -> FontVariation:
 
 
 ## 标题界面统一的小标签：居中 + 可选暗色投影，统一走主题字号。
+## 文案登记：源文在 I18n.EN 表里的，记下 i18n_key 并按当前语言翻译
+## （语言切换时 main._apply_language_tree 按 meta 重刷；没登记的按原样显示）。
 static func label(text: String, size: int, color: Color, shadow: bool = true) -> Label:
 	var l := Label.new()
-	l.text = text
+	if I18n.has_en(text):
+		l.set_meta("i18n_key", text)
+	l.text = I18n.t(text)
 	l.add_theme_font_size_override("font_size", size)
 	l.add_theme_color_override("font_color", color)
 	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER

@@ -140,9 +140,9 @@ static func deploy_piece(unit_id: String, pos: Vector2i, owner: int = 0) -> Dict
 static func hud(game) -> Dictionary:
 	var st: BattleState = game.state
 	if st.game_over:
-		var text := "对局结束"
+		var text := I18n.t("对局结束")
 		if st.winner >= 0:
-			text = "玩家 %d 获胜" % (st.winner + 1)
+			text = I18n.t("玩家 %d 获胜") % (st.winner + 1)
 		return {
 			"current_player": st.current_player,
 			"ap": 0,
@@ -155,7 +155,7 @@ static func hud(game) -> Dictionary:
 		"current_player": st.current_player,
 		"ap": game.tm.current_action_points(),
 		"turn": st.turn_number,
-		"text": "玩家 %d · 回合 %d · 行动点 %d/%d" % [
+		"text": I18n.t("玩家 %d · 回合 %d · 行动点 %d/%d") % [
 			st.current_player + 1, st.turn_number,
 			game.tm.current_action_points(), BattleState.MAX_ACTION_POINTS,
 		],
@@ -212,8 +212,8 @@ static func selection(game, unit_id: int) -> Dictionary:
 			"cost": int(Skills.skill_meta(sid).get("charge_cost", 0)),
 			"ap_cost": int(Skills.skill_meta(sid).get("ap_cost", 1)),
 			"input": str(SKILL_INPUT.get(sid, "none")),
-			"summary": I18n.t(SkillText.summary(sid)),
-			"how": I18n.t(SkillText.how(sid)),
+			"summary": SkillText.summary(sid),
+			"how": SkillText.how(sid),
 		})
 
 	# 暂时用不了的技能也列出来（灰显 + 原因），玩家才知道这个单位到底有哪些技能、差什么条件。
@@ -228,9 +228,9 @@ static func selection(game, unit_id: int) -> Dictionary:
 				"name": I18n.t(str(Skills.skill_meta(sid).get("name", sid))),
 				"cost": int(Skills.skill_meta(sid).get("charge_cost", 0)),
 				"ap_cost": int(Skills.skill_meta(sid).get("ap_cost", 1)),
-				"summary": I18n.t(SkillText.summary(sid)),
-				"how": I18n.t(SkillText.how(sid)),
-				"reason": I18n.t(SkillText.locked_reason(u, sid)),
+				"summary": SkillText.summary(sid),
+				"how": SkillText.how(sid),
+				"reason": SkillText.locked_reason(u, sid),
 			})
 
 	# 群狼共舞 + 狂暴嗜血：「协同攻击」入口。不是 ★ 技能（不占技能名额），而是一次多狼同时宣告的攻击。
@@ -275,13 +275,13 @@ static func rapid_entry(game, unit_id: int) -> Dictionary:
 	var rapid_range := Stats.effective_range(u, game.state) - 1
 	var entry := {
 		"id": RAPID_ID,
-		"name": "速射",
+		"name": I18n.t("速射"),
 		"cost": 0,
 		"ap_cost": 1,
 		"input": "rapid",
 		"summary": I18n.t("连续速射：攻击距离 -1、攻击力 +1（共 %d 骰），掷骰前把骰子分配给射程内的不同敌人。") % total,
-		"how": "点敌方单位逐个分配骰数",
-		"footer": "不占★技能名额；魔力激荡不参与",
+		"how": I18n.t("点敌方单位逐个分配骰数"),
+		"footer": I18n.t("不占★技能名额；魔力激荡不参与"),
 	}
 	var targets: Array = []
 	if rapid_range >= 1:
@@ -293,22 +293,22 @@ static func rapid_entry(game, unit_id: int) -> Dictionary:
 	entry["targets"] = targets
 	if targets.is_empty():
 		if u.has_attacked or not game.can_attack(u):
-			entry["reason"] = "本回合不能再攻击"
+			entry["reason"] = I18n.t("本回合不能再攻击")
 		else:
-			entry["reason"] = "速射射程内没有敌人"
+			entry["reason"] = I18n.t("速射射程内没有敌人")
 	return entry
 
 
 static func pack_entry(game, unit_id: int) -> Dictionary:
 	var entry := {
 		"id": PACK_ID,
-		"name": "协同攻击",
+		"name": I18n.t("协同攻击"),
 		"cost": 0,
 		"ap_cost": 1,
 		"input": "enemy",
 		"summary": I18n.t("点一个敌人，所有打得到它且还没攻击的狼灵一起攻击：共用 1 点行动点，每只狼攻击力 +1（狂暴嗜血）。"),
-		"how": "点一个敌方单位",
-		"footer": "不占★技能名额；本回合已付过「攻击」共享点时不再扣行动点",
+		"how": I18n.t("点一个敌方单位"),
+		"footer": I18n.t("不占★技能名额；本回合已付过「攻击」共享点时不再扣行动点"),
 	}
 	var targets: Array = []
 	var opts: Dictionary = game.pack_attack_options()
@@ -322,9 +322,9 @@ static func pack_entry(game, unit_id: int) -> Dictionary:
 	if targets.is_empty():
 		var u: UnitInstance = game.state.units[unit_id]
 		if u.has_attacked or not game.can_attack(u):
-			entry["reason"] = "这只狼本回合不能再攻击"
+			entry["reason"] = I18n.t("这只狼本回合不能再攻击")
 		else:
-			entry["reason"] = "需要至少 2 只狼同时打得到同一个敌人"
+			entry["reason"] = I18n.t("需要至少 2 只狼同时打得到同一个敌人")
 	return entry
 
 
