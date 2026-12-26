@@ -25,7 +25,7 @@ const EN := {
 	"机械龙族": "Mechanical Dragons",
 	"魔法精灵族": "Magic Elves",
 	"矮人族": "Dwarves",
-	"虫族": "Swarm",
+	"虫族": "Zerg",
 	"兽人族": "Orcs",
 	"选择你的阵营": "Choose Your Faction",
 	"玩家 %d · 选择阵营": "Player %d · Choose Faction",
