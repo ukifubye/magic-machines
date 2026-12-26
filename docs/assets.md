@@ -58,7 +58,7 @@ assets/
 
 > 规则里还有「充能 ○」和「伤害 ■」两种标记，目前没有对应图片，渲染层需要自制。
 
-## cards/（卡面图 + 插画）
+## cards/（卡面图）
 
 右侧单位卡牌显示**完整卡面图**（`Slide25–47.png`，PPT 导出、中文规则文字已压进图），映射见 `scenes/main.gd` 的 `UNIT_CARDS`。英文翻译问题留作「待解决」，中英文版当前都显示这张中文卡面。
 
@@ -66,10 +66,9 @@ assets/
 |---|---|
 | `cards/SlideNN.png` | 22 张对局单位完整卡面图（中文规则全文在图上），由 `UNIT_CARDS` 映射 `unit_id → SlideNN` |
 | `cards/机械龙族卡背.png` / `cards/精灵卡背.png` | 2 张卡背 |
-| `cards/art/<unit_id>.png` | 16 张对局单位插画（从原 Slide 卡面 y84~378 裁出的干净插画，无文字；当前卡牌已不用，保留备用） |
 
 - 卡面图映射 = `unit_id` → `SlideNN`（`mechanical_dragon_lord` → Slide25 等），见 `scenes/main.gd` 的 `UNIT_CARDS`。
-- `art/` 插画是「模拟卡牌」方案（已回退）的产物，当前不参与卡牌渲染，保留备用。
+- ~~`cards/art/<unit_id>.png` 16 张插画~~ —— 2026-12-26 已删除（用户判定裁切质量差；「模拟卡牌」方案已回退，这些图无人引用）。
 
 ## 使用注意
 

@@ -513,6 +513,9 @@ hover 水晶展开主菜单（新建/载入/设置/退出）：
 - 🎯 风神翼龙「双管齐下」方向选择界面（真人测试反馈）：激活技能后画出与被动「贯穿光束」同一口径的 6 方向 × 3 格黄色射线（`_show_dir2_rays` / `_dir2_ray_cells`：`RANGED_MAX_RANGE` 射程、出界截断、己方单位阻挡）；方向判定从「只认正相邻 6 格」改为 `_pierce_dir_of`——点射线上任意一格都算选该方向；选第一条后该方向整条变红（`_mat_attack`）、其余保持黄色，同向再点提示「两个方向必须不同」，点射线外 / 被己方挡住的方向不提交并提示；第二条选定即提交 `dir1/dir2`；`_input_hint` / `SkillText.how` 文案与 EN 表同步（test_i18n / test_skill_text 通过）；新增 `tests/test_dir2_ui.gd`（29 项：射线格集合 == 被动 pierce_cells、变色、不提交路径、取消清空）
 - 🔍 热能工厂「蓄能」规则核对（真人测试反馈「应为每轮一次判定」）：探针实测现有实现已只在**己方回合开始**判定（`Triggers.on_turn_start` 按 `inst.owner == player` 过滤、`TurnManager._settle` 在己方回合结束清受伤标记），AI 自博弈 50 个回合里 ○ 只在龙族回合开始增加、精灵回合开始从不动；设计者确认保持原样
 
+- 🗑️ 删除 `assets/cards/art/` 16 张平面备用图（用户反馈裁切质量差）：`git rm` 32 文件（16 png + 16 `.import`），`docs/assets.md` 同步移除该目录；全仓库 grep 无任何代码/场景引用，基础版 pck 不再带这 16 张图
+- 🤖 安卓导出落地 + 收尾脚本加 APK：装 Temurin JDK 17（`~/Library/Java/JavaVirtualMachines/temurin-17.jdk`，310MB）+ Android SDK（`~/Library/Android/sdk`：cmdline-tools / platform-tools / build-tools 35.0.1 / platform-35，512MB），Godot 编辑器设置 `export/android/java_sdk_path` 指向 JDK；新增 `Android` 导出预设（非 Gradle 预编译模板、arm64-v8a、`com.ukifubye.magicmachines`、v1.0.0、INTERNET 权限、exclude `assets/dlc/*`）；首个 debug APK 56MB（`apksigner verify` 通过 / `aapt2 badging` 包名版本正确 / Android 预设 pack 过 `export_probe` → `EXPORT_PROBE_OK`）；`scripts/publish.sh` 增加 APK 导出并复制进 `~/Desktop/itchio-上传/MagicMachines_Android_debug.apk`，`release-checklist.md` 第 3/4 步同步写进 Android APK；release keystore 待建（密码不入 git）
+
 ## 发布前待办（GameJam 提交清单）
 > 除 3D 建模外，从「能玩」到「可发布」还差这些（按优先级）。
 **P0 上线门槛**

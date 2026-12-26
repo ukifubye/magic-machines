@@ -17,13 +17,13 @@
 
 ## 3. 导出（基础版从 `main`，完整版从 `dev`）
 
-- [ ] 基础版（`main`）：macOS / Windows / Linux / Web 四平台（`Web` 预设，exclude dlc）。
+- [ ] 基础版（`main`）：macOS / Windows / Linux / Web 四平台 + **Android APK**（`Android` 预设，debug 签名；`Web` 预设 exclude dlc）。
 - [ ] 完整版（`dev`，若需要）：`Web-Full`。
 - [ ] 导出无 `Parse Error`、exit 全 0。
 
 ## 4. 交付物更新（不可跳过）
 
-- [ ] `~/Desktop/itchio-上传/` 五个包覆盖为最新。
+- [ ] `~/Desktop/itchio-上传/` 全部覆盖为最新：`MagicMachines_网页版_HTML5.zip`、`MagicMachines_macOS.zip`、`MagicMachines_Windows.zip`、`MagicMachines_Linux.zip`、`web.tar.gz`、`MagicMachines_Android_debug.apk`。
 - [ ] GitHub release `v1.0.0` 的 `web.tar.gz` 更新：`gh release upload v1.0.0 --clobber`。
 - [ ] Notion「机械魔法战棋devlog」页面同步。
 - [ ] `docs/devlog.md` 记录本条。

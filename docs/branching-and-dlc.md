@@ -32,6 +32,13 @@ godot --headless --path . --export-release "Web-Full" build/web/index.html      
 | `Web` | 基础版线上部署（CI 用这个） | ❌ 排除 `assets/dlc/*` |
 | `Web-Full` | 完整版 / 测试版 | ✅ 全量 |
 | `macOS` / `Windows Desktop` / `Linux` | 本地测试 | ✅ 全量 |
+| `Android` | 安卓 APK（arm64-v8a，非 Gradle 预编译模板，debug 签名） | ❌ 排除 `assets/dlc/*` |
+
+Android 导出前置（本机已装）：Temurin JDK 17（`~/Library/Java/JavaVirtualMachines/temurin-17.jdk`）+ Android SDK
+（`~/Library/Android/sdk`：`platform-tools` / `build-tools;35.0.1` / `platforms;android-35` / `cmdline-tools`，共约 512 MB）；
+Godot 编辑器设置 `export/android/java_sdk_path` 指向 JDK、`export/android/android_sdk_path` 指向 SDK。
+`scripts/publish.sh` 已含 debug APK 导出（`build/android/MagicMachines-debug.apk` → `~/Desktop/itchio-上传/MagicMachines_Android_debug.apk`）；
+**release APK 还需自建 keystore**（密码不能进 git，暂未做）。
 
 ## 扩展资源目录
 
