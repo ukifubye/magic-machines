@@ -58,16 +58,18 @@ assets/
 
 > 规则里还有「充能 ○」和「伤害 ■」两种标记，目前没有对应图片，渲染层需要自制。
 
-## cards/（卡面 → 插画）
+## cards/（卡面图 + 插画）
 
-原 `Slide25–47.png`（PPT 导出的卡面，中文文字已压进图）+ 2 张卡背已删除——右侧单位卡牌已改为「模拟卡牌」动态排版，不再需要卡面图。现在 `cards/` 下只剩 `art/`：
+右侧单位卡牌显示**完整卡面图**（`Slide25–47.png`，PPT 导出、中文规则文字已压进图），映射见 `scenes/main.gd` 的 `UNIT_CARDS`。英文翻译问题留作「待解决」，中英文版当前都显示这张中文卡面。
 
 | 目录 | 内容 |
 |---|---|
-| `cards/art/<unit_id>.png` | 16 张对局单位插画（从原 Slide 卡面 y84~378 裁出的干净插画，无文字） |
+| `cards/SlideNN.png` | 22 张对局单位完整卡面图（中文规则全文在图上），由 `UNIT_CARDS` 映射 `unit_id → SlideNN` |
+| `cards/机械龙族卡背.png` / `cards/精灵卡背.png` | 2 张卡背 |
+| `cards/art/<unit_id>.png` | 16 张对局单位插画（从原 Slide 卡面 y84~378 裁出的干净插画，无文字；当前卡牌已不用，保留备用） |
 
-- 插画命名 = `unit_id`（如 `mechanical_dragon_lord.png`），由 `scenes/main.gd` 的模拟卡牌 `load("res://assets/cards/art/%s.png" % uid)`。
-- 卡面文字（单位名 / 属性 / 特性 / 技能）由模拟卡牌动态排版，走 `I18n.t()`，中英文共用一套；改文本不用重出图。
+- 卡面图映射 = `unit_id` → `SlideNN`（`mechanical_dragon_lord` → Slide25 等），见 `scenes/main.gd` 的 `UNIT_CARDS`。
+- `art/` 插画是「模拟卡牌」方案（已回退）的产物，当前不参与卡牌渲染，保留备用。
 
 ## 使用注意
 
