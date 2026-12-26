@@ -234,6 +234,8 @@ var _landscape_label: Label = null
 var _pending_from := -1
 ## dir2 输入（双管齐下）暂存第一个方向；ZERO 表示还没选。
 var _pending_dir1 := Vector2i.ZERO
+## dir2 输入：6 条黄色射线（方向 Vector2i -> 该方向可达格 Array[Vector2i]），选方向时按它判定与上色。
+var _dir2_rays: Dictionary = {}
 
 # 状态栏动作记录（保留最近 LOG_HISTORY_MAX 条）
 var _log_history: Array = []        # 每条 = [中文, 英文]；切语言时整段重渲染
@@ -4995,6 +4997,7 @@ func _select(unit_id: int) -> void:
 	_selected = unit_id
 	_inspected_id = -1
 	_selection_cache = {}
+	_dir2_rays = {}
 	_clear_skill_buttons()
 	_update_sel_ring()
 	if unit_id >= 0:
@@ -5234,6 +5237,9 @@ func _on_skill_chosen(s: Dictionary) -> void:
 		_do_skill({})
 		return
 	_clear_highlights_preserve_select()
+	if input == "dir2":
+		# 双管齐下：先画出与被动「贯穿光束」相同的 6 条黄色射线（每方向 3 格）
+		_show_dir2_rays()
 	if _pending_skill == ViewModel.PACK_ID:
 		# 协同攻击：只把「至少 2 只狼打得到」的敌人标红
 		for tid in s.get("targets", []):
@@ -5264,7 +5270,7 @@ func _input_hint(input: String, name: String) -> String:
 		"ally": return I18n.t("「%s」：点一个己方单位") % name
 		"dest": return I18n.t("「%s」：点一个落点格") % name
 		"dir": return I18n.t("「%s」：点一个相邻格决定方向") % name
-		"dir2": return I18n.t("「%s」：依次点两个相邻格") % name
+		"dir2": return I18n.t("「%s」：点选两条黄色射线（每条 3 格 = 一个方向）") % name
 		"from_to": return I18n.t("「%s」：先后点两个己方单位") % name
 		"amount": return I18n.t("「%s」：选数量") % name
 		"positions": return I18n.t("「%s」：选数量后点落点格") % name
@@ -5362,6 +5368,7 @@ func _reset_input_state() -> void:
 	_pending_input = ""
 	_pending_from = -1
 	_pending_dir1 = Vector2i.ZERO
+	_dir2_rays = {}
 	_pending_amount = 0
 	_pending_positions = []
 	_pending_attack_target = -1
@@ -5377,6 +5384,7 @@ func _cancel_pending() -> void:
 	_pending_input = ""
 	_pending_from = -1
 	_pending_dir1 = Vector2i.ZERO
+	_dir2_rays = {}
 	_pending_amount = 0
 	_pending_positions = []
 	_rapid_split = []
@@ -5390,6 +5398,37 @@ func _cancel_pending() -> void:
 func _adjacent_dir(from_pos: Vector2i, cell: Vector2i) -> Vector2i:
 	var d: Vector2i = cell - from_pos
 	return d if HexGrid.DIRECTIONS.find(d) != -1 else Vector2i.ZERO
+
+
+## 双管齐下（dir2 输入）：6 个直线方向各 3 格黄色射线——与被动「贯穿光束」的黄色标识同一口径
+## （射程 RANGED_MAX_RANGE、出界即止、己方单位阻挡）。
+## 玩家点射线选方向，选中的那条整条变红（见 `_resolve_skill_input` 的 dir2 分支）。
+func _show_dir2_rays() -> void:
+	_dir2_rays = _dir2_ray_cells()
+	for d in _dir2_rays:
+		for c in _dir2_rays[d]:
+			_set_tile(c, _mat_dir)
+
+
+## 6 方向射线数据（方向 -> 该方向可达格）。口径对照 `ViewModel.selection` 的 pierce_cells。
+func _dir2_ray_cells() -> Dictionary:
+	var out := {}
+	if _game == null or _selected < 0 or not _game.state.units.has(_selected):
+		return out
+	var u = _game.state.units[_selected]
+	for d in HexGrid.DIRECTIONS:
+		var cells: Array = []
+		for dist in range(1, UnitData.RANGED_MAX_RANGE + 1):
+			var c: Vector2i = u.position + d * dist
+			if not HexGrid.is_in_radius(c):
+				break
+			var tu = _game.state.get_unit_at(c)
+			if tu != null and tu.owner == u.owner:
+				break   # 己方单位阻挡：射线到此为止（和被动贯穿光束一样）
+			cells.append(c)
+		if not cells.is_empty():
+			out[d] = cells
+	return out
 
 
 func _resolve_skill_input(cell: Vector2i) -> void:
@@ -5425,18 +5464,25 @@ func _resolve_skill_input(cell: Vector2i) -> void:
 			_do_skill({"dir": [d.x, d.y]})
 			return
 		"dir2":
-			var d2 := _adjacent_dir(from_pos, cell)
+			# 双管齐下：点黄色射线上的任意一格 = 选这条射线（方向）。射线口径与被动「贯穿光束」一致。
+			var u2 = _game.state.units[_selected]
+			var d2: Vector2i = _pierce_dir_of(u2.position, cell)
 			if d2 == Vector2i.ZERO:
-				_set_hint("「%s」需要相邻格作为方向（再点一次可取消）", [_skill_display_name()])
+				_set_hint("「%s」：只能点黄色射线上的格子（右键/ESC 取消）", [_skill_display_name()])
+				return
+			if not _dir2_rays.has(d2):
+				_set_hint("这个方向被己方单位挡住，换一条黄色射线")
 				return
 			if _pending_dir1 == Vector2i.ZERO:
 				_pending_dir1 = d2
-				_set_hint("已选第一个方向，再点另一个相邻格（不能同向）")
-				_clear_highlights_preserve_select()
-				_set_tile(from_pos + d2, _mat_dir)
+				_set_hint("已选第一条射线（红格），再点另一条黄色射线")
+				_show_dir2_rays()
+				_set_tile(u2.position, _mat_select)
+				for c in _dir2_rays.get(d2, []):
+					_set_tile(c, _mat_attack)
 				return
 			if d2 == _pending_dir1:
-				_set_hint("两个方向必须不同，请点另一个相邻格")
+				_set_hint("两个方向必须不同，请点另一条黄色射线")
 				return
 			_do_skill({"dir1": [_pending_dir1.x, _pending_dir1.y], "dir2": [d2.x, d2.y]})
 			return
