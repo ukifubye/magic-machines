@@ -1845,6 +1845,16 @@ func _apply_fullscreen(fs: bool) -> void:
 	DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN if fs else DisplayServer.WINDOW_MODE_WINDOWED)
 
 
+## 桌面版（macOS / Windows / Linux）默认全屏：首次启动没有 settings.cfg 时生效（之后听 settings.cfg 里用户的开关）。
+## Web 不算（浏览器全屏需要用户手势，走 _try_fullscreen_landscape）；编辑器 F5 运行、headless 测试也不抢全屏。
+func _desktop_fullscreen_default() -> bool:
+	if OS.has_feature("web") or OS.has_feature("editor"):
+		return false
+	if DisplayServer.get_name() == "headless":
+		return false
+	return true
+
+
 ## 语言按钮文字：显示「点了会变成什么」（中文界面显示 EN，英文界面显示 中文）。
 func _lang_label() -> String:
 	return "中文" if I18n.is_en() else "EN"
@@ -1922,11 +1932,13 @@ func _setup_fullscreen_tap() -> void:
 func _load_settings() -> void:
 	var cfg := ConfigFile.new()
 	if cfg.load(SETTINGS_PATH) != OK:
+		# 首次运行（还没有 settings.cfg）：桌面版默认全屏；Web / 编辑器运行 / headless 测试维持窗口
+		_apply_fullscreen(_desktop_fullscreen_default())
 		return
 	_fx.volume_db = float(cfg.get_value("audio", "sfx_db", _fx.volume_db))
 	_fx.music_volume_db = float(cfg.get_value("audio", "music_db", _fx.music_volume_db))
 	_fx.muted = bool(cfg.get_value("audio", "muted", false))
-	_apply_fullscreen(bool(cfg.get_value("display", "fullscreen", false)))
+	_apply_fullscreen(bool(cfg.get_value("display", "fullscreen", _desktop_fullscreen_default())))
 	if _sfx_slider != null:
 		_sfx_slider.set_value_no_signal(_db_to_percent(_fx.volume_db))
 		_music_slider.set_value_no_signal(_db_to_percent(_fx.music_volume_db))
