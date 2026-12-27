@@ -506,6 +506,8 @@ hover 水晶展开主菜单（新建/载入/设置/退出）：
 - 🎴 卡面英文化（用户方案 A「运行时覆盖绘制」）：中文卡面原图一字不动（中文模式仍只贴原图）；英文模式由新 `CardView`（`src/render/card_view.gd`）在 360 宽卡面坐标里覆盖——名称区按卡取样底色（黑 / 黄 / 粉 / 绿 / 蓝，字色黑或白，`NAME_COLORS`）+ 英文单位名居中（宽=整卡，30→13px 逐级缩字号）；规则区纯白不透明底 + 蓝△ / 红★ 小标题（原卡配色 `Color8(72,116,203)` / `Color8(192,0,0)`）+ 黑色正文（15→12px 逐级缩字号），仍放不下才向下扩卡（上限 +60px，白底与左右边框线延续）；文案表 `src/render/card_text.gd`（16 单位 40 条，对齐 `TraitText` / `SkillText` 现有译文；i18n 补「联合作战 Joint Operation」「魔力激荡 Magic Surge」）；`main.gd` 用 `_card_view` 换 `_card_img`，`_card_panel.grow_vertical` 改 `GROW_DIRECTION_END`（扩卡只向下，顶边不动）；实测 16 张渲染（见 /tmp/mm_cards_en 探针）4 张扩高：机械龙王 538 / 木精灵游侠 538 / 精灵女王 520 / 德鲁伊 520，其余 12 张 504；正文用到 15/13/12px 各 5/5/6 张；游戏内 1280×720 面板宽 272 未被撑宽；新增 `tests/test_card_face.gd`（28 项：文案覆盖 / 标记 / 名称英文 / 正文无汉字 / 字号与溢出版式 / 名称宽度收得住 / 卡高 ≤ 564 / 中文模式只贴原图 / 配色不透明与对比度 / 悬停换卡与切语言实景）
 - 🧹 顺手修两处「previously freed」（跑 `test_i18n` 时概率性暴露，非本轮引入）：`_rebuild_board()` 现在清空 `_tile_dots`（格子上的圆点是格子子节点，重新建棋盘释放旧格后字典里留着悬空引用 → `_clear_highlights()` 报 previously freed）；`_show_result_later()` / `_run_ai_turn()` / 联机重连退避计时器的 `await` 续跑前用 `weakref(self)` 确认场景还活着（等 1.1s / AI 步进 / 重连退避期间场景被释放时不再碰已释放节点）。`test_i18n` 连跑 6 次干净。
 
+- 🖥️ 桌面版首次启动默认全屏（用户要求，macOS / Windows / Linux）：`main._load_settings()` 在没有 `settings.cfg`（首次运行）时执行 `_apply_fullscreen(_desktop_fullscreen_default())`，有存档则缺省值同为此；新 helper 里 `OS.has_feature("web")`、`OS.has_feature("editor")`、`DisplayServer.get_name() == "headless"` 一律返回 false —— Web 仍走用户手势全屏，编辑器 F5 本地调试与无头测试不会被抢全屏；用户关掉「全屏显示」后照样持久化到 `user://settings.cfg`，下次不再强制
+
 ## 发布前待办（GameJam 提交清单）
 > 除 3D 建模外，从「能玩」到「可发布」还差这些（按优先级）。
 **P0 上线门槛**
