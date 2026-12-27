@@ -223,6 +223,8 @@ const EN := {
 	"守护光环": "Guardian Aura",
 	"群狼共舞": "Pack Flow",
 	"狂暴嗜血": "Bloodlust",
+	"联合作战": "Joint Operation",
+	"魔力激荡": "Magic Surge",
 	"当❤️<3 时进入不屈状态（每回合最多受 1 点伤害），立刻获得 2 个○，并吸收己方所有被消灭的生命单位的龙魂，获得其 △特性和★技能。": "When HP < 3, enter an Unyielding state (max 1 damage per turn), immediately gain 2 ○, and absorb the dragon souls of all your fallen living units, gaining their △traits and ★skills.",
 	"每次攻击可以贯穿指定直线方向上射程范围内的所有敌方单位（命中骰仅掷 1 次，对每个被命中的目标分别结算伤害）。": "Each attack pierces all enemy units in range along a chosen straight line (roll the hit die once; resolve damage separately for each target hit).",
 	"如果在本回合内沿直线移动了 X 格，那么以移动方向正前方的敌方单位为攻击目标时，攻击力增加 X。如果攻击命中，可以将目标向远离剑甲龙的任意方向推开一格。": "If you moved X tiles in a straight line this turn, attacking the enemy directly ahead in your move direction gets +X attack. On hit, you may push the target 1 tile away in any direction.",

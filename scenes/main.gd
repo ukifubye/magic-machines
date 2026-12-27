@@ -194,7 +194,7 @@ var _ghost_buttons: Array[Button] = []   # 幽灵小按钮，换阵营时要跟�
 # 右侧单位卡牌侧边栏（悬停 / 选中时出现）
 var _hover_unit := ""                 # 鼠标悬停单位的 unit_id（"" = 无）
 var _card_panel: PanelContainer
-var _card_img: TextureRect
+var _card_view: CardView
 var _card_race: Label
 var _card_boss: Label
 var _card_live: Label
@@ -969,6 +969,7 @@ func _rebuild_board() -> void:
 		if is_instance_valid(_tiles[c]):
 			_tiles[c].queue_free()
 	_tiles.clear()
+	_tile_dots.clear()   # 圆点是格子的子节点，随格子一起释放；不清理会留下悬空引用（_clear_highlights 报 previously freed）
 	if _center_crystal_pivot != null:
 		_center_crystal_pivot.queue_free()
 		_center_crystal_pivot = null
@@ -1628,7 +1629,7 @@ func _build_ui() -> void:
 	_card_panel = PanelContainer.new()
 	_card_panel.set_anchors_preset(Control.PRESET_CENTER_RIGHT)
 	_card_panel.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-	_card_panel.grow_vertical = Control.GROW_DIRECTION_BOTH
+	_card_panel.grow_vertical = Control.GROW_DIRECTION_END   # 英文卡面变高时只向下长，不往上顶右上角按钮
 	_card_panel.offset_left = -276.0
 	_card_panel.offset_right = -12.0
 	_card_panel.offset_top = -200.0
@@ -1659,13 +1660,10 @@ func _build_ui() -> void:
 	_card_boss.add_theme_color_override("font_color", TITLE_GOLD)
 	card_head_h.add_child(_card_boss)
 
-	# ── 完整卡面图（原 Slide 卡面，中文规则全文压在图上）
-	_card_img = TextureRect.new()
-	_card_img.custom_minimum_size = Vector2(252, 353)   # 原卡面 360×504 等比
-	_card_img.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	_card_img.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	_card_img.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	card_v.add_child(_card_img)
+	# ── 完整卡面（原 Slide 卡面）：中文模式原图；英文模式由 CardView 用不透明色块盖掉
+	#    名称区与规则区的中文，改写英文（宽度与卡面一致，字多则缩字号 / 向下扩卡）
+	_card_view = CardView.new()
+	card_v.add_child(_card_view)
 
 	_card_live = Label.new()
 	_card_live.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -2741,7 +2739,8 @@ func _status_icon_region(idx: int) -> Rect2:
 # ---------------------------------------------------------------- 侧边栏单位卡牌
 
 ## 单位 -> 完整卡面图（原 Slide 卡面，中文规则全文压在图上）。
-## 英文翻译问题留作「待解决」（见 docs/ 工作文档），中英文版当前都显示这张中文卡面。
+## 中文模式原图照贴；英文模式由 CardView（src/render/card_view.gd）盖英文——
+## 文案表在 src/render/card_text.gd，名称区/规则区底色与尺寸约束在 CardView 常量里。
 const UNIT_CARDS := {
 	"mechanical_dragon_lord": "res://assets/cards/Slide25.png",
 	"wind_pterosaur": "res://assets/cards/Slide26.png",
@@ -2788,7 +2787,7 @@ func _refresh_unit_card() -> void:
 	var race_id: String = str(data.get("race", ""))
 	var a: Color = RaceData.theme(race_id)
 	_card_panel.add_theme_stylebox_override("panel", _sb_card(a, 0.94, 0.5, 10.0))
-	_card_img.texture = load(UNIT_CARDS[uid])
+	_card_view.show_card(uid, load(UNIT_CARDS[uid]), I18n.lang)
 	_card_race.text = RaceData.name(race_id)
 	_card_race.add_theme_color_override("font_color", a)
 	_card_boss.visible = bool(data.get("is_boss", false))
@@ -3487,7 +3486,10 @@ func _net_schedule_retry(reason: String) -> void:
 	if _net_banner != null:
 		_net_banner.visible = true
 		_net_banner.text = I18n.t("%s，%d 秒后重试（第 %d/%d 次）…") % [reason, int(delay), _net_retry_count, NET_RETRY_MAX]
+	var me: WeakRef = weakref(self)
 	await get_tree().create_timer(delay).timeout
+	if me.get_ref() == null:
+		return
 	_net_retry_pending = false
 	if not _net_reconnecting:
 		return   # 等待期间已回标题 / 已放弃重连
@@ -6164,6 +6166,7 @@ func _maybe_run_ai() -> void:
 ## 合法性全部由 AI 通过 `available_for()` 枚举、由动作层把关。
 func _run_ai_turn() -> void:
 	_ai_running = true
+	var me: WeakRef = weakref(self)   # await 期间场景可能被释放（测试 / 返回标题重开）：续跑前先确认还活着
 	var guard := 0
 	var attacks_this_turn := 0   # 教程放水：本回合 AI 攻击次数（每回合最多 1 次）
 	while guard < BattleAI.MAX_ACTIONS_PER_TURN:
@@ -6193,6 +6196,8 @@ func _run_ai_turn() -> void:
 					if skr["ok"]:
 						_play_events(skr["events"])
 			await get_tree().process_frame
+			if me.get_ref() == null:
+				return
 			continue
 		_clear_dice_views()   # AI 执行新动作：清掉上一轮掷骰留下的骰子
 		# 教程放水：AI 照常移动/放技能，但每回合最多攻击一次（攻击过 1 次后只移动）
@@ -6224,6 +6229,8 @@ func _run_ai_turn() -> void:
 			await get_tree().create_timer(_ai_step_delay).timeout
 		else:
 			await get_tree().process_frame
+		if me.get_ref() == null:
+			return
 	_ai_running = false
 	_after_action()
 
@@ -6371,10 +6378,14 @@ func _result_hide() -> void:
 
 
 ## 终局后先等死亡动画播完再弹结算。期间若重开 / 回标题（_game 变了）就放弃。
+## 注意：等 1.1 秒期间场景可能被释放（测试 / 返回标题重开场景）——续跑时不能碰已释放的节点。
 func _show_result_later() -> void:
 	var g = _game
 	if _fx.animations:
+		var me: WeakRef = weakref(self)
 		await get_tree().create_timer(1.1).timeout
+		if me.get_ref() == null:
+			return
 	if _game != g or _phase != PHASE_BATTLE:
 		return
 	_show_result()
