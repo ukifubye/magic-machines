@@ -193,6 +193,7 @@ var _ghost_buttons: Array[Button] = []   # 幽灵小按钮，换阵营时要跟�
 
 # 右侧单位卡牌侧边栏（悬停 / 选中时出现）
 var _hover_unit := ""                 # 鼠标悬停单位的 unit_id（"" = 无）
+var _hover_inst := -1                 # 鼠标悬停单位的实例 id（-1 = 无；底部状态栏悬停回显用）
 var _card_panel: PanelContainer
 var _card_view: CardView
 var _card_race: Label
@@ -262,6 +263,8 @@ var _sfx_slider: HSlider = null
 var _music_slider: HSlider = null
 var _fullscreen_toggle: CheckButton = null
 var _sound_toggle: CheckButton = null
+var _unit_status_toggle: CheckButton = null   # 设置里的「显示单位状态」开关（头顶极简状态条常显）
+var _show_unit_status := true                 # true = 每个单位头顶常显 血条 + 充能○ + 状态图标
 var _sel_ring: MeshInstance3D
 var _skill_tip_active := false            # 技能按钮浮窗正在显示（此时状态图标浮窗逻辑别把它收掉）
 var _dice_viewport: SubViewport          # 独立渲染 3D 骰子（透明背景，左下角显示）
@@ -334,11 +337,15 @@ const TUT_RULES := {
 	},
 	"attack": {
 		"title": "攻击与掷骰",
-		"text": "红格是攻击范围，点一个红色敌人即可攻击。\n· 骰子数量 = 攻击方的攻击力\n· 骰面颜色 = 目标颜色 → 命中，计入伤害\n· 目标生命值降到 0 → 被消灭",
+		"text": "红格是攻击范围，点一个红色敌人即可攻击。\n· 骰子数量 = 攻击方的攻击力\n· 骰面颜色 = 目标颜色 → 命中，计入伤害\n· 目标生命值降到 0 → 被消灭，你的主将 +1 充能 ○",
 	},
 	"skill": {
 		"title": "技能",
 		"text": "选中单位后，界面正下方会显示技能按钮（★）。\n技能消耗行动点 + 充能 ○（消灭敌人得 ○）。\n点技能按钮，再按提示选择目标。",
+	},
+	"camera": {
+		"title": "视角操作",
+		"text": "视角操作：\n· 左键拖动 = 旋转\n· 右键拖动 / WASD = 平移\n· 滚轮 = 缩放　Q / E = 旋转　R = 复位\n· 触屏：单指拖动旋转，双指拖动平移，双指捏合缩放",
 	},
 }
 
@@ -1734,6 +1741,15 @@ func _build_ui() -> void:
 	_sound_toggle.add_theme_color_override("font_color", TITLE_TEXT_DIM)
 	_sound_toggle.toggled.connect(_on_sound_toggled)
 	set_v.add_child(_sound_toggle)
+	# 单位状态常显开关（头顶血条 + 充能○ + 状态图标；关掉就回到「有事才显示」的省画面模式）
+	_unit_status_toggle = CheckButton.new()
+	_register_i18n_text(_unit_status_toggle, "显示单位状态")
+	_unit_status_toggle.focus_mode = Control.FOCUS_NONE
+	_unit_status_toggle.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	_unit_status_toggle.add_theme_font_size_override("font_size", 15)
+	_unit_status_toggle.add_theme_color_override("font_color", TITLE_TEXT_DIM)
+	_unit_status_toggle.toggled.connect(_on_unit_status_toggled)
+	set_v.add_child(_unit_status_toggle)
 	_sfx_slider = _make_setting_slider()
 	_music_slider = _make_setting_slider()
 	_sfx_slider.value_changed.connect(_on_sfx_changed)
@@ -1804,6 +1820,7 @@ func _build_ui() -> void:
 ## ── 设置系统：音量 / 全屏，持久化到 user://settings.cfg ─────────────────────────
 
 const SETTINGS_PATH := "user://settings.cfg"
+const SETTINGS_VERSION := 2   # v2：显示单位状态开关 + 全屏默认值迁移（v1 的 fullscreen 是「退出时的窗口状态」不是玩家选择）
 const SFX_DB_MIN := -40.0
 const SFX_DB_MAX := 0.0
 
@@ -1938,19 +1955,28 @@ func _load_settings() -> void:
 	_fx.volume_db = float(cfg.get_value("audio", "sfx_db", _fx.volume_db))
 	_fx.music_volume_db = float(cfg.get_value("audio", "music_db", _fx.music_volume_db))
 	_fx.muted = bool(cfg.get_value("audio", "muted", false))
-	_apply_fullscreen(bool(cfg.get_value("display", "fullscreen", _desktop_fullscreen_default())))
+	# v1 的 settings.cfg 每次退出都会把当时的窗口状态写进 display/fullscreen（旧版本默认窗口化 → 全存成 false），
+	# 那不是玩家主动选的。v1 文件忽略存下来的 fullscreen，按桌面默认（全屏）走；v2 起才尊重存档里的开关。
+	var ver: int = int(cfg.get_value("meta", "version", 1))
+	var fs_default: bool = _desktop_fullscreen_default()
+	_apply_fullscreen(bool(cfg.get_value("display", "fullscreen", fs_default)) if ver >= SETTINGS_VERSION else fs_default)
+	_show_unit_status = bool(cfg.get_value("display", "unit_status", true))
 	if _sfx_slider != null:
 		_sfx_slider.set_value_no_signal(_db_to_percent(_fx.volume_db))
 		_music_slider.set_value_no_signal(_db_to_percent(_fx.music_volume_db))
 		_fullscreen_toggle.set_pressed_no_signal(_is_fullscreen())
+	if _unit_status_toggle != null:
+		_unit_status_toggle.set_pressed_no_signal(_show_unit_status)
 
 
 func _save_settings() -> void:
 	var cfg := ConfigFile.new()
+	cfg.set_value("meta", "version", SETTINGS_VERSION)
 	cfg.set_value("audio", "sfx_db", _fx.volume_db)
 	cfg.set_value("audio", "music_db", _fx.music_volume_db)
 	cfg.set_value("audio", "muted", _fx.muted)
 	cfg.set_value("display", "fullscreen", _is_fullscreen())
+	cfg.set_value("display", "unit_status", _show_unit_status)
 	cfg.save(SETTINGS_PATH)
 
 
@@ -1975,6 +2001,13 @@ func _on_sound_toggled(on: bool) -> void:
 	_save_settings()
 
 
+## 设置里的「显示单位状态」：开着 = 每个单位头顶常显 血条 + 充能○ + 状态图标；关掉 = 回到「有事才显示」。
+func _on_unit_status_toggled(on: bool) -> void:
+	_show_unit_status = on
+	_save_settings()
+	_refresh_info_labels()
+
+
 func _open_settings() -> void:
 	if _settings_panel == null:
 		return
@@ -1987,6 +2020,8 @@ func _open_settings() -> void:
 		_music_slider.set_value_no_signal(_db_to_percent(_fx.music_volume_db))
 	if _fullscreen_toggle != null:
 		_fullscreen_toggle.set_pressed_no_signal(_is_fullscreen())
+	if _unit_status_toggle != null:
+		_unit_status_toggle.set_pressed_no_signal(_show_unit_status)
 	_settings_panel.visible = true
 
 
@@ -2652,11 +2687,12 @@ func _refresh_ap_dots() -> void:
 		_ap_dots[i].add_theme_stylebox_override("panel", sb)
 
 
-## 底部选中名签：名字 / 血条（绿→黄→红）/ 数字 / 充能点 + 状态字。
+## 底部状态栏（名签）：名字 / 血条（绿→黄→红）/ 数字 / 充能○ + 状态图标。
+## 显示优先级：选中 > 点击查看（敌方只读）> 鼠标悬停（悬停任意单位实时回显，和右侧卡牌同步）。
 func _refresh_sel_card() -> void:
 	if _sel_card == null:
 		return
-	var display_id := _selected if _selected >= 0 else _inspected_id
+	var display_id := _selected if _selected >= 0 else (_inspected_id if _inspected_id >= 0 else _hover_inst)
 	if display_id < 0 or _game == null or not _game.state.units.has(display_id):
 		_sel_card.visible = false
 		return
@@ -2808,13 +2844,15 @@ func _refresh_unit_card() -> void:
 	_card_panel.visible = true
 
 
-## 设置悬停单位（"" 清空）：刷新卡牌 + 鼠标变手型（悬停可交互提示）。
-func _set_hover_unit(uid: String) -> void:
-	if _hover_unit == uid:
+## 设置悬停单位（"" 清空）：刷新卡牌 + 底部状态栏 + 鼠标变手型（悬停可交互提示）。
+func _set_hover_unit(uid: String, inst: int = -1) -> void:
+	if _hover_unit == uid and _hover_inst == inst:
 		return
 	_hover_unit = uid
+	_hover_inst = inst
 	Input.set_default_cursor_shape(Input.CURSOR_POINTING_HAND if uid != "" else Input.CURSOR_ARROW)
 	_refresh_unit_card()
+	_refresh_sel_card()   # 底部状态栏：没选中/没查看时跟着鼠标悬停的单位实时显示
 
 
 ## 显示 / 隐藏状态说明浮窗（key=="" 或没有说明就隐藏）。unit_db_id 用于读取剩余回合（布阵预览传 -1）。
@@ -2938,9 +2976,11 @@ func _toggle_pinned_status(key: String, unit_db_id: int, at: Vector2) -> void:
 
 
 ## 鼠标位置 → 悬停中的单位（布阵期认已落位单位 + 主将预览位；战斗期认场上任意单位）。
+## 悬停时：右侧卡牌跟着显示（`_hover_unit`），底部状态栏也实时回显这个单位（`_hover_inst`）。
 func _update_hover(screen_pos: Vector2) -> void:
 	var cell := _cell_at(screen_pos)
 	var uid := ""
+	var inst := -1
 	if cell.x != -999 or cell.y != -999:
 		if _phase == PHASE_DEPLOY:
 			uid = _unit_at_slot(cell)
@@ -2950,7 +2990,8 @@ func _update_hover(screen_pos: Vector2) -> void:
 			var id := _piece_at(cell)
 			if id >= 0:
 				uid = str(_game.state.units[id].unit_id)
-	_set_hover_unit(uid)
+				inst = id
+	_set_hover_unit(uid, inst)
 	_update_odds(cell, screen_pos)
 
 
@@ -3692,6 +3733,11 @@ func _tut_start_battle() -> void:
 		_show_title()
 		return
 	_game = r["game"]
+	# 教程专属：敌方女王残血（1 点生命）。否则玩家拿 1/6 命中的黑骰硬刮 + 女王每受伤 +1○ 无限放守御之歌，
+	# 测试反馈「围着她打了五个回合一点血没掉」。只改教程局的实例，不动全局数值。
+	for u in _game.state.units.values():
+		if u.unit_id == "elf_queen":
+			u.hp = 1
 	_phase = PHASE_BATTLE
 	_deploy_selected = ""
 	_clear_pieces()
@@ -3811,6 +3857,7 @@ func _tut_on_start() -> void:
 	if _tut_start_backdrop != null:
 		_tut_start_backdrop.visible = false
 	_try_fullscreen_landscape()
+	_tut_explain("camera")   # 玩家反馈「不知道可以拖视角」：开始训练先教视角操作
 
 
 ## 动作成功后：首次执行某类操作时，右侧弹出对应规则说明（点「了解」后同类操作不再出现）。
@@ -4541,11 +4588,11 @@ func _make_piece(p: Dictionary) -> Node3D:
 	return root
 
 
-## 刷新头顶信息牌（纯图形）：血条宽度/三段色、充能菱形亮暗、状态图标（帧 + 居中排布 + 「+N」角标）。
-## 可见规则（收紧版 —— 只显示「携带信息」的图形）：
-##   血条：hp < max_hp，或主将，或当前选中 → 显示（满血绿条不带信息，不再常驻）。
-##   充能点：charges > 0，或主将 / 当前选中（能看到 0/3 容量）→ 显示。
-##   状态图标：有状态就显示（哪怕满血）。
+## 刷新头顶信息牌（纯图形）：血条宽度/三段色、充能圆点亮暗、状态图标（帧 + 居中排布 + 「+N」角标）。
+## 可见规则：
+##   _show_unit_status 开（默认）：**每个单位常显** 血条 + 充能○ + 状态图标（头顶极简状态条）。
+##   _show_unit_status 关（「有事才显示」的省画面模式）：
+##     血条：hp < max_hp，或当前选中 → 显示；充能点：charges > 0，或主将 / 当前选中 → 显示；状态图标：有状态就显示。
 ##   三行按需压缩：没有血条时图标 / 充能行向中轴收拢（单行牌居中于 y=0）。
 ##   同时把 unit_db_id / 每个图标的 status_key 写进 meta，供悬停 tooltip 用。
 func _refresh_plate(root: Node3D, p: Dictionary) -> void:
@@ -4559,8 +4606,8 @@ func _refresh_plate(root: Node3D, p: Dictionary) -> void:
 	var is_sel: bool = str(p.get("id", "")) == str(_selected)
 	var pid = p.get("id", -1)
 	plate.set_meta("unit_db_id", int(pid) if pid is int else -1)
-	var show_bar: bool = hp < mx or is_sel
-	var show_pips: bool = charges > 0 or is_sel
+	var show_bar: bool = _show_unit_status or hp < mx or is_sel
+	var show_pips: bool = _show_unit_status or charges > 0 or is_sel
 	var uu: UnitInstance = _game.state.units.get(int(pid)) if (_game != null and _game.state.units.has(int(pid))) else null
 	var valid: Array = _valid_status_keys(_with_haste(uu, p.get("statuses", [])))
 	var shown: Array = valid
@@ -5377,6 +5424,7 @@ func _do_surge(amount: int) -> void:
 func _reset_input_state() -> void:
 	_selected = -1
 	_inspected_id = -1
+	_hover_inst = -1
 	_selection_cache = {}
 	_pending_skill = ""
 	_pending_input = ""

@@ -74,11 +74,12 @@ func _engine() -> void:
 		_ok(n == base + 1, "每只狼骰数 = 攻击 %d + 1（实际 %d）" % [base, n])
 	_ok(st.units[w1].has_attacked and (not st.units.has(foe) or st.units[w2].has_attacked or true), "参战的狼标记已攻击")
 
-	# 对照：逐只攻击第 1 只没有加成
+	# 对照：逐只攻击第 1 只没有加成（场上还没有「已打过它的另一只狼」）
 	var g2 := _mk()
 	var s2: BattleState = g2.state
 	var a1: int = s2.spawn_unit("wolf_spirit", 0, Vector2i(0, 0))
-	s2.spawn_unit("wolf_spirit", 0, Vector2i(2, -1))
+	var a2: int = s2.spawn_unit("wolf_spirit", 0, Vector2i(2, -1))
+	var a3: int = s2.spawn_unit("wolf_spirit", 0, Vector2i(1, 1))
 	var f2: int = s2.spawn_unit("golden_treant", 1, Vector2i(1, 0))
 	var solo := _act(g2, "attack", a1, {"target": f2})
 	var solo_n := 0
@@ -86,6 +87,20 @@ func _engine() -> void:
 		if ev["type"] == "dice":
 			solo_n = (ev["dice"] as Array).size()
 	_ok(solo_n == base, "逐只攻击：第 1 只没有加成（%d 骰）" % solo_n)
+	# 逐只攻击第 2 只：已有另一只狼打过同一目标 → +1（卡面「每只攻击力 +1」）
+	var solo2 := _act(g2, "attack", a2, {"target": f2})
+	var solo2_n := -1
+	for ev in solo2["events"]:
+		if ev["type"] == "dice":
+			solo2_n = (ev["dice"] as Array).size()
+	_ok(solo2["ok"] and solo2_n == base + 1, "逐只攻击：第 2 只 +1（%d 骰，应为 %d）" % [solo2_n, base + 1])
+	# 第 3 只同样只 +1（封顶 +1，不再累加 +2 → 3 骰）
+	var solo3 := _act(g2, "attack", a3, {"target": f2})
+	var solo3_n := -1
+	for ev in solo3["events"]:
+		if ev["type"] == "dice":
+			solo3_n = (ev["dice"] as Array).size()
+	_ok(solo3["ok"] and solo3_n == base + 1, "逐只攻击：第 3 只也只 +1、不累加到 +2（%d 骰）" % solo3_n)
 
 	# 只有 1 只狼（组大小 1）不吃协同加成
 	var g3 := _mk()

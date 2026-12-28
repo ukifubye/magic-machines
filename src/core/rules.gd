@@ -181,17 +181,18 @@ static func mark_attacked(unit: UnitInstance, target: UnitInstance) -> void:
 	unit.attacked_targets.append(target.id)
 
 
-## 狂暴嗜血（逐只攻击时）：同族狼灵已经攻击过同一目标时，每有一只已攻击的狼 +1 攻击。
-## 实现口径见 rules.md #24。多只狼「协同攻击」同一目标时不走这里，每只固定 +1（见 resolve_attack）。
+## 狂暴嗜血（逐只攻击时）：只要有另一只同族狼灵已经攻击过同一目标 → +1（封顶 +1）。
+## 卡面写的是「每只攻击力 +1」；以前按「已攻击过的狼有几只」累加（0/1/2 → 骰子 1/2/3），与卡面不符。
+## 现在逐只点也按卡面「另一只狼也打了它 → 这只 +1」走；协同攻击（总数宣告时已知）仍每只固定 +1，见 resolve_attack。
+## 实现口径见 rules.md #24。
 static func bloodlust_bonus(attacker: UnitInstance, defender: UnitInstance, state: BattleState) -> int:
 	if not attacker.has_trait(UnitData.TRAIT_BLOODLUST):
 		return 0
-	var n := 0
 	for u in state.units.values():
 		if u.id != attacker.id and u.owner == attacker.owner \
 				and u.has_trait(UnitData.TRAIT_BLOODLUST) and u.attacked_targets.has(defender.id):
-			n += 1
-	return n
+			return 1
+	return 0
 
 
 ## 势不可挡：本回合沿直线移动了 X 格，且目标在移动方向的正前方 → 攻击力 +X。

@@ -111,7 +111,10 @@ static func describe(events: Array, names: Dictionary, owners: Dictionary = {}, 
 				else:
 					parts.append("%s ♥-%d" % [tname, actual])
 			"charged":
-				parts.append("%s ○+%d" % [_u(names, owners, viewer, ev["unit"], lang2), int(ev["amount"])])
+				if bool(ev.get("kill", false)):
+					parts.append(I18n.t_lang("击杀！%s ○+%d", lang2) % [_u(names, owners, viewer, ev["unit"], lang2), int(ev["amount"])])
+				else:
+					parts.append("%s ○+%d" % [_u(names, owners, viewer, ev["unit"], lang2), int(ev["amount"])])
 			"pushed":
 				parts.append("%s ←" % _u(names, owners, viewer, ev["unit"], lang2))
 			"skill":
