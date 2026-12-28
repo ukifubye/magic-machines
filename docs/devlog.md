@@ -508,6 +508,16 @@ hover 水晶展开主菜单（新建/载入/设置/退出）：
 
 - 🖥️ 桌面版首次启动默认全屏（用户要求，macOS / Windows / Linux）：`main._load_settings()` 在没有 `settings.cfg`（首次运行）时执行 `_apply_fullscreen(_desktop_fullscreen_default())`，有存档则缺省值同为此；新 helper 里 `OS.has_feature("web")`、`OS.has_feature("editor")`、`DisplayServer.get_name() == "headless"` 一律返回 false —— Web 仍走用户手势全屏，编辑器 F5 本地调试与无头测试不会被抢全屏；用户关掉「全屏显示」后照样持久化到 `user://settings.cfg`，下次不再强制
 
+### 朋友上手试玩反馈批（12-28）
+
+- 🐺 **狂暴嗜血口径统一**（反馈：三只狼围打逐只点出 1/2/3 骰）——`Rules.bloodlust_bonus` 不再按「已攻击过的狼有几只」累加，改成「有另一只同族狼灵已攻击过同一目标 → 本只 +1（封顶 +1）」。协同攻击按钮仍每只固定 +1（2/2/2）。`docs/rules.md #24` 改写；`tests/test_wolf_pack.gd` +2 断言
+- 🎓 **新手教程**：敌方女王在教程局残血 1 点（只改教程实例，不动全局数值）；开局「开始训练」后自动弹「视角操作」说明（左键拖旋转 / 右键拖平移 / 滚轮缩放 / R 复位 / 触屏手势）；「攻击与掷骰」说明补一句「被消灭 → 你的主将 +1 充能 ○」
+- 💰 **击杀 → 主将 +1○ 补提示**：`ActionLayer._append_kill_charges()` 按阵亡快照判阵营，给击杀方主将补发 `charged(kill)` 事件（原来规则加了 ○ 但完全静默）；narrator 输出「击杀！主将 ○+1」/ EN `Kill! ○+1`；i18n 补 5 条
+- 🖱️ **悬停任意单位 → 底部状态栏实时回显**：`_hover_inst` 记悬停实例 id，`_refresh_sel_card()` 显示优先级 = 选中 > 点击查看 > 悬停；移开鼠标收起（与右侧卡牌同步）
+- ○ **充能点重绘**：`assets/ui/pip_on.png` = 实心白圆 ●、`pip_off.png` = 空心白环 ○（原先 8 边形观感被玩家说像菱形）；重跑 `subset_font.py`（注入符号 ↶ 等 9 个从旧子集补回，字符集 6927 无缺失）
+- ⚙️ **设置新增「显示单位状态」开关（默认开）**：每个单位头顶常显「血条 + 充能○ + 状态图标」极简状态条；关掉回到旧的「有事才显示」省画面模式；持久化 `display/unit_status`
+- 🖥️ **桌面默认全屏没生效的真因 + 修复**：旧 `settings.cfg`（v1）里的 `display/fullscreen=false` 是旧版退出时自动写的窗口状态，不是玩家选择，旧逻辑照读所以一直窗口化。新增 `SETTINGS_VERSION=2`：`meta/version < 2` 的旧存档忽略其 `fullscreen`、按桌面默认（全屏）走，保存时升到 v2；v2 起才尊重玩家开关
+
 ## 发布前待办（GameJam 提交清单）
 > 除 3D 建模外，从「能玩」到「可发布」还差这些（按优先级）。
 **P0 上线门槛**

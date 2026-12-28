@@ -52,6 +52,20 @@ func _run() -> void:
 	_ok("小棋盘 r=2", HexGrid.board_radius == 2)
 	_ok("中央「开始训练」大按钮可见", main._tut_start_backdrop != null and main._tut_start_backdrop.visible)
 	_ok("教程阵容 3v3（共 6 单位）", main._game.state.units.size() == 6)
+	# 教程专属：女王残血 1 点（反馈「围殴五回合不掉血」→ 不给 1/6 黑骰长尾；只改教程局）
+	var tut_queen_hp := -1
+	var tut_queen_id := -1
+	for uid in main._game.state.units:
+		if main._game.state.units[uid].unit_id == "elf_queen":
+			tut_queen_hp = int(main._game.state.units[uid].hp)
+			tut_queen_id = int(uid)
+	_ok("教程女王残血 1 点生命", tut_queen_hp == 1)
+	# ⑤ 悬停任意单位 → 底部状态栏实时显示该单位（右侧卡牌同时也显示）；移开收起
+	main._set_hover_unit("elf_queen", tut_queen_id)
+	_ok("悬停单位 → 底部状态栏实时显示", main._sel_card.visible and main._sel_name.text != "")
+	main._set_hover_unit("", -1)
+	_ok("移开悬停 → 底部状态栏收起", not main._sel_card.visible)
+	_ok("设置面板「显示单位状态」开关默认开", main._unit_status_toggle != null and main._show_unit_status)
 
 	# ── 点「开始训练」前：所有操作锁定
 	_ok("开始前锁定 move", not main._tut_allow("move"))

@@ -411,11 +411,16 @@ func _attack_kill() -> void:
 		if not r["ok"]:
 			continue
 		var died := false
+		var kill_charge := false
+		var boss_id := int(st.players[0]["boss_id"])
 		for e in r["events"]:
 			if e.get("type") == "died":
 				died = true
+			if e.get("type") == "charged" and bool(e.get("kill", false)) and int(e.get("unit", -1)) == boss_id:
+				kill_charge = true
 		if died:
 			_ok(true, "击杀产生 died 事件（seed=%d）" % seed)
+			_ok(kill_charge, "击杀敌方 → 给击杀方主将补发 charged(kill) 事件（★ 以前静默无提示）")
 			_ok(st.game_over, "击杀主将 → 对局结束")
 			_eq(st.winner, 0, "2 人局胜者玩家 0")
 			var last: Dictionary = r["events"][r["events"].size() - 1]

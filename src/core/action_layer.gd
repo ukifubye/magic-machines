@@ -71,6 +71,7 @@ static func apply_action(state: BattleState, tm: TurnManager, action: Dictionary
 				err = "bad_args"
 		if err == "":
 			_append_indirect_damage(hp_before, events, action)
+			_append_kill_charges(state, hp_before, events)
 			_head_mage(state)   # 清理可能已被同一次结算打死的法师头（pop 掉阵亡项），避免卡死对局
 			_finish(state, events)
 			return {"ok": true, "error": "", "events": events}
@@ -267,6 +268,31 @@ static func _append_indirect_damage(hp_before: Dictionary, events: Array, action
 			break
 	for j in extra.size():
 		events.insert(at + j, extra[j])
+
+
+## 击杀奖励：消灭敌方单位 → 击杀方主将 +1○（规则在 Rules.on_unit_death 里已经加过，
+## 这里补一条表现层事件，日志 / 画面才知道主将涨了 ○ —— 之前完全静默）。
+## 己方单位阵亡（自爆 / 引燃波及自己人）没有奖励，按死亡快照的 owner 判断。
+static func _append_kill_charges(state: BattleState, hp_before: Dictionary, events: Array) -> void:
+	var extra: Array = []
+	for ev in events:
+		if str(ev.get("type", "")) != "died":
+			continue
+		var killer := int(ev.get("killer_owner", -1))
+		if killer < 0 or killer >= state.players.size():
+			continue
+		var snap = hp_before.get(int(ev["target"]), null)
+		if snap == null:
+			continue
+		var dead_inst: UnitInstance = snap[0]
+		if dead_inst == null or dead_inst.owner == killer:
+			continue
+		var boss_id := int(state.players[killer].get("boss_id", -1))
+		if not state.units.has(boss_id):
+			continue
+		extra.append({"type": "charged", "unit": boss_id, "amount": 1, "kill": true})
+	if not extra.is_empty():
+		events.append_array(extra)
 
 
 # ---------------------------------------------------------------- 只读校验

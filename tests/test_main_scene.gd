@@ -284,27 +284,39 @@ func _run() -> void:
 	_ok((plate.get_node("Status1") as Sprite3D).frame == int(main.STATUS_ICON_INDEX["stun"]), "信息牌：第二个状态图标 = stun")
 	_ok(not (plate.get_node("Status2") as Sprite3D).visible, "信息牌：多余图标位隐藏")
 	vp_node.queue_free()
+	# 默认开「显示单位状态」：满血 0 充能无状态也常显 血条 + 充能○（头顶极简状态条）
+	var on_p: Dictionary = ViewModel.deploy_piece("elf_prince", Vector2i(0, 0), 0)
+	on_p["hp"] = int(on_p["max_hp"])
+	on_p["charges"] = 0
+	on_p["statuses"] = []
+	var on_node: Node3D = main._make_piece(on_p)
+	var on_plate: Node3D = on_node.get_node("Plate")
+	_ok((on_plate.get_node("HpFill") as MeshInstance3D).visible and (on_plate.get_node("Pip0") as MeshInstance3D).visible, "显示单位状态=开：满血 0 充能也常显血条 + 充能○")
+	on_node.queue_free()
+	# 关掉开关（省画面模式）→ 回到旧规则：满血 0 充能无状态 → 信息牌整块隐藏
+	main._show_unit_status = false
 	var full_p: Dictionary = ViewModel.deploy_piece("elf_prince", Vector2i(0, 0), 0)
 	full_p["hp"] = int(full_p["max_hp"])
 	full_p["charges"] = 0
 	full_p["statuses"] = []
 	var full_node: Node3D = main._make_piece(full_p)
 	var fplate: Node3D = full_node.get_node("Plate")
-	_ok(not (fplate.get_node("HpFill") as MeshInstance3D).visible and not (fplate.get_node("Pip0") as MeshInstance3D).visible, "满血 0 充能无状态 → 信息牌整块隐藏")
+	_ok(not (fplate.get_node("HpFill") as MeshInstance3D).visible and not (fplate.get_node("Pip0") as MeshInstance3D).visible, "显示单位状态=关：满血 0 充能无状态 → 信息牌整块隐藏")
 	full_node.queue_free()
 	_ok(main._status_icons_tex != null and main._status_icon_region(9) == Rect2(0, 96, 96, 96), "状态图标图集（9 列）：index 9 在第 2 行第 1 列")
 	_ok(main._status_icon_region(int(main.STATUS_ICON_INDEX["illusion"])) == Rect2(672, 0, 96, 96), "幻象分身图标 = 第 1 行第 8 列（index 7，haste 插入后顺延）")
 
 	# ⑬ 打磨：收紧显隐规则 / 「+N」角标 / 状态说明浮窗
-	#    a) 满血但有充能 → 不再画满血红条，只出充能菱形
+	#    a) 省画面模式（显示单位状态=关）：满血但有充能 → 不画满血红条，只出充能○
 	var charged: Dictionary = ViewModel.deploy_piece("self_destruct_raptor", Vector2i(0, 0), 0)
 	charged["hp"] = int(charged["max_hp"])
 	charged["charges"] = 3
 	charged["statuses"] = []
 	var ch_node: Node3D = main._make_piece(charged)
 	var ch_plate: Node3D = ch_node.get_node("Plate")
-	_ok(not (ch_plate.get_node("HpFill") as MeshInstance3D).visible and (ch_plate.get_node("Pip0") as MeshInstance3D).visible, "满血有充能：只显示充能菱形，不画满血红条")
+	_ok(not (ch_plate.get_node("HpFill") as MeshInstance3D).visible and (ch_plate.get_node("Pip0") as MeshInstance3D).visible, "显示单位状态=关：满血有充能只显示充能○，不画满血红条")
 	ch_node.queue_free()
+	main._show_unit_status = true
 	#    b) 选中时即使满血 0 充能也显示血条 + 充能点（能看到 0/3 容量）
 	var sel_p: Dictionary = ViewModel.deploy_piece("elf_prince", Vector2i(0, 0), 0)
 	sel_p["id"] = 999
