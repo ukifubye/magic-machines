@@ -1870,6 +1870,12 @@ func _desktop_fullscreen_default() -> bool:
 	return true
 
 
+## settings.cfg 的读写只在真窗口下做：--headless（测试 / 导出探针）会把 _is_fullscreen() 读成 false，
+## 退出时 _save_settings() 又把 fullscreen=false 写回玩家存档 —— 测一次就把玩家的全屏选择冲掉。
+func _settings_io_enabled() -> bool:
+	return DisplayServer.get_name() != "headless"
+
+
 ## 语言按钮文字：显示「点了会变成什么」（中文界面显示 EN，英文界面显示 中文）。
 func _lang_label() -> String:
 	return "中文" if I18n.is_en() else "EN"
@@ -1945,6 +1951,8 @@ func _setup_fullscreen_tap() -> void:
 
 
 func _load_settings() -> void:
+	if not _settings_io_enabled():
+		return
 	var cfg := ConfigFile.new()
 	if cfg.load(SETTINGS_PATH) != OK:
 		# 首次运行（还没有 settings.cfg）：桌面版默认全屏；Web / 编辑器运行 / headless 测试维持窗口
@@ -1968,6 +1976,8 @@ func _load_settings() -> void:
 
 
 func _save_settings() -> void:
+	if not _settings_io_enabled():
+		return
 	var cfg := ConfigFile.new()
 	cfg.set_value("meta", "version", SETTINGS_VERSION)
 	cfg.set_value("audio", "sfx_db", _fx.volume_db)

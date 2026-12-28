@@ -517,6 +517,7 @@ hover 水晶展开主菜单（新建/载入/设置/退出）：
 - ○ **充能点重绘**：`assets/ui/pip_on.png` = 实心白圆 ●、`pip_off.png` = 空心白环 ○（原先 8 边形观感被玩家说像菱形）；重跑 `subset_font.py`（注入符号 ↶ 等 9 个从旧子集补回，字符集 6927 无缺失）
 - ⚙️ **设置新增「显示单位状态」开关（默认开）**：每个单位头顶常显「血条 + 充能○ + 状态图标」极简状态条；关掉回到旧的「有事才显示」省画面模式；持久化 `display/unit_status`
 - 🖥️ **桌面默认全屏没生效的真因 + 修复**：旧 `settings.cfg`（v1）里的 `display/fullscreen=false` 是旧版退出时自动写的窗口状态，不是玩家选择，旧逻辑照读所以一直窗口化。新增 `SETTINGS_VERSION=2`：`meta/version < 2` 的旧存档忽略其 `fullscreen`、按桌面默认（全屏）走，保存时升到 v2；v2 起才尊重玩家开关
+- 🧯 附带发现并修掉：`--headless` 跑测试 / 导出探针时 `MainScene._ready()` 会读 settings.cfg、退出时又 `_save_settings()` 把 headless 下的 `fullscreen=false` 写回玩家存档（v2 迁移因此被冲掉）。`_load_settings` / `_save_settings` 加 `_settings_io_enabled()`（headless 不读不写）
 
 ## 发布前待办（GameJam 提交清单）
 > 除 3D 建模外，从「能玩」到「可发布」还差这些（按优先级）。
